@@ -73,9 +73,12 @@ void v303_set_params(v303_t *v, const v303_params_t *p)
     v->nd = expf(-1.f / (dec_t * 0.25f * sr));
     v->ad = expf(-1.f / (0.2f * sr * 0.25f));
     v->k_fb = p->resonance * 1.05f * V303_KC;
-    float x = p->resonance * 64.f; int i = (int)x; if (i > 63) i = 63; if (i < 0) i = 0;
-    float f = x - (float)i;
-    v->r_eff = v303_reff[i] + f * (v303_reff[i + 1] - v303_reff[i]);
+    /* The filter stays where the cutoff puts it whatever the resonance, as in the circuit (the resonance pot only
+     * sets the feedback): the peak grows out of it, up to R_OSC (1.42) times above. Calibrated on an Acidlab
+     * Bassline: resonance up at a fixed cutoff, the fundamental drops ~6.6 dB, the loudness only ~1.7 dB, and the
+     * sound gets brighter. (Earlier the base slid down with resonance, by up to 4.7x, to hold the peak at the knob's
+     * frequency: at low cutoffs that cost 12-15 dB and made it darker.) R_OSC keeps resonance 0.97 as it was. */
+    v->r_eff = V303_R_OSC;
     v->slide_c = expf(-1.f / (0.022f * sr));
     v->sw_ch = 1.f - expf(-1.f / (0.04f * sr)); v->sw_dc = expf(-1.f / (0.35f * sr));
     v->att = expf(-1.f / (0.002f * sr)); v->rel = expf(-1.f / (0.008f * sr));
