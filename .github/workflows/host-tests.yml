@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Builds the ACID-1 core on a desktop compiler, checks that a pattern entered through the
-# keys plays exactly like the same pattern written directly, and renders the demo.
+# keys plays exactly like the same pattern written directly, and renders the demo. Then builds the
+# browser version (the same core as WebAssembly) and checks it.
 name: host tests
 on:
   push:
@@ -20,3 +21,19 @@ jobs:
         with:
           name: acid1-demo
           path: build/acid1_demo.wav
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: WebAssembly linker
+        run: sudo apt-get update && sudo apt-get install -y lld
+      - name: Build the browser version
+        run: sh web/build.sh
+      - name: Check the browser engine
+        run: node web/test.mjs
+      - name: Collect the page
+        run: mkdir -p dist && cp web/index.html web/acid1-engine.js dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: acid1-web
+          path: dist/

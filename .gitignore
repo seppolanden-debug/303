@@ -5,3 +5,5 @@ build/
 *.o
 *.so
 __pycache__/
+web/acid1.wasm
+web/acid1-engine.js

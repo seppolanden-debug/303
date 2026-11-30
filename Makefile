@@ -19,7 +19,11 @@ test: build/sim
 demo: build/sim
 	./build/sim demo build/acid1_demo.wav
 
-clean:
-	rm -rf build
+web:
+	sh web/build.sh
+	node web/test.mjs
 
-.PHONY: all test demo clean
+clean:
+	rm -rf build web/acid1.wasm web/acid1-engine.js
+
+.PHONY: all test demo web clean

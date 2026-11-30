@@ -50,12 +50,27 @@ make test     # a pattern entered through the keys must play exactly like the sa
 make demo     # 16 bars with knob moves: build/acid1_demo.wav
 ```
 
+## In the browser
+
+`web/` runs the same core as WebAssembly in a browser, with a panel laid out like the FM-1: the
+seven encoders, volume, the eight buttons ACID-1 uses and the 27 keys with their step lights. The
+core runs in an AudioWorklet, with a main-thread fallback.
+
+```sh
+make web                     # clang (wasm32 target) and wasm-ld build web/acid1.wasm and web/acid1-engine.js
+cd web && python3 -m http.server 8000   # then open http://localhost:8000
+```
+
+`index.html` and `acid1-engine.js` are the whole instrument. The page scales the core's output by
+about 0.25: an accent at resonance 0.97 peaks near 3 at the core's output, and the firmware will
+need the same headroom.
+
 `prototype/` holds the Python prototype the sound was tuned with (needs numpy, scipy and a C compiler);
 `tools/gen_reff_table.py` regenerates `core/v303_tables.h` from its filter theory.
 
 ## Status
 
-Done: the voice, the instrument core, desktop tests. Next: the Felucca port (audio, keys, lights,
+Done: the voice, the instrument core, desktop tests, the browser version. Next: the Felucca port (audio, keys, lights,
 screen), the knob calibration against an Acidlab Bassline, and the first build for the device.
 
 ## Credits and licence

@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ACID-1 browser test</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Inter:wght@400;600&family=VT323&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday instrument: hands-on, nothing between the player and the knobs
+   IDEA the ACID-1 hardware itself: the FM-1 running the 303 firmware, sitting on a studio desk at night
+   PICTURE the panel, playable: screen, 7 encoders and volume, 8 buttons, 27 keys with their step lights
+   COLOUR desk near-black #141517, brushed aluminium panel, charcoal knobs, LED red #ff2d1a
+   TYPE Barlow Semi Condensed for the panel lettering and titles, Inter for text, VT323 on the screen
+   LAYOUT laptop: modest title row, panel full width, tools row, guide in two columns; phone: panel stacks, keys scroll sideways */
+:root{color-scheme:dark;--bg:#141517;--ink:#ecebe7;--mute:#a7a9ab;--line:#2c2f33;--led:#ff2d1a;--alu1:#e2e4e4;--alu2:#b5b9bb;--cap:#2a2c2f;--pan:#1b1c1e}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 24px;padding-bottom:0}
+h1{font:700 clamp(34px,4.4vw,48px)/1.05 "Barlow Semi Condensed",sans-serif;letter-spacing:-.01em;margin:0}
+.sub{margin:6px 0 0;color:var(--mute);max-width:62ch}
+#state{font:600 15px/1.3 "Barlow Semi Condensed",sans-serif;color:var(--mute);display:flex;align-items:center;gap:8px}
+#state i{width:10px;height:10px;border-radius:50%;background:#3a1512;display:inline-block}
+#state.on i{background:var(--led);box-shadow:0 0 8px var(--led)}
+/* the panel */
+.panel{position:relative;border-radius:20px;padding:clamp(14px,2.2vw,26px);color:#1c1d1f;background:linear-gradient(180deg,var(--alu1),var(--alu2));box-shadow:inset 0 1px 0 #fff,inset 0 -2px 0 #8d9294,0 18px 40px #0009;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.panel::before{content:"";position:absolute;inset:0;border-radius:inherit;background:repeating-linear-gradient(90deg,#ffffff0d 0 1px,#0000 1px 3px);pointer-events:none}
+.mark{position:absolute;top:12px;right:22px;font:700 15px/1 "Barlow Semi Condensed",sans-serif;color:#4a4e51}
+.top{display:flex;flex-wrap:wrap;gap:18px 28px;justify-content:space-between;align-items:flex-start;margin-top:10px}
+.grp{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.knobs{display:flex;flex-wrap:wrap;gap:4px}
+.screen{position:relative;width:250px;height:132px;border-radius:8px;background:#050607;border:3px solid #2b2e31;box-shadow:inset 0 0 0 1px #000,0 1px 0 #fff8;padding:8px 12px;font-family:VT323,ui-monospace,monospace;color:#dff1ff;display:grid;grid-template-rows:auto 1fr auto;overflow:hidden}
+.s-top{display:flex;justify-content:space-between;font-size:20px;line-height:1;color:#9fb7c6}
+.s-big{display:flex;align-items:baseline;justify-content:space-between;gap:8px;align-self:center}
+#sName{font-size:24px;line-height:1}
+#sVal{font-size:44px;line-height:1;white-space:nowrap}
+#sLow{font-size:19px;line-height:1.05;color:#9fb7c6;min-height:2.1em}
+#power{position:absolute;inset:0;border:0;background:#050607;color:#ff6b5a;font:26px/1.1 VT323,monospace;cursor:pointer}
+#power:focus-visible{outline:2px solid var(--led);outline-offset:-6px}
+.knob{width:92px;display:grid;justify-items:center;text-align:center;cursor:ns-resize;border-radius:10px;padding:4px 0;outline:none}
+.knob:focus-visible{box-shadow:0 0 0 2px #1c1d1f}
+.knob svg{width:70px;height:70px;overflow:visible}
+.trk{fill:none;stroke:#00000026;stroke-width:5;stroke-linecap:round}
+.arc{fill:none;stroke:var(--led);stroke-width:5;stroke-linecap:round}
+.knob.vol .arc{stroke:#4a4e51}
+.knob b{font:700 15px/1.1 "Barlow Semi Condensed",sans-serif;margin-top:2px;white-space:nowrap}
+.knob small{font:500 13px/1.2 "Barlow Semi Condensed",sans-serif;color:#555a5d}
+.knob output{font:600 14px/1.2 Inter,sans-serif;font-variant-numeric:tabular-nums;color:#2a2c2f}
+.btns{display:flex;flex-wrap:wrap;gap:10px 14px;margin:18px 0 18px}
+.bt{display:grid;justify-items:center;gap:3px;width:78px}
+.bt .led{margin-bottom:2px}
+.bt button{width:64px;height:40px;border-radius:8px;border:0;background:linear-gradient(#3b3e42,#202225);box-shadow:inset 0 1px 0 #ffffff26,0 3px 0 #0b0c0d,0 4px 8px #0006;cursor:pointer;color:#cfd2d4;font:600 15px/1 "Barlow Semi Condensed",sans-serif}
+.bt button.dn{transform:translateY(2px);box-shadow:inset 0 1px 0 #ffffff1a,0 1px 0 #0b0c0d}
+.bt button:focus-visible{outline:2px solid #1c1d1f;outline-offset:2px}
+.bt small{font:500 13px/1.2 "Barlow Semi Condensed",sans-serif;color:#555a5d}
+.led{width:10px;height:10px;border-radius:50%;background:#4a1712;box-shadow:inset 0 1px 1px #0008}
+.led[data-l="1"]{background:#7a1d14}
+.led[data-l="2"]{background:#d8301d;box-shadow:0 0 5px #ff2d1a88}
+.led[data-l="3"]{background:#ff4a32;box-shadow:0 0 10px #ff2d1a,0 0 3px #fff6 inset}
+.kbwrap{overflow-x:auto;border-radius:10px;background:var(--pan);padding:10px 10px 12px;box-shadow:inset 0 2px 6px #000a}
+.kb{position:relative;height:178px;min-width:640px}
+.wk,.bk{position:absolute;top:0;border-radius:0 0 7px 7px;cursor:pointer;touch-action:none}
+.wk{height:100%;background:linear-gradient(#f4f4f2,#e1e1de);border:1px solid #9a9c9e;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding-bottom:6px;color:#202224}
+.wk.dn{background:linear-gradient(#e2e2df,#cfcfcc)}
+.bk{height:56%;background:linear-gradient(#2c2e31,#121315);border:1px solid #000;z-index:2;display:flex;justify-content:center;align-items:flex-end;padding-bottom:8px}
+.bk.dn{background:linear-gradient(#232528,#0c0d0e)}
+.wk .n{font:700 15px/1.1 "Barlow Semi Condensed",sans-serif}
+.wk .p{font:600 13px/1.15 Inter,sans-serif;font-variant-numeric:tabular-nums;color:#33363a;min-height:15px}
+.wk .a{font:600 13px/1.15 "Barlow Semi Condensed",sans-serif;color:#b01c0e;min-height:15px}
+.wk .led{margin-bottom:4px}
+/* tools and guide */
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-top:18px}
+.tools button,.seg button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid #3a3d41;background:#1f2124;color:var(--ink);font:600 16px/1 Inter,sans-serif;cursor:pointer}
+.tools button:hover,.seg button:hover{border-color:#6a6e72}
+.tools button:focus-visible,.seg button:focus-visible{outline:2px solid var(--led);outline-offset:2px}
+.seg{display:inline-flex;gap:0}
+.seg button{border-radius:0}
+.seg button:first-child{border-radius:10px 0 0 10px}
+.seg button:last-child{border-radius:0 10px 10px 0;margin-left:-1px}
+.seg button[aria-pressed=true]{background:#3a1512;border-color:#a3261a}
+.tools .note{color:var(--mute);font-size:15px}
+.guide{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px 48px;border-top:1px solid var(--line)}
+.guide h2{font:700 24px/1.15 "Barlow Semi Condensed",sans-serif;margin:0 0 4px}
+.guide h3{font:600 19px/1.2 "Barlow Semi Condensed",sans-serif;margin:18px 0 2px}
+.guide p{margin:0;max-width:66ch;color:#d7d6d2}
+.guide .cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+td{padding:8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{width:7.5em;white-space:nowrap}
+kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-width:2px;border-radius:5px;padding:3px 7px;background:#1f2124}
+.foot{color:var(--mute);font-size:14px;margin-top:22px}
+.foot a{color:var(--ink)}
+@media(max-width:900px){.guide{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.screen{width:100%}.grp{width:100%}.knob{width:84px}.knob svg{width:60px;height:60px}.bt{width:70px}.guide .cols{grid-template-columns:minmax(0,1fr)}.mark{display:none}}
+@media(prefers-reduced-motion:reduce){.bt button.dn{transform:none}}
+</style>
+</head>
+<body>
+<header class="band head wrap">
+  <div>
+    <h1>ACID-1</h1>
+    <p class="sub">The 303 firmware for the FM-1, running in your browser on the same C code the device will run.</p>
+  </div>
+  <div id="state"><i></i><span id="stateTxt">Sound off</span></div>
+</header>
+
+<main class="band wrap" style="padding-top:12px">
+  <section class="panel" id="panel" aria-label="ACID-1 panel">
+    <div class="mark">ACID-1 &middot; bass line</div>
+    <div class="top">
+      <div class="grp">
+        <div class="screen" id="screen" aria-live="polite">
+          <div class="s-top"><span id="sMode">STEP</span><span id="sWave">SAW</span><span id="sBpm">138 BPM</span></div>
+          <div class="s-big"><span id="sName">ACID-1</span><span id="sVal"></span></div>
+          <div id="sLow"></div>
+          <button id="power" type="button">Press to start sound</button>
+        </div>
+        <div class="knobs" id="kL"></div>
+      </div>
+      <div class="grp"><div class="knobs" id="kR"></div></div>
+    </div>
+    <div class="btns" id="btns"></div>
+    <div class="kbwrap"><div class="kb" id="kb"></div></div>
+  </section>
+
+  <div class="tools">
+    <button id="demo" type="button">Load demo pattern</button>
+    <button id="clear" type="button">Clear pattern</button>
+    <span class="seg" role="group" aria-label="Oversampling"><button id="os4" type="button" aria-pressed="true">4x quality</button><button id="os2" type="button" aria-pressed="false">2x, lighter</button></span>
+    <span class="note">Pattern, knobs and tempo are remembered in this browser.</span>
+  </div>
+</main>
+
+<section class="band wrap guide">
+  <div>
+    <h2>How to play it</h2>
+    <div class="cols">
+      <div>
+        <h3>Start</h3>
+        <p>Press the screen to start the sound, then Play or the space bar. A demo pattern is loaded the first time, so it plays straight away.</p>
+        <h3>Step mode writes with taps</h3>
+        <p>The 16 white keys are the steps. Each tap moves a step on: rest, note, accent, slide, accent and slide, back to rest. A dim light is a note, a bright light an accent, a blinking light a slide.</p>
+        <h3>Pitch of a step</h3>
+        <p>Scroll the mouse wheel over a white key, a semitone a notch. On the device you hold the key and turn Tuning, and Oct minus or plus moves the held step an octave.</p>
+      </div>
+      <div>
+        <h3>Play-in mode records a riff</h3>
+        <p>Press Mode. Every key now writes the next step in order, all 27 of them, black keys included. Accent and Slide mark the note you just played, and the Oct buttons shift the octave you play in. Mode again goes back to step mode.</p>
+        <h3>Knobs</h3>
+        <p>Drag up and down, or scroll: one wheel notch is one click of the encoder. Knob speed sets how far one click moves; a fast turn moves further; holding Fine or Shift makes every knob eight times finer.</p>
+        <h3>Tempo</h3>
+        <p>Hold Play or the space bar and turn any knob, a BPM a click. Scrolling over Play does the same.</p>
+      </div>
+    </div>
+  </div>
+  <div>
+    <h2>Keys on the computer</h2>
+    <table>
+      <tr><td><kbd>Space</kbd></td><td>Play and stop; hold it and turn a knob for tempo</td></tr>
+      <tr><td><kbd>Shift</kbd></td><td>Fine, while held</td></tr>
+      <tr><td><kbd>M</kbd></td><td>Mode: step or play-in</td></tr>
+      <tr><td><kbd>W</kbd></td><td>Wave: saw or square</td></tr>
+      <tr><td><kbd>A</kbd> <kbd>S</kbd></td><td>Accent and slide on the note just played in</td></tr>
+      <tr><td><kbd>Z</kbd> <kbd>X</kbd></td><td>Octave down and up</td></tr>
+      <tr><td>Wheel</td><td>Over a knob turns it; over a white key sets that step's pitch; over Play sets the tempo</td></tr>
+    </table>
+    <p class="foot">Each knob shows its FM-1 name under the ACID-1 name. Source: <a href="https://github.com/seppolanden-debug/303">github.com/seppolanden-debug/303</a>, GPL-3.0.</p>
+  </div>
+</section>
+
+<script src="acid1-engine.js"></script>
+<script>
+{
+const NOTE = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const nn = p => NOTE[p % 12] + (Math.floor(p / 12) - 1);
+const WHITE = [0,2,4,6,7,9,11,12,14,16,18,19,21,23,24,26];
+const KNOBS = [
+  { r: 0, n: 'Knob speed', fm: 'SELECT', side: 'L' }, { r: 1, n: 'Accent', fm: 'ALGORITHM', side: 'L' },
+  { r: 2, n: 'Tuning', fm: 'PRESETS', side: 'L' }, { r: 3, n: 'Cutoff', fm: 'K1', side: 'R' },
+  { r: 4, n: 'Resonance', fm: 'K2', side: 'R' }, { r: 5, n: 'Env mod', fm: 'K3', side: 'R' },
+  { r: 6, n: 'Decay', fm: 'K4', side: 'R' }, { r: 7, n: 'Volume', fm: 'MASTER', side: 'R' }];
+const BTNS = [
+  { l: 10, n: 'Play', fm: 'PLAY', k: ' ' }, { l: 11, n: 'Mode', fm: 'REC', k: 'm' }, { l: 3, n: 'Wave', fm: 'LFO', k: 'w' },
+  { l: 6, n: 'Fine', fm: 'HOME', k: 'Shift' }, { l: 0, n: 'Accent', fm: 'FX', k: 'a' }, { l: 1, n: 'Slide', fm: 'SCL', k: 's' },
+  { l: 12, n: 'Oct −', fm: 'OCT−', k: 'z' }, { l: 13, n: 'Oct +', fm: 'OCT+', k: 'x' }];
+const B_PLAY = 10, KN_TUNING = 2;
+const DEMO_P = [33,33,33,45,36,36,40,33,33,45,43,36,40,36,33,33];
+const DEMO_N = [1,1,1,1,0,1,1,1,1,1,1,0,1,1,1,1], DEMO_A = [1,0,0,1,0,0,1,1,0,1,0,0,1,0,0,1], DEMO_S = [0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0];
+const demo = () => ({ f: DEMO_N.map((n, i) => n | (DEMO_A[i] << 1) | (DEMO_S[i] << 2)), p: DEMO_P.slice() });
+const $ = id => document.getElementById(id);
+const now = () => Math.round(performance.now()) >>> 0;
+
+/* the model: before the sound starts it is the saved session (or the demo); after, the core's own status */
+let S = { k: [.5, .85, .5, .477, .97, .52, .75], bpm: 138, sq: 0, vol: .7, os: 4, ...demo(),
+          leds: new Array(41).fill(1), pos: -1, run: 0, pin: 0, fine: 0, held: -1, wp: 0, eo: 0 };
+try { const s = JSON.parse(localStorage.getItem('acid1.v1') || 'null'); if (s && s.f && s.f.length === 16) Object.assign(S, s); } catch (e) {}
+const saved = () => JSON.stringify({ k: S.k, bpm: S.bpm, sq: S.sq, vol: S.vol, os: S.os, f: S.f, p: S.p });
+let lastSaved = saved();
+setInterval(() => { const s = saved(); if (s !== lastSaved) { lastSaved = s; try { localStorage.setItem('acid1.v1', s); } catch (e) {} } }, 1000);
+const stateMsgs = () => [
+  ...S.k.map((v, r) => ({ t: 'knob', r, v })), { t: 'bpm', v: S.bpm }, { t: 'sq', v: S.sq },
+  ...S.f.map((f, i) => ({ t: 'step', i, f, p: S.p[i] }))];
+
+/* ---- the panel ---- */
+const knobHTML = k => `<div class="knob${k.r === 7 ? ' vol' : ''}" role="slider" tabindex="0" aria-label="${k.n}" aria-valuemin="0" aria-valuemax="100" data-r="${k.r}">
+  <svg viewBox="0 0 100 100" aria-hidden="true"><circle class="trk" cx="50" cy="50" r="46" transform="rotate(135 50 50)" stroke-dasharray="216.8 400"/>
+  <circle class="arc" cx="50" cy="50" r="46" transform="rotate(135 50 50)" stroke-dasharray="0 400"/>
+  <g class="cap"><circle cx="50" cy="52" r="35" fill="#0d0e0f"/><circle cx="50" cy="50" r="34" fill="url(#kg)"/><circle cx="50" cy="50" r="24" fill="#2e3134" stroke="#ffffff14"/>
+  <rect x="48" y="18" width="4" height="15" rx="2" fill="#f2f2f0"/></g></svg>
+  <b>${k.n}</b><small>${k.fm}</small><output></output></div>`;
+$('kL').innerHTML = `<svg width="0" height="0" style="position:absolute"><defs><radialGradient id="kg" cx=".4" cy=".3" r=".9"><stop offset="0" stop-color="#4a4d51"/><stop offset="1" stop-color="#1c1e20"/></radialGradient></defs></svg>` + KNOBS.filter(k => k.side === 'L').map(knobHTML).join('');
+$('kR').innerHTML = KNOBS.filter(k => k.side === 'R').map(knobHTML).join('');
+$('btns').innerHTML = BTNS.map(b => `<div class="bt"><span class="led" data-b="${b.l}"></span><button type="button" data-l="${b.l}" aria-label="${b.n}">${b.n}</button><small>${b.fm}</small></div>`).join('');
+const WK = 100 / 16;
+$('kb').innerHTML = Array.from({ length: 27 }, (_, k) => {
+  const w = WHITE.indexOf(k);
+  if (w >= 0) return `<div class="wk" data-k="${k}" style="left:${w * WK}%;width:${WK}%"><span class="led"></span><span class="n">${w + 1}</span><span class="p"></span><span class="a"></span></div>`;
+  const left = (WHITE.indexOf(k - 1) + 1) * WK - WK * .31;
+  return `<div class="bk" data-k="${k}" style="left:${left}%;width:${WK * .62}%"><span class="led"></span></div>`;
+}).join('');
+const knobEls = [...document.querySelectorAll('.knob')];
+const keyEls = [...document.querySelectorAll('[data-k]')].sort((a, b) => a.dataset.k - b.dataset.k);
+const btnLeds = [...document.querySelectorAll('.led[data-b]')];
+
+/* ---- audio: the AudioWorklet runs the core; the main thread is the fallback ---- */
+let ctx = null, node = null, eng = null, out = null, mode = '', live = false, started = false, pending = [], err = '';
+const volGain = v => 0.255 * v * v; /* the shaper doubles: volume 70 is a gain of 0.25, so the demo's loudest accent (3.1) peaks near 0.78 */
+function softClip() {                /* linear to 0.8, a tanh knee above: a safety for accents at full resonance */
+  const n = 4096, c = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const u = 2 * (2 * i / (n - 1) - 1), a = Math.abs(u); c[i] = Math.sign(u) * (a < .8 ? a : .8 + .2 * Math.tanh((a - .8) / .2)); }
+  return c;
+}
+function send(m) { if (!started) return; if (live) post(m); else pending.push(m); }
+function post(m) { if (mode === 'worklet') node.port.postMessage(m); else eng.handle(m); }
+function goLive(how) {
+  mode = how; live = true;
+  for (const m of pending) post(m);
+  pending = [];
+  $('state').classList.add('on');
+  $('stateTxt').textContent = `Sound on · ${Math.round(ctx.sampleRate / 100) / 10} kHz · ${how === 'worklet' ? 'audio thread' : 'main thread'}`;
+}
+function b64(s) { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; }
+function tryWorklet(url, bytes) {
+  return ctx.audioWorklet.addModule(url).then(() => new Promise((ok, no) => {
+    const n = new AudioWorkletNode(ctx, 'acid1', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { wasm: bytes, os: S.os } });
+    const t = setTimeout(() => no(new Error('the audio thread did not answer')), 4000);
+    n.port.onmessage = ev => {
+      const d = ev.data;
+      if (d.ready) { clearTimeout(t); ok(n); }
+      else if (d.error) { clearTimeout(t); no(new Error(d.error)); }
+      else onStatus(d);
+    };
+    n.onprocessorerror = () => { clearTimeout(t); no(new Error('processor error')); };
+    n.connect(out);
+  }));
+}
+async function boot() {
+  const bytes = b64(globalThis.ACID1_WASM_B64);
+  if (!window.ACID_FORCE_MAIN && ctx.audioWorklet) {
+    const src = document.querySelector('script[src*="acid1-engine"]').src;
+    const blob = () => URL.createObjectURL(new Blob([`${AcidEngine}\nglobalThis.AcidEngine = AcidEngine;\n${acidRegister}\nacidRegister();\n`], { type: 'text/javascript' }));
+    for (const url of window.ACID_FORCE_BLOB ? [blob] : [src, blob]) {
+      try { node = await tryWorklet(typeof url === 'function' ? url() : url, bytes); goLive('worklet'); return; }
+      catch (e) { err = String(e.message || e); if (node) { node.disconnect(); node = null; } }
+    }
+  }
+  try {
+    eng = new AcidEngine(bytes, ctx.sampleRate, S.os);
+    await eng.ready;
+    const sp = ctx.createScriptProcessor(1024, 1, 1);
+    sp.onaudioprocess = e => eng.render(e.outputBuffer.getChannelData(0));
+    sp.connect(out);
+    goLive('main');
+  } catch (e) { err = String(e.message || e); $('stateTxt').textContent = 'This browser blocked the sound engine: ' + err; }
+}
+function ensureStart() {
+  if (started) return;
+  started = true;
+  $('power').hidden = true;
+  try { ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }); }
+  catch (e) { $('stateTxt').textContent = 'This browser has no Web Audio'; return; }
+  ctx.resume().catch(() => {});
+  out = ctx.createGain(); out.gain.value = volGain(S.vol);
+  const sh = ctx.createWaveShaper(); sh.curve = softClip(); sh.oversample = '2x';
+  const an = ctx.createAnalyser(); an.fftSize = 2048;
+  out.connect(sh); sh.connect(ctx.destination); sh.connect(an);
+  window.__acid = { ctx, an, get S() { return S; }, get mode() { return mode; }, get err() { return err; } };
+  pending.push(...stateMsgs());
+  $('stateTxt').textContent = 'Starting…';
+  boot();
+}
+function onStatus(d) { Object.assign(S, d); }
+
+/* ---- what the screen shows ---- */
+let touched = null, touchedAt = 0;
+const touch = (name, val) => { touched = { name, val }; touchedAt = performance.now(); };
+const kval = r => r === 0 ? Math.round(2 ** (10 - 6 * S.k[0])) + ' clk'
+  : r === 2 ? ((S.k[2] * 24 - 12 >= 0 ? '+' : '') + (S.k[2] * 24 - 12).toFixed(2))
+  : r === 7 ? Math.round(S.vol * 100) + '' : (S.k[r] * 100).toFixed(1);
+const stepWords = i => !(S.f[i] & 1) ? 'rest' : [nn(S.p[i]), S.f[i] & 2 ? 'accent' : '', S.f[i] & 4 ? 'slide' : ''].filter(Boolean).join(' ');
+
+/* ---- input ---- */
+let playHeld = false, wheelKey = -1, wheelKeyT = 0, wheelPlayT = 0, wheelPlay = false;
+function enc(r, c) {
+  if (!c) return;
+  if (r === 7) { S.vol = Math.min(1, Math.max(0, S.vol + c / 100)); if (out) out.gain.setTargetAtTime(volGain(S.vol), ctx.currentTime, .01); touch('Volume', () => kval(7)); return; }
+  send({ t: 'enc', r, c, ms: now() });
+  if (playHeld || wheelPlay) touch('Tempo', () => S.bpm.toFixed(0));
+  else if (r === KN_TUNING && S.held >= 0) touch('Step ' + (S.held + 1), () => S.held >= 0 ? nn(S.p[S.held]) : '');
+  else touch(KNOBS[r].n, () => kval(r));
+}
+function btn(l, d) {
+  if (l === B_PLAY) { if (wheelPlay) { clearTimeout(wheelPlayT); wheelPlay = false; send({ t: 'btn', l, d: 0, ms: now() }); } playHeld = !!d; }
+  send({ t: 'btn', l, d, ms: now() });
+  document.querySelector(`button[data-l="${l}"]`).classList.toggle('dn', !!d);
+}
+function key(k, d) {
+  if (wheelKey >= 0) { clearTimeout(wheelKeyT); send({ t: 'key', k: wheelKey, d: 0, ms: now() }); wheelKey = -1; }
+  send({ t: 'key', k, d, ms: now() });
+  keyEls[k].classList.toggle('dn', !!d);
+}
+const wheelClicks = (el, e, per) => {
+  const d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1);
+  el._acc = (el._acc || 0) - d;
+  const c = Math.trunc(el._acc / per);
+  el._acc -= c * per;
+  return c;
+};
+for (const el of knobEls) {
+  const r = +el.dataset.r;
+  el.addEventListener('pointerdown', e => {
+    ensureStart(); el.setPointerCapture(e.pointerId); el._y = e.clientY; el._dacc = 0; el.focus({ preventScroll: true });
+  });
+  el.addEventListener('pointermove', e => {
+    if (!el.hasPointerCapture(e.pointerId)) return;
+    el._dacc += el._y - e.clientY; el._y = e.clientY;
+    const c = Math.trunc(el._dacc / 4); el._dacc -= c * 4; enc(r, c);
+  });
+  el.addEventListener('wheel', e => { e.preventDefault(); ensureStart(); enc(r, wheelClicks(el, e, 100)); }, { passive: false });
+  el.addEventListener('keydown', e => {
+    const c = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 8, PageDown: -8 }[e.key];
+    if (c) { e.preventDefault(); ensureStart(); enc(r, c); }
+  });
+}
+for (const b of document.querySelectorAll('.bt button')) {
+  const l = +b.dataset.l;
+  b.addEventListener('pointerdown', e => { ensureStart(); b.setPointerCapture(e.pointerId); btn(l, 1); });
+  b.addEventListener('pointerup', () => btn(l, 0));
+  b.addEventListener('pointercancel', () => btn(l, 0));
+  b.addEventListener('click', e => { if (e.detail === 0) { ensureStart(); btn(l, 1); btn(l, 0); } });
+  if (l === B_PLAY) b.addEventListener('wheel', e => {         /* scroll over Play: hold Play and turn a knob */
+    e.preventDefault(); ensureStart();
+    const c = wheelClicks(b, e, 100); if (!c) return;
+    if (!wheelPlay && !playHeld) { wheelPlay = true; send({ t: 'btn', l, d: 1, ms: now() }); }
+    if (playHeld || wheelPlay) { send({ t: 'enc', r: 3, c, ms: now() }); touch('Tempo', () => S.bpm.toFixed(0)); }
+    clearTimeout(wheelPlayT);
+    wheelPlayT = setTimeout(() => { if (wheelPlay) { wheelPlay = false; send({ t: 'btn', l, d: 0, ms: now() }); } }, 450);
+  }, { passive: false });
+}
+for (const el of keyEls) {
+  const k = +el.dataset.k;
+  el.addEventListener('pointerdown', e => { ensureStart(); el.setPointerCapture(e.pointerId); key(k, 1); });
+  el.addEventListener('pointerup', () => key(k, 0));
+  el.addEventListener('pointercancel', () => key(k, 0));
+  if (WHITE.includes(k)) el.addEventListener('wheel', e => {   /* scroll over a step: hold it and turn Tuning */
+    e.preventDefault(); ensureStart();
+    if (S.pin) return;
+    const c = wheelClicks(el, e, 100); if (!c) return;
+    if (wheelKey !== k) { if (wheelKey >= 0) send({ t: 'key', k: wheelKey, d: 0, ms: now() }); wheelKey = k; send({ t: 'key', k, d: 1, ms: now() }); }
+    send({ t: 'enc', r: KN_TUNING, c, ms: now() });
+    const st = WHITE.indexOf(k);
+    touch('Step ' + (st + 1), () => nn(S.p[st]));
+    clearTimeout(wheelKeyT);
+    wheelKeyT = setTimeout(() => { send({ t: 'key', k, d: 0, ms: now() }); wheelKey = -1; }, 450);
+  }, { passive: false });
+}
+$('power').addEventListener('click', ensureStart);
+$('panel').addEventListener('pointerdown', ensureStart, true);
+const keyMap = Object.fromEntries(BTNS.map(b => [b.k, b.l]));
+const typing = e => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+addEventListener('keydown', e => {
+  if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+  const l = keyMap[e.key === 'Shift' ? 'Shift' : e.key.toLowerCase()];
+  if (l === undefined) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  ensureStart(); btn(l, 1);
+});
+addEventListener('keyup', e => {
+  const l = keyMap[e.key === 'Shift' ? 'Shift' : e.key.toLowerCase()];
+  if (l !== undefined && started) { e.preventDefault(); btn(l, 0); }
+});
+addEventListener('blur', () => { if (playHeld) btn(B_PLAY, 0); if (S.fine) btn(6, 0); });
+
+/* ---- tools ---- */
+function setPattern(f, p) {
+  S.f = f; S.p = p;
+  f.forEach((fl, i) => send({ t: 'step', i, f: fl, p: p[i] }));
+}
+$('demo').addEventListener('click', () => { const d = demo(); setPattern(d.f, d.p); });
+$('clear').addEventListener('click', () => setPattern(new Array(16).fill(0), new Array(16).fill(36)));
+function setOS(os) {
+  S.os = os;
+  $('os4').setAttribute('aria-pressed', os === 4); $('os2').setAttribute('aria-pressed', os === 2);
+  if (started) { send({ t: 'init', os }); stateMsgs().forEach(send); }
+}
+$('os4').addEventListener('click', () => setOS(4));
+$('os2').addEventListener('click', () => setOS(2));
+setOS(S.os);
+
+/* ---- drawing, once a frame ---- */
+function draw() {
+  if (mode === 'main' && eng && eng.ok) onStatus(eng.status(now()));
+  for (const el of knobEls) {
+    const r = +el.dataset.r, v = r === 7 ? S.vol : S.k[r];
+    el.querySelector('.arc').setAttribute('stroke-dasharray', `${(216.8 * v).toFixed(1)} 400`);
+    el.querySelector('.cap').setAttribute('transform', `rotate(${(-135 + 270 * v).toFixed(1)} 50 50)`);
+    const t = kval(r);
+    const o = el.querySelector('output'); if (o.textContent !== t) o.textContent = t;
+    el.setAttribute('aria-valuenow', Math.round(v * 100));
+  }
+  keyEls.forEach((el, k) => {
+    el.querySelector('.led').dataset.l = started ? S.leds[k] : (WHITE.includes(k) && (S.f[WHITE.indexOf(k)] & 1) ? (S.f[WHITE.indexOf(k)] & 2 ? 3 : 2) : 0);
+    const st = WHITE.indexOf(k);
+    if (st >= 0) {
+      const f = S.f[st], p = f & 1 ? nn(S.p[st]) : '–', a = [f & 2 ? 'acc' : '', f & 4 ? 'slide' : ''].filter(Boolean).join(' ');
+      const pe = el.querySelector('.p'), ae = el.querySelector('.a');
+      if (pe.textContent !== p) pe.textContent = p;
+      if (ae.textContent !== a) ae.textContent = (f & 1) ? a : '';
+    }
+  });
+  btnLeds.forEach(el => { el.dataset.l = started ? S.leds[27 + +el.dataset.b] : 1; });
+  $('sMode').textContent = S.pin ? 'PLAY-IN' : 'STEP';
+  $('sWave').textContent = S.sq ? 'SQUARE' : 'SAW';
+  $('sBpm').textContent = S.bpm.toFixed(0) + ' BPM';
+  const fresh = touched && performance.now() - touchedAt < 2500;
+  $('sName').textContent = fresh ? touched.name : S.held >= 0 ? 'Step ' + (S.held + 1) : 'Tempo';
+  $('sVal').textContent = fresh ? touched.val() : S.held >= 0 ? (S.f[S.held] & 1 ? nn(S.p[S.held]) : 'rest') : S.bpm.toFixed(0);
+  $('sLow').textContent = !started ? '' : !live ? 'Starting the engine…'
+    : S.pin ? `Next note goes to step ${S.wp + 1}, octave ${S.eo >= 0 ? '+' : ''}${S.eo}`
+    : S.held >= 0 ? 'Holding: ' + stepWords(S.held)
+    : S.run ? `Step ${S.pos + 1} of 16` : 'Stopped. Play or space bar';
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+}
+</script>
+</body>
+</html>

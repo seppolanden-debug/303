@@ -1,0 +1,79 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* ACID-1 in the browser: the WebAssembly core (the same C as the firmware) wrapped for the page.
+ * Loaded twice: as a classic <script> by the page (AcidEngine for the fallback, ACID1_WASM_B64 for the bytes)
+ * and as a module by the AudioWorklet, where it also registers the 'acid1' processor.
+ * build.sh prepends the line that sets globalThis.ACID1_WASM_B64. */
+
+class AcidEngine {
+  constructor(bytes, sr, os) {
+    this.sr = sr; this.os = os; this.x = null;
+    this.ready = WebAssembly.instantiate(bytes, {}).then(r => {
+      this.x = r.instance.exports;
+      this.x.init(sr, os);
+      return this;
+    });
+  }
+  get ok() { return !!this.x; }
+  render(out) {                                   /* fills out (any length), 128 samples at a time */
+    if (!this.x) { out.fill(0); return; }
+    for (let i = 0; i < out.length; i += 128) {
+      const n = Math.min(128, out.length - i);
+      const p = this.x.render(n);
+      out.set(new Float32Array(this.x.memory.buffer, p, n), i);
+    }
+  }
+  handle(m) {                                     /* false: not ready yet, keep the message */
+    const x = this.x;
+    if (!x) return false;
+    switch (m.t) {
+      case 'btn': x.button(m.l, m.d, m.ms >>> 0); break;
+      case 'key': x.key(m.k, m.d, m.ms >>> 0); break;
+      case 'enc': x.encoder(m.r, m.c, m.ms >>> 0); break;
+      case 'bpm': x.set_bpm(m.v); break;
+      case 'knob': x.set_knob(m.r, m.v); break;
+      case 'sq': x.set_square(m.v); break;
+      case 'step': x.set_step(m.i, m.f, m.p); break;
+      case 'init': this.os = m.os; x.init(this.sr, m.os); break;
+    }
+    return true;
+  }
+  status(ms) {
+    const x = this.x, lp = x.leds(ms >>> 0);
+    const leds = Array.from(new Uint8Array(x.memory.buffer, lp, 41));
+    const k = [], f = [], p = [];
+    for (let i = 0; i < 7; i++) k.push(x.knob(i));
+    for (let i = 0; i < 16; i++) { f.push(x.step_flags(i)); p.push(x.step_pitch(i)); }
+    return { leds, k, f, p, bpm: x.bpm(), pos: x.pos(), run: x.running(), pin: x.playin(), sq: x.square(),
+             fine: x.fine(), held: x.held_step(), wp: x.write_pos(), eo: x.entry_oct(), os: this.os, sr: this.sr };
+  }
+}
+globalThis.AcidEngine = AcidEngine;
+
+function acidRegister() {
+  class AcidProcessor extends AudioWorkletProcessor {
+    constructor(o) {
+      super();
+      const po = o.processorOptions;
+      this.e = new AcidEngine(po.wasm, sampleRate, po.os);
+      this.q = []; this.n = 0;
+      this.port.onmessage = ev => { if (!this.e.handle(ev.data)) this.q.push(ev.data); };
+      this.e.ready.then(() => {
+        for (const m of this.q) this.e.handle(m);
+        this.q = [];
+        this.port.postMessage({ ready: true });
+      }, err => this.port.postMessage({ error: String(err) }));
+    }
+    process(inputs, outputs) {
+      const ch = outputs[0];
+      this.e.render(ch[0]);
+      for (let c = 1; c < ch.length; c++) ch[c].set(ch[0]);
+      if (this.e.ok && ++this.n >= 10) {          /* lights and readouts, about 30 times a second */
+        this.n = 0;
+        this.port.postMessage(this.e.status(Math.floor(currentTime * 1000)));
+      }
+      return true;
+    }
+  }
+  registerProcessor('acid1', AcidProcessor);
+}
+if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 'function') acidRegister();

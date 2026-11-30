@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Checks the browser engine (acid1-engine.js, built by build.sh) without a browser: it must load,
+// play the demo pattern at a sane level, follow the keys and knobs, and render the same audio twice.
+import fs from 'fs';
+import vm from 'vm';
+const dir = new URL('.', import.meta.url).pathname;
+const g = { WebAssembly, console };
+vm.createContext(g);
+vm.runInContext(fs.readFileSync(dir + 'acid1-engine.js', 'utf8'), g);
+const bytes = Buffer.from(g.ACID1_WASM_B64, 'base64');
+const PN = [33,33,33,45,36,36,40,33,33,45,43,36,40,36,33,33], N = [1,1,1,1,0,1,1,1,1,1,1,0,1,1,1,1];
+const A = [1,0,0,1,0,0,1,1,0,1,0,0,1,0,0,1], S = [0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0];
+let fails = 0;
+const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fails++; };
+async function demo(sr, os) {
+  const e = new g.AcidEngine(bytes, sr, os);
+  await e.ready;
+  for (let s = 0; s < 16; s++) e.handle({ t: 'step', i: s, f: N[s] | (A[s] << 1) | (S[s] << 2), p: PN[s] });
+  e.handle({ t: 'btn', l: 10, d: 1, ms: 0 }); e.handle({ t: 'btn', l: 10, d: 0, ms: 10 });
+  const out = new Float32Array(sr * 4);
+  e.render(out);
+  return { e, out };
+}
+const { e, out } = await demo(48000, 4);
+let pk = 0, ss = 0;
+for (const v of out) { pk = Math.max(pk, Math.abs(v)); ss += v * v; }
+const rms = Math.sqrt(ss / out.length);
+check(out.every(Number.isFinite), 'every sample is finite');
+check(rms > 0.2 && rms < 0.6, `demo level: rms ${rms.toFixed(3)}, peak ${pk.toFixed(3)} (the page scales by 0.25)`);
+check(pk < 4, 'peak under 4 before the page volume');
+const st = e.status(0);
+check(st.run === 1 && st.pos >= 0 && st.leds.length === 41, `running, step ${st.pos + 1}, 41 lights`);
+check(st.f.join() === N.map((n, i) => n | (A[i] << 1) | (S[i] << 2)).join(), 'the pattern reads back');
+e.handle({ t: 'enc', r: 3, c: 10, ms: 5000 });
+check(Math.abs(e.status(0).k[3] - (0.477 + 10 / 128)) < 1e-4, 'ten slow clicks of cutoff move it 10/128');
+e.handle({ t: 'key', k: 0, d: 1, ms: 6000 }); e.handle({ t: 'enc', r: 2, c: 2, ms: 6010 }); e.handle({ t: 'key', k: 0, d: 0, ms: 6100 });
+check(e.status(0).p[0] === 35 && e.status(0).f[0] === 3, 'hold step 1 and turn tuning: two semitones up, flags kept');
+const again = (await demo(48000, 4)).out;
+check(again.every((v, i) => v === out[i]), 'two renders of the demo are identical');
+if (fails) { console.log(fails + ' failed'); process.exit(1); }
