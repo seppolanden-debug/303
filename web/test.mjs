@@ -5,6 +5,7 @@ import fs from 'fs';
 import vm from 'vm';
 const dir = new URL('.', import.meta.url).pathname;
 const g = { WebAssembly, console };
+let T = 0;                                       // the engine's clock, set by the test
 vm.createContext(g);
 vm.runInContext(fs.readFileSync(dir + 'acid1-engine.js', 'utf8'), g);
 const bytes = Buffer.from(g.ACID1_WASM_B64, 'base64');
@@ -13,10 +14,10 @@ const A = [1,0,0,1,0,0,1,1,0,1,0,0,1,0,0,1], S = [0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,
 let fails = 0;
 const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fails++; };
 async function demo(sr, os) {
-  const e = new g.AcidEngine(bytes, sr, os);
+  const e = new g.AcidEngine(bytes, sr, os, () => T);
   await e.ready;
   for (let s = 0; s < 16; s++) e.handle({ t: 'step', i: s, f: N[s] | (A[s] << 1) | (S[s] << 2), p: PN[s] });
-  e.handle({ t: 'btn', l: 10, d: 1, ms: 0 }); e.handle({ t: 'btn', l: 10, d: 0, ms: 10 });
+  T = 0; e.handle({ t: 'btn', l: 10, d: 1 }); T = 10; e.handle({ t: 'btn', l: 10, d: 0 });
   const out = new Float32Array(sr * 4);
   e.render(out);
   return { e, out };
@@ -28,13 +29,19 @@ const rms = Math.sqrt(ss / out.length);
 check(out.every(Number.isFinite), 'every sample is finite');
 check(rms > 0.2 && rms < 0.6, `demo level: rms ${rms.toFixed(3)}, peak ${pk.toFixed(3)} (the page scales by 0.25)`);
 check(pk < 4, 'peak under 4 before the page volume');
-const st = e.status(0);
+const st = e.status();
 check(st.run === 1 && st.pos >= 0 && st.leds.length === 41, `running, step ${st.pos + 1}, 41 lights`);
 check(st.f.join() === N.map((n, i) => n | (A[i] << 1) | (S[i] << 2)).join(), 'the pattern reads back');
-e.handle({ t: 'enc', r: 3, c: 10, ms: 5000 });
-check(Math.abs(e.status(0).k[3] - (0.477 + 10 / 128)) < 1e-4, 'ten slow clicks of cutoff move it 10/128');
-e.handle({ t: 'key', k: 0, d: 1, ms: 6000 }); e.handle({ t: 'enc', r: 2, c: 2, ms: 6010 }); e.handle({ t: 'key', k: 0, d: 0, ms: 6100 });
-check(e.status(0).p[0] === 35 && e.status(0).f[0] === 3, 'hold step 1 and turn tuning: two semitones up, flags kept');
+T = 5000; e.handle({ t: 'enc', r: 3, c: 10 });
+check(Math.abs(e.status().k[3] - (0.477 + 10 / 128)) < 1e-4, 'ten slow clicks of cutoff move it 10/128');
+T = 6000; e.handle({ t: 'key', k: 0, d: 1 }); T = 6010; e.handle({ t: 'enc', r: 2, c: 2 }); T = 6100; e.handle({ t: 'key', k: 0, d: 0 });
+check(e.status().p[0] === 35 && e.status().f[0] === 3, 'hold step 1 and turn tuning: two semitones up, flags kept');
+const scr = e.screen();
+check(scr && scr.length === 57600 && scr.some(v => v !== 0), 'the screen draws');
+T = 6150; check(e.screen() === null, 'and draws nothing new when nothing changed');
+T = 6200; e.handle({ t: 'enc', r: 3, c: -1 }); check(e.screen() !== null, 'a cutoff turn: the big readout');
+T = 7600; check(e.screen() === null, 'still up 1.4 s later');
+T = 7800; check(e.screen() !== null, 'back to the meters after 1.5 s');
 const again = (await demo(48000, 4)).out;
 check(again.every((v, i) => v === out[i]), 'two renders of the demo are identical');
 if (fails) { console.log(fails + ' failed'); process.exit(1); }

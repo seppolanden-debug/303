@@ -34,7 +34,7 @@ rate), so the same code can be full-weight on a computer and lean on the FM-1.
 | ALGORITHM | accent |
 | SELECT | knob speed: how far the other knobs move a click |
 | MASTER | volume (analog, never reaches the firmware) |
-| 16 white keys | the 16 steps; a tap cycles rest, note, accent, slide, accent + slide |
+| 16 white keys | the 16 steps; a tap cycles rest, note, accent, accent + slide, slide |
 | OCT- / OCT+ | the 303's down / up for a held step, or the entry octave in play-in mode |
 | PLAY | run / stop; held while turning a knob: tempo |
 
@@ -42,6 +42,14 @@ Accent and slide can also be set directly: hold ACCENT (or SLIDE, or both) and p
 that mark; a held step takes it from a press of the button. While either is held, the step lights show
 that layer only. In play-in mode, a note played with ACCENT or SLIDE held gets the mark; a press on its
 own marks the note just played.
+
+The screen (`core/screen.c`, the FM-1's 240 x 240 colour panel) has three fixed zones, each redrawn
+only when what it shows changes: a top line (play state, tempo, wave, mode; a held step's note; the
+Accent or Slide layer being edited), the pattern as a piano roll (red notes, amber accents, blue slide
+joins, the playing step lit, the play-in cursor), and the six sound knobs as meters, with the one just
+turned shown big for 1.5 s. It renders in strips, so the device needs no full frame buffer. Text is
+Barlow Semi Condensed (SIL OFL 1.1, `assets/fonts/`), rendered by `tools/gen_font.py` into
+`core/scr_font.h`. `make screens` draws six states to `build/screens.ppm`.
 
 Lights: a rest is dark, a note glows, an accent is fully lit, a slide blinks; a chase light shows the
 playing step. Knobs are speed-sensitive and glide over about 10 ms, and holding FINE makes them extra fine.
@@ -80,6 +88,7 @@ screen), the knob calibration against an Acidlab Bassline, and the first build f
 
 ## Credits and licence
 
-GPL-3.0-only (see `LICENSE`), as Felucca. The measured 303 behaviours follow Robin Schmidt's Open303,
+GPL-3.0-only (see `LICENSE`), as Felucca. The screen font is Barlow Semi Condensed by The Barlow
+Project Authors, SIL OFL 1.1 (`assets/fonts/Barlow-OFL.txt`); its glyph format follows Felucca's. The measured 303 behaviours follow Robin Schmidt's Open303,
 as read in the GPL-3.0 port in [X0X](https://github.com/charlesvestal/fm1-x0x); the filter's capacitor
 values come from the [x0xb0x](https://www.ladyada.net/wiki/x0x/voltagecontrolledfilter) documentation.

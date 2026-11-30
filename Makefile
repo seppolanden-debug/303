@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 CC ?= cc
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter
-CORE = core/acid1.c core/v303.c
+CORE = core/acid1.c core/v303.c core/screen.c
 
-all: build/sim build/wavetest
+all: build/sim build/wavetest build/screenshot
 
 build/sim: host/sim.c $(CORE) core/*.h
 	@mkdir -p build
@@ -12,6 +12,13 @@ build/sim: host/sim.c $(CORE) core/*.h
 build/wavetest: host/wavetest.c $(CORE) core/*.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Icore -o $@ host/wavetest.c $(CORE) -lm
+
+build/screenshot: host/screenshot.c $(CORE) core/*.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Icore -o $@ host/screenshot.c $(CORE) -lm
+
+screens: build/screenshot
+	./build/screenshot build/screens.ppm
 
 test: build/sim
 	./build/sim verify
@@ -26,4 +33,4 @@ web:
 clean:
 	rm -rf build web/acid1.wasm web/acid1-engine.js
 
-.PHONY: all test demo web clean
+.PHONY: all test demo screens web clean

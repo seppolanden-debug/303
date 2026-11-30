@@ -1,0 +1,56 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Renders ACID-1's screen in a few states to PPM images (240 x 240 each, side by side in one file),
+ * drawn in 40-row strips the way the firmware will send them:  screenshot OUT.ppm */
+#include "screen.h"
+#include <stdio.h>
+#include <string.h>
+
+static const int PN[16] = { 33, 33, 33, 45, -1, 36, 40, 33, 33, 45, 43, -1, 40, 36, 33, 33 };
+static const int PA[16] = { 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1 };
+static const int PS[16] = { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 };
+#define NSHOT 6
+static uint16_t img[NSHOT][SCR_H * SCR_W];
+
+static void shoot(acid1_t *a, uint32_t ms, int i)
+{
+    for (int y = 0; y < SCR_H; y += 40) screen_render(a, ms, y, 40, img[i] + y * SCR_W);
+}
+
+int main(int argc, char **argv)
+{
+    static acid1_t A;
+    v303_quality_t q = { 1, 1, 1, 1, 8, 1 };
+    acid1_init(&A, 44100, &q);
+    for (int s = 0; s < 16; s++)
+        if (PN[s] >= 0) { A.step[s].pitch = (uint8_t)PN[s]; A.step[s].flags = (uint8_t)(ST_NOTE | (PA[s] ? ST_ACC : 0) | (PS[s] ? ST_SLIDE : 0)); }
+    float buf[64];
+    acid1_button(&A, B_PLAY, 1, 0); acid1_button(&A, B_PLAY, 0, 20);
+    for (int i = 0; i < 5 * 120; i++) acid1_render(&A, buf, 64);               /* into step 5 or so */
+    uint32_t t = 10000;
+    shoot(&A, t, 0);                                                            /* playing */
+    acid1_encoder(&A, KN_CUTOFF, -3, t); shoot(&A, t + 100, 1);                 /* cutoff turned */
+    acid1_key(&A, acid1_white_key(12), 1, t + 3000); shoot(&A, t + 3100, 2);    /* step 13 held */
+    acid1_key(&A, acid1_white_key(12), 0, t + 3600);
+    acid1_button(&A, BTN_ACC, 1, t + 4000); shoot(&A, t + 4100, 3);             /* Accent held */
+    acid1_button(&A, BTN_ACC, 0, t + 4200);
+    acid1_encoder(&A, KN_TUNING, 3, t + 6000); shoot(&A, t + 6100, 4);         /* tuning turned */
+    acid1_button(&A, B_PLAY, 1, t + 9000); acid1_button(&A, B_PLAY, 0, t + 9020);   /* stop */
+    acid1_button(&A, BTN_MODE, 1, t + 9100); acid1_button(&A, BTN_MODE, 0, t + 9120);
+    acid1_button(&A, B_OCTUP, 1, t + 9200); acid1_button(&A, B_OCTUP, 0, t + 9220);
+    for (int k = 0; k < 5; k++) { acid1_key(&A, 4 + 3 * k, 1, t + 9300 + 100 * k); acid1_key(&A, 4 + 3 * k, 0, t + 9350 + 100 * k); }
+    shoot(&A, t + 12000, 5);                                                    /* play-in, 5 notes in */
+    FILE *f = fopen(argc > 1 ? argv[1] : "screens.ppm", "wb");
+    if (!f) return 1;
+    fprintf(f, "P6\n%d %d\n255\n", SCR_W * NSHOT + 8 * (NSHOT - 1), SCR_H);
+    for (int y = 0; y < SCR_H; y++)
+        for (int i = 0; i < NSHOT; i++) {
+            for (int x = 0; x < SCR_W; x++) {
+                uint16_t v = img[i][y * SCR_W + x];
+                unsigned char rgb[3] = { (unsigned char)((v >> 11) * 255 / 31), (unsigned char)(((v >> 5) & 63) * 255 / 63), (unsigned char)((v & 31) * 255 / 31) };
+                fwrite(rgb, 1, 3, f);
+            }
+            if (i < NSHOT - 1) for (int x = 0; x < 8; x++) fwrite("\x60\x60\x60", 1, 3, f);
+        }
+    fclose(f);
+    return 0;
+}

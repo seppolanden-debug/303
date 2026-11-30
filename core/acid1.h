@@ -32,6 +32,7 @@ enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
 #define BTN_SLIDE  B_SCL          /* the same for slide */
 #define BTN_MODE   B_REC          /* step mode <-> play-in mode */
 
+#define FOCUS_TEMPO NE              /* acid1_t.focus: PLAY held and a knob turned */
 #define SEQ_STEPS 16
 #define TAP_MS 350u                   /* a press shorter than this is a tap; longer is a hold */
 enum { ST_NOTE = 1, ST_ACC = 2, ST_SLIDE = 4 };
@@ -67,6 +68,8 @@ typedef struct {
     int fine;                          /* BTN_FINE held */
     int acc_down, slide_down;          /* BTN_ACC / BTN_SLIDE held: a step key pressed meanwhile gets that mark */
     int acc_used, slide_used;          /* a key was marked while it was held (no toggle on release) */
+    int focus;                         /* the control last turned, for the screen: an encoder role, FOCUS_TEMPO, -1 */
+    uint32_t focus_ms;
     uint32_t now_ms;
 } acid1_t;
 

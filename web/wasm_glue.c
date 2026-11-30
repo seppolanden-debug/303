@@ -1,13 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The WebAssembly face of ACID-1: one instrument, plain functions for the page's audio worklet. */
 #include "acid1.h"
+#include "screen.h"
 #define EXPORT(name) __attribute__((export_name(#name)))
 
 static acid1_t A;
 static float out[128];
 static uint8_t leds[27 + NB];
+static screen_t scr;
+static uint16_t fb[SCR_W * SCR_H];
 
-EXPORT(init) void w_init(float sr, int os) { v303_quality_t q = { os, 1, 1, 1, 8, 1 }; acid1_init(&A, sr, &q); }
+EXPORT(init) void w_init(float sr, int os) { v303_quality_t q = { os, 1, 1, 1, 8, 1 }; acid1_init(&A, sr, &q); screen_init(&scr); }
 EXPORT(button) void w_button(int label, int down, uint32_t ms) { acid1_button(&A, label, down, ms); }
 EXPORT(key) void w_key(int key, int down, uint32_t ms) { acid1_key(&A, key, down, ms); }
 EXPORT(encoder) void w_encoder(int role, int clicks, uint32_t ms) { acid1_encoder(&A, role, clicks, ms); }
@@ -30,3 +33,6 @@ EXPORT(set_step) void w_set_step(int i, int flags, int pitch) { if (i >= 0 && i 
 /* the page restores a saved session through these */
 EXPORT(set_knob) void w_set_knob(int role, float v) { if (role >= 0 && role < NE) { if (v < 0.f) v = 0.f; if (v > 1.f) v = 1.f; A.kv[role] = A.ks[role] = v; } }
 EXPORT(set_square) void w_set_square(int on) { A.p.square = on ? 1 : 0; }
+/* the screen: which zones changed (and then all rows drawn into fb), and fb itself */
+EXPORT(screen) int w_screen(uint32_t ms) { unsigned m = screen_changed(&scr, &A, ms); if (m) screen_render(&A, ms, 0, SCR_H, fb); return (int)m; }
+EXPORT(fb) uint16_t *w_fb(void) { return fb; }

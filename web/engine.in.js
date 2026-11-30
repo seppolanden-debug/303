@@ -5,8 +5,9 @@
  * build.sh prepends the line that sets globalThis.ACID1_WASM_B64. */
 
 class AcidEngine {
-  constructor(bytes, sr, os) {
+  constructor(bytes, sr, os, clock) {                 /* clock: ms; every event is stamped with it on arrival */
     this.sr = sr; this.os = os; this.x = null;
+    this.clock = clock || (() => Math.round(performance.now()));
     this.ready = WebAssembly.instantiate(bytes, {}).then(r => {
       this.x = r.instance.exports;
       this.x.init(sr, os);
@@ -25,10 +26,11 @@ class AcidEngine {
   handle(m) {                                     /* false: not ready yet, keep the message */
     const x = this.x;
     if (!x) return false;
+    const ms = this.clock() >>> 0;
     switch (m.t) {
-      case 'btn': x.button(m.l, m.d, m.ms >>> 0); break;
-      case 'key': x.key(m.k, m.d, m.ms >>> 0); break;
-      case 'enc': x.encoder(m.r, m.c, m.ms >>> 0); break;
+      case 'btn': x.button(m.l, m.d, ms); break;
+      case 'key': x.key(m.k, m.d, ms); break;
+      case 'enc': x.encoder(m.r, m.c, ms); break;
       case 'bpm': x.set_bpm(m.v); break;
       case 'knob': x.set_knob(m.r, m.v); break;
       case 'sq': x.set_square(m.v); break;
@@ -37,8 +39,12 @@ class AcidEngine {
     }
     return true;
   }
-  status(ms) {
-    const x = this.x, lp = x.leds(ms >>> 0);
+  screen() {                                      /* the screen's pixels (RGB565) when something on it changed */
+    if (!this.x.screen(this.clock() >>> 0)) return null;
+    return new Uint16Array(this.x.memory.buffer, this.x.fb(), 240 * 240).slice();
+  }
+  status() {
+    const x = this.x, lp = x.leds(this.clock() >>> 0);
     const leds = Array.from(new Uint8Array(x.memory.buffer, lp, 41));
     const k = [], f = [], p = [];
     for (let i = 0; i < 7; i++) k.push(x.knob(i));
@@ -54,7 +60,7 @@ function acidRegister() {
     constructor(o) {
       super();
       const po = o.processorOptions;
-      this.e = new AcidEngine(po.wasm, sampleRate, po.os);
+      this.e = new AcidEngine(po.wasm, sampleRate, po.os, () => Math.floor(currentTime * 1000));
       this.q = []; this.n = 0;
       this.port.onmessage = ev => { if (!this.e.handle(ev.data)) this.q.push(ev.data); };
       this.e.ready.then(() => {
@@ -67,9 +73,11 @@ function acidRegister() {
       const ch = outputs[0];
       this.e.render(ch[0]);
       for (let c = 1; c < ch.length; c++) ch[c].set(ch[0]);
-      if (this.e.ok && ++this.n >= 10) {          /* lights and readouts, about 30 times a second */
+      if (this.e.ok && ++this.n >= 10) {          /* lights, readouts and the screen, about 30 times a second */
         this.n = 0;
-        this.port.postMessage(this.e.status(Math.floor(currentTime * 1000)));
+        this.port.postMessage(this.e.status());
+        const scr = this.e.screen();
+        if (scr) this.port.postMessage({ scr }, [scr.buffer]);
       }
       return true;
     }

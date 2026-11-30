@@ -52,6 +52,7 @@ void acid1_init(acid1_t *a, float sr, const v303_quality_t *q)
     a->held_step = -1;
     a->last_written = -1;
     a->gate_off_at = -1;
+    a->focus = -1;
 }
 
 /* ------------------------------------------------------------------ knobs --- */
@@ -84,6 +85,7 @@ void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now)
     if (a->play_down) {                                   /* PLAY held: any knob nudges the tempo */
         set_tempo(a, a->bpm + (float)clicks);
         a->play_used = 1;
+        a->focus = FOCUS_TEMPO; a->focus_ms = now;
         return;
     }
     if (role == KN_TUNING && a->held_step >= 0) {        /* a held step: its pitch, a semitone a click */
@@ -92,9 +94,11 @@ void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now)
         s->pitch = (uint8_t)(pch < 24 ? 24 : pch > 72 ? 72 : pch);
         s->flags |= ST_NOTE;
         a->held_used = 1;
+        a->focus = -1;                                    /* the screen shows the held step instead */
         preview(a, s->pitch, 1);
         return;
     }
+    a->focus = role; a->focus_ms = now;
     if (role == KN_SPEED) {                               /* the knob speed itself: 32 clicks end to end */
         a->kv[KN_SPEED] = clampf(a->kv[KN_SPEED] + (float)clicks / 32.f, 0.f, 1.f);
         return;
@@ -106,10 +110,10 @@ void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now)
 static uint8_t next_state(uint8_t f)                      /* the tap cycle */
 {
     if (!(f & ST_NOTE)) return ST_NOTE;
-    switch (f & (ST_ACC | ST_SLIDE)) {
-    case 0: return ST_NOTE | ST_ACC;
-    case ST_ACC: return ST_NOTE | ST_SLIDE;
-    case ST_SLIDE: return ST_NOTE | ST_ACC | ST_SLIDE;
+    switch (f & (ST_ACC | ST_SLIDE)) {                    /* note, accent, accent + slide, slide: each tap adds */
+    case 0: return ST_NOTE | ST_ACC;                      /* until the 4th, which takes the accent away */
+    case ST_ACC: return ST_NOTE | ST_ACC | ST_SLIDE;
+    case ST_ACC | ST_SLIDE: return ST_NOTE | ST_SLIDE;
     default: return 0;                                    /* back to a rest */
     }
 }
