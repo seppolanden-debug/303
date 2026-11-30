@@ -27,8 +27,9 @@ enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
 #define KN_DECAY   EN_K4
 #define BTN_WAVE   B_LFO          /* saw / square */
 #define BTN_FINE   B_HOME         /* hold: every knob extra fine */
-#define BTN_ACC    B_FX           /* play-in mode: accent on the note just entered */
-#define BTN_SLIDE  B_SCL          /* play-in mode: slide on the note just entered */
+#define BTN_ACC    B_FX           /* held: steps pressed get an accent (step mode) or are played in with one;
+                                     pressed on its own in play-in mode: accent on the note just entered */
+#define BTN_SLIDE  B_SCL          /* the same for slide */
 #define BTN_MODE   B_REC          /* step mode <-> play-in mode */
 
 #define SEQ_STEPS 16
@@ -64,6 +65,8 @@ typedef struct {
     int last_written;
     int play_down, play_used;          /* PLAY held: a knob turned meanwhile nudges the tempo */
     int fine;                          /* BTN_FINE held */
+    int acc_down, slide_down;          /* BTN_ACC / BTN_SLIDE held: a step key pressed meanwhile gets that mark */
+    int acc_used, slide_used;          /* a key was marked while it was held (no toggle on release) */
     uint32_t now_ms;
 } acid1_t;
 

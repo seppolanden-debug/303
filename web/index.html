@@ -145,12 +145,14 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
         <p>Press the screen to start the sound, then Play or the space bar. A demo pattern is loaded the first time, so it plays straight away.</p>
         <h3>Step mode writes with taps</h3>
         <p>The 16 white keys are the steps. Each tap moves a step on: rest, note, accent, slide, accent and slide, back to rest. A dim light is a note, a bright light an accent, a blinking light a slide.</p>
+        <h3>Accent and slide, directly</h3>
+        <p>Hold Accent and press steps to put an accent on them or take it off; Slide works the same, and holding both sets both. While you hold either one, the step lights show only that layer: lit has it, dim is a note without it. On the computer, hold A or S and click the steps.</p>
         <h3>Pitch of a step</h3>
         <p>Scroll the mouse wheel over a white key, a semitone a notch. On the device you hold the key and turn Tuning, and Oct minus or plus moves the held step an octave.</p>
       </div>
       <div>
         <h3>Play-in mode records a riff</h3>
-        <p>Press Mode. Every key now writes the next step in order, all 27 of them, black keys included. Accent and Slide mark the note you just played, and the Oct buttons shift the octave you play in. Mode again goes back to step mode.</p>
+        <p>Press Mode. Every key now writes the next step in order, all 27 of them, black keys included. Hold Accent or Slide while you play a note to give it that mark, or tap one after the note. The Oct buttons shift the octave you play in. Mode again goes back to step mode.</p>
         <h3>Knobs</h3>
         <p>Drag up and down, or scroll: one wheel notch is one click of the encoder. Knob speed sets how far one click moves; a fast turn moves further; holding Fine or Shift makes every knob eight times finer.</p>
         <h3>Tempo</h3>
@@ -165,7 +167,7 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
       <tr><td><kbd>Shift</kbd></td><td>Fine, while held</td></tr>
       <tr><td><kbd>M</kbd></td><td>Mode: step or play-in</td></tr>
       <tr><td><kbd>W</kbd></td><td>Wave: saw or square</td></tr>
-      <tr><td><kbd>A</kbd> <kbd>S</kbd></td><td>Accent and slide on the note just played in</td></tr>
+      <tr><td><kbd>A</kbd> <kbd>S</kbd></td><td>Accent and Slide: hold one and click steps to mark them; in play-in mode, hold while playing a note, or tap after it</td></tr>
       <tr><td><kbd>Z</kbd> <kbd>X</kbd></td><td>Octave down and up</td></tr>
       <tr><td>Wheel</td><td>Over a knob turns it; over a white key sets that step's pitch; over Play sets the tempo</td></tr>
     </table>
@@ -443,6 +445,7 @@ function draw() {
   $('sVal').textContent = fresh ? touched.val() : S.held >= 0 ? (S.f[S.held] & 1 ? nn(S.p[S.held]) : 'rest') : S.bpm.toFixed(0);
   $('sLow').textContent = !started ? '' : !live ? 'Starting the engine…'
     : S.pin ? `Next note goes to step ${S.wp + 1}, octave ${S.eo >= 0 ? '+' : ''}${S.eo}`
+    : (S.leds[27] === 3 || S.leds[28] === 3) ? `${S.leds[27] === 3 ? 'Accent' : ''}${S.leds[27] === 3 && S.leds[28] === 3 ? ' + ' : ''}${S.leds[28] === 3 ? 'Slide' : ''} layer: press steps`
     : S.held >= 0 ? 'Holding: ' + stepWords(S.held)
     : S.run ? `Step ${S.pos + 1} of 16` : 'Stopped. Play or space bar';
   requestAnimationFrame(draw);

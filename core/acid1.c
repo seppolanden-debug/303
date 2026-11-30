@@ -114,6 +114,16 @@ static uint8_t next_state(uint8_t f)                      /* the tap cycle */
     }
 }
 
+/* Accent and/or Slide held, a step pressed: those marks go on (the step becomes a note), or off if it has them all */
+static uint8_t mark(uint8_t f, int acc, int slide)
+{
+    uint8_t m = (uint8_t)((acc ? ST_ACC : 0) | (slide ? ST_SLIDE : 0));
+    if (!(f & ST_NOTE)) return (uint8_t)(ST_NOTE | m);
+    return (f & m) == m ? (uint8_t)(f & ~m) : (uint8_t)(f | m);
+}
+
+static void marks_used(acid1_t *a) { if (a->acc_down) a->acc_used = 1; if (a->slide_down) a->slide_used = 1; }
+
 void acid1_key(acid1_t *a, int key, int down, uint32_t now)
 {
     a->now_ms = now;
@@ -123,7 +133,8 @@ void acid1_key(acid1_t *a, int key, int down, uint32_t now)
         if (down) {
             step_t *s = &a->step[a->write_pos];
             s->pitch = (uint8_t)pitch;
-            s->flags = ST_NOTE;
+            s->flags = (uint8_t)(ST_NOTE | (a->acc_down ? ST_ACC : 0) | (a->slide_down ? ST_SLIDE : 0));
+            marks_used(a);
             a->last_written = a->write_pos;
             a->write_pos = (a->write_pos + 1) % SEQ_STEPS;
         }
@@ -132,7 +143,12 @@ void acid1_key(acid1_t *a, int key, int down, uint32_t now)
     }
     int st = acid1_step_of_key(key);
     if (st < 0) return;                                   /* step mode: black keys do nothing yet */
-    if (down) {
+    if (down && (a->acc_down || a->slide_down)) {          /* Accent / Slide held: mark the step, no tap */
+        a->step[st].flags = mark(a->step[st].flags, a->acc_down, a->slide_down);
+        marks_used(a);
+        a->held_step = st; a->held_used = 1; a->held_since = now;
+        preview(a, a->step[st].pitch, 1);
+    } else if (down) {
         a->held_step = st; a->held_used = 0; a->held_since = now;
         if (a->step[st].flags & ST_NOTE) preview(a, a->step[st].pitch, 1);
     } else if (st == a->held_step) {
@@ -167,7 +183,7 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
         return;
     case BTN_FINE: a->fine = down; return;
     case BTN_WAVE: if (down) { a->p.square = !a->p.square; } return;
-    case BTN_MODE: if (down) { a->playin = !a->playin; a->write_pos = 0; a->last_written = -1; a->held_step = -1; } return;
+    case BTN_MODE: if (down) { a->playin = !a->playin; a->write_pos = 0; a->last_written = -1; a->held_step = -1; a->acc_used = a->slide_used = 1; } return;
     case B_OCTDN: case B_OCTUP:
         if (!down) return;
         if (!a->playin && a->held_step >= 0) {            /* a held step: an octave down / up */
@@ -183,10 +199,23 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
             if (a->entry_oct > 2) a->entry_oct = 2;
         }
         return;
-    case BTN_ACC: case BTN_SLIDE:
-        if (down && a->playin && a->last_written >= 0)
-            a->step[a->last_written].flags ^= (label == BTN_ACC ? ST_ACC : ST_SLIDE);
+    case BTN_ACC: case BTN_SLIDE: {
+        int acc = label == BTN_ACC;
+        int *held = acc ? &a->acc_down : &a->slide_down, *used = acc ? &a->acc_used : &a->slide_used;
+        if (down) {
+            *held = 1; *used = 0;
+            if (!a->playin && a->held_step >= 0) {        /* a step held: mark it now */
+                a->step[a->held_step].flags = mark(a->step[a->held_step].flags, acc, !acc);
+                a->held_used = 1; *used = 1;
+            }
+        } else {
+            /* play-in mode, pressed on its own (no key while held): the mark on the note just entered */
+            if (*held && !*used && a->playin && a->last_written >= 0)
+                a->step[a->last_written].flags ^= (uint8_t)(acc ? ST_ACC : ST_SLIDE);
+            *held = 0;
+        }
         return;
+    }
     default: return;
     }
 }
@@ -247,9 +276,13 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     int blink_on = (now / 250u) % 2u == 0u;
     memset(key_led, LED_OFF, 27);
     for (int k = 0; k < 27; k++) if (acid1_step_of_key(k) < 0 && a->playin) key_led[k] = LED_BACK;
+    /* Accent and/or Slide held in step mode: the lights show that layer only (lit: has it, backlight: a note without) */
+    int layer = !a->playin && (a->acc_down || a->slide_down);
+    uint8_t m = (uint8_t)((a->acc_down ? ST_ACC : 0) | (a->slide_down ? ST_SLIDE : 0));
     for (int s = 0; s < SEQ_STEPS; s++) {
-        uint8_t lv = step_light(a->step[s].flags);
-        if (a->held_step == s) lv = LED_FULL;
+        uint8_t f = a->step[s].flags, lv;
+        if (layer) lv = !(f & ST_NOTE) ? LED_OFF : (f & m) == m ? LED_FULL : LED_BACK;
+        else { lv = step_light(f); if (a->held_step == s) lv = LED_FULL; }
         if (a->playin && a->write_pos == s) lv = (uint8_t)(LED_FULL | LED_BLINK);
         if (a->running && a->pos == s) {                  /* the chase light: inverted for the first 40 % */
             double into = (double)(a->t - a->last_step_at) / a->step_len;
@@ -263,4 +296,6 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     if (a->playin) btn_led[BTN_MODE] = LED_FULL;
     if (a->p.square) btn_led[BTN_WAVE] = LED_FULL;
     if (a->fine) btn_led[BTN_FINE] = LED_FULL;
+    if (a->acc_down) btn_led[BTN_ACC] = LED_FULL;
+    if (a->slide_down) btn_led[BTN_SLIDE] = LED_FULL;
 }

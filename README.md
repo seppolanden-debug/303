@@ -38,6 +38,11 @@ rate), so the same code can be full-weight on a computer and lean on the FM-1.
 | OCT- / OCT+ | the 303's down / up for a held step, or the entry octave in play-in mode |
 | PLAY | run / stop; held while turning a knob: tempo |
 
+Accent and slide can also be set directly: hold ACCENT (or SLIDE, or both) and press steps to toggle
+that mark; a held step takes it from a press of the button. While either is held, the step lights show
+that layer only. In play-in mode, a note played with ACCENT or SLIDE held gets the mark; a press on its
+own marks the note just played.
+
 Lights: a rest is dark, a note glows, an accent is fully lit, a slide blinks; a chase light shows the
 playing step. Knobs are speed-sensitive and glide over about 10 ms, and holding FINE makes them extra fine.
 The remaining button choices are placeholders until they are tried on the device.

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* ACID-1 on the desktop: scripted key presses, button presses and knob turns drive the same code the
  * firmware will run; audio goes to a WAV, the key lights are printed as text.
- *   sim verify            program the pattern through the keys and directly; the two renders must match
+ *   sim verify            program the pattern with taps, with Accent and Slide held, and directly; the renders must match
  *   sim demo OUT.wav      program it through the keys, play 16 bars with knob moves, write the audio */
 #include "acid1.h"
 #include <stdio.h>
@@ -41,6 +41,24 @@ static uint32_t program_by_keys(uint32_t t)
             ev(t + 60, 'k', key, 0);
             t += 100;
         }
+    }
+    return t;
+}
+
+/* the other way: a tap for each note, then Accent held while the accented steps are pressed, then Slide */
+static uint32_t program_by_marks(uint32_t t)
+{
+    for (int s = 0; s < 16; s++) {
+        if (PN[s] < 0) continue;
+        int key = acid1_white_key(s);
+        ev(t, 'k', key, 1); ev(t + 40, 'k', key, 0); t += 80;
+        if (PN[s] != 36) { ev(t, 'k', key, 1); ev(t + 30, 'e', KN_TUNING, PN[s] - 36); ev(t + 60, 'k', key, 0); t += 100; }
+    }
+    const int *layer[2] = { PA, PS }, btn[2] = { BTN_ACC, BTN_SLIDE };
+    for (int l = 0; l < 2; l++) {
+        ev(t, 'b', btn[l], 1); t += 50;
+        for (int s = 0; s < 16; s++) if (layer[l][s]) { ev(t, 'k', acid1_white_key(s), 1); ev(t + 40, 'k', acid1_white_key(s), 0); t += 80; }
+        ev(t, 'b', btn[l], 0); t += 80;
     }
     return t;
 }
@@ -93,32 +111,52 @@ int main(int argc, char **argv)
     v303_quality_t q = { 4, 1, 1, 1, 8, 1 };                   /* lean 4x */
     static acid1_t A, B;
     if (argc > 1 && !strcmp(argv[1], "verify")) {
-        /* 1: through the keys */
-        nev = 0;
-        uint32_t t = program_by_keys(200);
-        uint32_t start = t + 200;
-        ev(start, 'b', B_PLAY, 1); ev(start + 30, 'b', B_PLAY, 0);
-        acid1_init(&A, SR, &q);
-        A.no_preview = 1;
+        /* the pattern three ways: taps on the keys, Accent and Slide held over the keys, and written directly;
+         * PLAY at the same moment in all three, and the audio must match sample for sample */
+        static acid1_t C;
+        uint32_t (*prog[2])(uint32_t) = { program_by_keys, program_by_marks };
+        const char *how[2] = { "taps", "Accent and Slide held" };
+        acid1_t *x[2] = { &A, &C };
+        nev = 0; uint32_t t0 = program_by_keys(200);
+        nev = 0; uint32_t t1 = program_by_marks(200);
+        uint32_t start = (t0 > t1 ? t0 : t1) + 200;
         double secs = start / 1000.0 + 0.05 + 8 * 16 * 60.0 / 138 / 4;
-        float *xa = calloc((size_t)(secs * SR) + BLK, sizeof(float)), *xb = calloc((size_t)(secs * SR) + BLK, sizeof(float));
-        uint32_t snaps[] = { start - 10 };
-        const char *what[] = { "programmed through the keys" };
-        int n = run(&A, xa, secs, snaps, 1, what);
-        /* 2: the same steps written directly, PLAY at the same moment */
+        size_t len = (size_t)(secs * SR) + BLK;
+        float *xs[3];
+        int n = 0;
+        for (int r = 0; r < 2; r++) {
+            nev = 0;
+            prog[r](200);
+            ev(start, 'b', B_PLAY, 1); ev(start + 30, 'b', B_PLAY, 0);
+            acid1_init(x[r], SR, &q);
+            x[r]->no_preview = 1;
+            xs[r] = calloc(len, sizeof(float));
+            uint32_t snaps[] = { start - 10 };
+            const char *what[] = { r ? "programmed with Accent and Slide held" : "programmed with taps" };
+            n = run(x[r], xs[r], secs, snaps, 1, what);
+        }
         nev = 0;
         acid1_init(&B, SR, &q);
         for (int s = 0; s < 16; s++)
             if (PN[s] >= 0) { B.step[s].pitch = (uint8_t)PN[s]; B.step[s].flags = (uint8_t)(ST_NOTE | (PA[s] ? ST_ACC : 0) | (PS[s] ? ST_SLIDE : 0)); }
         ev(start, 'b', B_PLAY, 1); ev(start + 30, 'b', B_PLAY, 0);
-        run(&B, xb, secs, 0, 0, 0);
-        int same = 1; for (int s = 0; s < 16; s++) same &= A.step[s].flags == B.step[s].flags && (!(A.step[s].flags & ST_NOTE) || A.step[s].pitch == B.step[s].pitch);
-        double md = 0; for (int i = 0; i < n; i++) { double d = fabs((double)xa[i] - (double)xb[i]); if (d > md) md = d; }
-        for (int s = 0; s < 16; s++) if (A.step[s].flags != B.step[s].flags || ((A.step[s].flags & ST_NOTE) && A.step[s].pitch != B.step[s].pitch))
-            printf("  step %2d: keys flags %d pitch %d | written flags %d pitch %d\n", s + 1, A.step[s].flags, A.step[s].pitch, B.step[s].flags, B.step[s].pitch);
-        printf("pattern entered through the keys matches the written one: %s\n", same ? "yes" : "NO");
-        printf("audio, keys vs written: max difference %.3g (%d samples)\n", md, n);
-        return (same && md == 0.0) ? 0 : 1;
+        xs[2] = calloc(len, sizeof(float));
+        run(&B, xs[2], secs, 0, 0, 0);
+        int ok = 1;
+        for (int r = 0; r < 2; r++) {
+            int same = 1;
+            for (int s = 0; s < 16; s++) {
+                int d = x[r]->step[s].flags != B.step[s].flags || ((B.step[s].flags & ST_NOTE) && x[r]->step[s].pitch != B.step[s].pitch);
+                if (d) printf("  step %2d: %s flags %d pitch %d | written flags %d pitch %d\n", s + 1, how[r],
+                              x[r]->step[s].flags, x[r]->step[s].pitch, B.step[s].flags, B.step[s].pitch);
+                same &= !d;
+            }
+            double md = 0; for (int i = 0; i < n; i++) { double d = fabs((double)xs[r][i] - (double)xs[2][i]); if (d > md) md = d; }
+            printf("pattern entered with %s matches the written one: %s; audio max difference %.3g (%d samples)\n",
+                   how[r], same ? "yes" : "NO", md, n);
+            ok &= same && md == 0.0;
+        }
+        return ok ? 0 : 1;
     }
     const char *out = argc > 2 ? argv[2] : "acid1_demo.wav";
     nev = 0;
