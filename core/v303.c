@@ -1,0 +1,343 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* v303: see v303.h. Ported from acid303.py (the diode path), sample for sample where it can be:
+ * the same envelopes, accent sweep, cutoff law, ceiling, oscillator and diode ladder. */
+#include "v303.h"
+#include "v303_tables.h"
+#include <math.h>
+#include <string.h>
+
+#define PI_F 3.14159265358979f
+
+/* ---------------------------------------------------------------- helpers --- */
+static inline float tanh_fast(float x)        /* Lambert's continued fraction, 7th order */
+{
+    if (x > 4.97f) x = 4.97f; else if (x < -4.97f) x = -4.97f;
+    float x2 = x * x;
+    float a = x * (135135.f + x2 * (17325.f + x2 * (378.f + x2)));
+    float b = 135135.f + x2 * (62370.f + x2 * (3150.f + 28.f * x2));
+    return a / b;
+}
+static inline float th(const v303_t *v, float x) { return v->q.fast_tanh ? tanh_fast(x) : tanhf(x); }
+static inline float softplus(float x) { return x > 20.f ? x : log1pf(expf(x)); }
+
+#define CURVE 0.6f                                 /* the capacitor curve of the saw (acid303.py CURVE) */
+static float curve_den, curve_mean;
+static inline float curved(float p)                /* (1 - e^(-c p)) / (1 - e^(-c)), 5th-order series */
+{
+    const float c = CURVE, c2 = c * c / 2.f, c3 = c * c * c / 6.f, c4 = c * c * c * c / 24.f,
+                c5 = c * c * c * c * c / 120.f;
+    return p * (c - p * (c2 - p * (c3 - p * (c4 - p * c5)))) / curve_den;
+}
+
+/* ---------------------------------------------------------------- set-up --- */
+void v303_init(v303_t *v, float sr, const v303_quality_t *q)
+{
+    memset(v, 0, sizeof *v);
+    v->q = *q;
+    if (v->q.os != 1 && v->q.os != 2 && v->q.os != 4) v->q.os = 4;
+    if (v->q.newton_max < 1) v->q.newton_max = 1;
+    if (v->q.ctrl < 1) v->q.ctrl = 1;
+    v->sr = sr; v->fso = sr * (float)v->q.os;
+    curve_den = 1.f - expf(-CURVE);
+    curve_mean = 2.f * (1.f - curve_den / CURVE) / curve_den - 1.f;   /* mean of 2 curved(p) - 1 over 0..1 */
+    v->osc_norm = 1.f; v->makeup = 1.f;
+    v->note = v->target = 33.f;
+    /* decimator: windowed sinc (Blackman), 16 taps per oversampling step, cutoff 0.92 x Nyquist of sr */
+    v->firlen = 16 * v->q.os;
+    if (v->q.os > 1) {
+        float fc = 0.5f / (float)v->q.os * 0.92f, sum = 0.f, mid = 0.5f * (float)(v->firlen - 1);
+        for (int i = 0; i < v->firlen; i++) {
+            float t = (float)i - mid, x = 2.f * fc * t;
+            float s = fabsf(x) < 1e-6f ? 1.f : sinf(PI_F * x) / (PI_F * x);
+            float w = 0.42f - 0.5f * cosf(2.f * PI_F * (float)i / (float)(v->firlen - 1))
+                      + 0.08f * cosf(4.f * PI_F * (float)i / (float)(v->firlen - 1));
+            v->fir[i] = 2.f * fc * s * w; sum += v->fir[i];
+        }
+        for (int i = 0; i < v->firlen; i++) v->fir[i] /= sum;
+    }
+}
+
+void v303_default_params(v303_params_t *p)
+{
+    memset(p, 0, sizeof *p);
+    p->cutoff = 0.477f; p->resonance = 0.97f; p->envmod = 0.52f; p->decay = 0.75f; p->accent = 0.85f;
+    p->drive = 1.f; p->peak_max = 4000.f; p->acc_over = 0.8f; p->acc_grit = 1.5f; p->res_link = 0.5f;
+    p->square = 0; p->meas = V303_M_ALL;
+}
+
+void v303_set_params(v303_t *v, const v303_params_t *p)
+{
+    v->p = *p;
+    float sr = v->sr;
+    float dec_t = 0.2f + p->decay * 1.8f;
+    v->nd = expf(-1.f / (dec_t * 0.25f * sr));
+    v->ad = expf(-1.f / (0.2f * sr * 0.25f));
+    v->k_fb = p->resonance * 1.05f * V303_KC;
+    float x = p->resonance * 64.f; int i = (int)x; if (i > 63) i = 63; if (i < 0) i = 0;
+    float f = x - (float)i;
+    v->r_eff = v303_reff[i] + f * (v303_reff[i + 1] - v303_reff[i]);
+    v->slide_c = expf(-1.f / (0.022f * sr));
+    v->sw_ch = 1.f - expf(-1.f / (0.04f * sr)); v->sw_dc = expf(-1.f / (0.35f * sr));
+    v->att = expf(-1.f / (0.002f * sr)); v->rel = expf(-1.f / (0.008f * sr));
+    v->a_osc = expf(-2.f * PI_F * ((p->meas & V303_M_OUT) ? 44.486f : 20.f) / v->fso);
+    v->gh = tanf(PI_F * ((p->meas & V303_M_FBHP) ? 150.f : 120.f) / v->fso);
+    v->inv_m44 = 1.f / (1.f + v->gh);
+    /* Open303's measured behaviours (rosic Open303.cpp, as ported in X0X's bass303.c) */
+    v->rc1 = expf(-1.f / (0.003f * sr));           /* normalAttack: the envelope's 3 ms RC follower */
+    v->rc2 = expf(-1.f / (0.015f * sr));           /* the accent path's 15 ms follower */
+    v->ampd_c = expf(-1.f / (1.23f * sr));         /* the amp envelope's 1230 ms decay */
+    {   /* the measured square's mean over a cycle and the height of its jump at the reset */
+        const float F = 69.98419960f, O = 4.37f;
+        v->sq_dc = -(logf(coshf(F + O)) - logf(coshf(F - O))) / (2.f * F);
+        v->sq_h2 = 0.5f * (tanhf(F + O) + tanhf(F - O));
+    }
+    {   /* calculateEnvModScalerAndOffset: c = where the cutoff sits in the 303's own range */
+        float base = 60.f * exp2f(p->cutoff * 6.f);
+        float cc = log2f(base / 313.8152786f) / 2.931683907f; if (cc < 0.f) cc = 0.f; if (cc > 1.f) cc = 1.f;
+        float slo = 3.773996325f * p->envmod + 0.736965594f, shi = 4.194548788f * p->envmod + 0.864344901f;
+        v->em_scaler = (1.f - cc) * slo + cc * shi;
+        v->em_offset = 0.048292931f * cc + 0.294391201f;
+    }
+    {   /* output stage at the host rate: high-pass 24 Hz, all-pass 14 Hz, notch 7.5 Hz (4.7 octaves) */
+        float a = expf(-2.f * PI_F * 24.167f / sr); v->o_hp_a = a; v->o_hp_b0 = 0.5f * (1.f + a);
+        float t = tanf(PI_F * 14.008f / sr); v->o_ap_c = (t - 1.f) / (t + 1.f);
+        float w = 2.f * PI_F * 7.5164f / sr, sn = sinf(w), cs = cosf(w);
+        float xx = 0.5f * 0.69314718f * 4.7f * w / sn, alpha = sn * 0.5f * (expf(xx) - expf(-xx));
+        float sc = 1.f / (1.f + alpha);
+        v->nt_b0 = sc; v->nt_b1 = -2.f * cs * sc; v->nt_a1 = 2.f * cs * sc; v->nt_a2 = (alpha - 1.f) * sc;
+    }
+    v->top = log2f(p->peak_max); v->top2 = v->top + p->acc_over;
+    v->sw_rate = 1.f + p->resonance * (1.f + 2.f * p->res_link);
+    v->sw_amt = p->accent * (1.f + 1.5f * p->res_link * p->resonance);
+}
+
+void v303_note_on(v303_t *v, int midi_note, float accent, int slide)
+{
+    v->target = (float)midi_note;
+    v->gliding = slide;
+    v->gate = 1;
+    v->cur_acc = accent;
+    v->snap = 1;
+    if (!slide) {                                    /* a new note: the envelopes start again */
+        if (accent > 0.f) v->ae = accent;
+        v->e = 1.f;
+        v->ampd = 1.f;                               /* the amp envelope starts again (not on a slide) */
+        v->note = v->target;                         /* and the pitch jumps */
+    }
+}
+void v303_gate_off(v303_t *v) { v->gate = 0; }
+void v303_set_step_accent(v303_t *v, float accent) { v->cur_acc = accent; }
+
+/* ---------------------------------------------------------------- filter --- */
+/* (T/2) f(s, x) of the diode ladder (see diode303.c), and optionally the Jacobian's terms */
+typedef struct { float d0, d1, d2, d3; } dterm_t;
+static inline void fhat(const v303_t *v, const float s[5], float x, float g, float f[5], dterm_t *dt)
+{
+    float k = v->k_fb, a1 = V303_A1;
+    float u = x - k * (s[3] - s[4]);
+    float t0 = th(v, u - s[0]), t1 = th(v, s[0] - s[1]), t2 = th(v, s[1] - s[2]), t3 = th(v, s[2] - s[3]);
+    f[0] = g * a1 * (t0 - t1);
+    f[1] = g * (t1 - t2);
+    f[2] = g * (t2 - t3);
+    f[3] = g * t3;
+    f[4] = v->gh * (s[3] - s[4]);
+    if (dt) { dt->d0 = 1.f - t0 * t0; dt->d1 = 1.f - t1 * t1; dt->d2 = 1.f - t2 * t2; dt->d3 = 1.f - t3 * t3; }
+}
+
+/* M d = r with M = I - J: the general way (Gaussian elimination with partial pivoting) */
+static void solve_general(float M[5][5], const float r[5], float d[5])
+{
+    float A[5][6];
+    for (int i = 0; i < 5; i++) { for (int j = 0; j < 5; j++) A[i][j] = M[i][j]; A[i][5] = r[i]; }
+    for (int c = 0; c < 5; c++) {
+        int p = c; float m = fabsf(A[c][c]);
+        for (int q = c + 1; q < 5; q++) if (fabsf(A[q][c]) > m) { m = fabsf(A[q][c]); p = q; }
+        if (p != c) for (int j = 0; j <= 5; j++) { float t = A[c][j]; A[c][j] = A[p][j]; A[p][j] = t; }
+        for (int q = c + 1; q < 5; q++) { float fct = A[q][c] / A[c][c]; for (int j = c; j <= 5; j++) A[q][j] -= fct * A[c][j]; }
+    }
+    for (int i = 4; i >= 0; i--) { float s = A[i][5]; for (int j = i + 1; j < 5; j++) s -= A[i][j] * d[j]; d[i] = s / A[i][i]; }
+}
+
+/* The structured way: M is tridiagonal in y1..y4, z hangs off y4, and only row 0 has the
+ * feedback terms (columns 3 and 4). So M = B + e0 w^T with B easy to solve (Thomas + one
+ * substitution), and Sherman-Morrison adds the feedback back: about 40 operations. */
+static void solve_fast(const float b[4], const float a[4], const float c[4], float m43, float inv_m44,
+                       float w3, float w4, const float r[5], float d[5])
+{
+    float cp[4], id[4];
+    id[0] = 1.f / b[0]; cp[0] = c[0] * id[0];
+    for (int i = 1; i < 4; i++) { id[i] = 1.f / (b[i] - a[i] * cp[i - 1]); cp[i] = c[i] * id[i]; }
+    float y[5], u[5], ry[4], ru[4];
+    ry[0] = r[0] * id[0]; ru[0] = id[0];
+    for (int i = 1; i < 4; i++) { ry[i] = (r[i] - a[i] * ry[i - 1]) * id[i]; ru[i] = -a[i] * ru[i - 1] * id[i]; }
+    y[3] = ry[3]; u[3] = ru[3];
+    for (int i = 2; i >= 0; i--) { y[i] = ry[i] - cp[i] * y[i + 1]; u[i] = ru[i] - cp[i] * u[i + 1]; }
+    y[4] = (r[4] - m43 * y[3]) * inv_m44; u[4] = -m43 * u[3] * inv_m44;
+    float wy = w3 * y[3] + w4 * y[4], wu = w3 * u[3] + w4 * u[4];
+    float s = wy / (1.f + wu);
+    for (int i = 0; i < 5; i++) d[i] = y[i] - u[i] * s;
+}
+
+static inline float diode_step(v303_t *v, float x, float g)
+{
+    float prev[5], f[5], G[5], d[5];
+    dterm_t dt;
+    for (int j = 0; j < 5; j++) { prev[j] = v->s[j]; v->s[j] = prev[j] + 2.f * v->fp[j]; }   /* predictor */
+    float a1 = V303_A1, k = v->k_fb, gh = v->gh;
+    for (int it = 0; it < v->q.newton_max; it++) {
+        fhat(v, v->s, x, g, f, &dt);
+        for (int j = 0; j < 5; j++) G[j] = v->s[j] - prev[j] - v->fp[j] - f[j];
+        float M00 = 1.f + g * a1 * (dt.d0 + dt.d1), M01 = -g * a1 * dt.d1;
+        float M03 = g * a1 * k * dt.d0, M04 = -g * a1 * k * dt.d0;
+        float M10 = -g * dt.d1, M11 = 1.f + g * (dt.d1 + dt.d2), M12 = -g * dt.d2;
+        float M21 = -g * dt.d2, M22 = 1.f + g * (dt.d2 + dt.d3), M23 = -g * dt.d3;
+        float M32 = -g * dt.d3, M33 = 1.f + g * dt.d3;
+        float M43 = -gh, M44 = 1.f + gh;
+        if (v->q.fast_solve) {
+            const float bb[4] = { M00, M11, M22, M33 }, aa[4] = { 0.f, M10, M21, M32 }, cc[4] = { M01, M12, M23, 0.f };
+            solve_fast(bb, aa, cc, M43, v->inv_m44, M03, M04, G, d);
+        } else {
+            float M[5][5] = { { M00, M01, 0.f, M03, M04 }, { M10, M11, M12, 0.f, 0.f }, { 0.f, M21, M22, M23, 0.f },
+                              { 0.f, 0.f, M32, M33, 0.f }, { 0.f, 0.f, 0.f, M43, M44 } };
+            solve_general(M, G, d);
+        }
+        float err = 0.f;
+        for (int j = 0; j < 5; j++) { v->s[j] -= d[j]; err += fabsf(d[j]); }
+        v->newton_rounds++;
+        if (v->q.lin_fp && it == v->q.newton_max - 1) {   /* last round: no fresh evaluation */
+            float Md0 = M00 * d[0] + M01 * d[1] + M03 * d[3] + M04 * d[4];
+            float Md1 = M10 * d[0] + M11 * d[1] + M12 * d[2];
+            float Md2 = M21 * d[1] + M22 * d[2] + M23 * d[3];
+            float Md3 = M32 * d[2] + M33 * d[3];
+            float Md4 = M43 * d[3] + M44 * d[4];
+            v->fp[0] = f[0] - d[0] + Md0; v->fp[1] = f[1] - d[1] + Md1; v->fp[2] = f[2] - d[2] + Md2;
+            v->fp[3] = f[3] - d[3] + Md3; v->fp[4] = f[4] - d[4] + Md4;
+            return v->s[3];
+        }
+        if (err < 1e-6f) break;
+    }
+    fhat(v, v->s, x, g, v->fp, 0);
+    return v->s[3];
+}
+
+/* ---------------------------------------------------------------- render --- */
+void v303_render(v303_t *v, float *out, int n, float sweep_oct)
+{
+    const v303_params_t *p = &v->p;
+    const float fso = v->fso;
+    const int os = v->q.os;
+    const float slide_c = v->slide_c, sw_ch = v->sw_ch, sw_dc = v->sw_dc, att = v->att, rel = v->rel;
+    const float a_osc = v->a_osc, top = v->top, top2 = v->top2, kn = 3.f, sw_rate = v->sw_rate, sw_amt = v->sw_amt;
+    for (int i = 0; i < n; i++) {
+        /* pitch: only slid notes glide */
+        v->note = v->gliding ? slide_c * v->note + (1.f - slide_c) * v->target : v->target;
+        /* envelopes (cheap: every sample) */
+        v->e *= (v->cur_acc > 0.f) ? v->ad : v->nd;
+        v->ae *= v->ad;
+        if (p->meas & V303_M_ENVRC) {                     /* the capacitors round the envelopes' start */
+            v->e1 = v->rc1 * v->e1 + (1.f - v->rc1) * v->e;
+            v->ae1 = v->rc2 * v->ae1 + (1.f - v->rc2) * v->ae;
+        } else { v->e1 = v->e; v->ae1 = v->ae; }
+        v->sw = v->sw * sw_dc + sw_ch * (v->ae1 - v->sw) * sw_rate;
+        float tgt = (float)v->gate * (1.f + 1.8f * p->accent * v->cur_acc * (0.5f + 0.5f * v->ae1));
+        if (p->meas & V303_M_AMPDEC) { v->ampd *= v->ampd_c; tgt *= v->ampd; }
+        float co = tgt > v->vca ? att : rel;
+        v->vca = v->vca * co + (1.f - co) * tgt;
+        /* the expensive part (pitch to Hz, the cutoff law, the ceiling, tan) at the control rate,
+         * ramped linearly in between; a note start computes it at once */
+        if (v->ctl_left <= 0 || v->snap) {
+            int L = v->q.ctrl;
+            /* look L samples ahead along the envelopes' decays, so the ramp ends where they will be */
+            float e_n = v->e1, ae_n = v->ae1, sw_n = v->sw, note_n = v->note;
+            if (L > 1) {
+                float nd_or_ad = (v->cur_acc > 0.f) ? v->ad : v->nd, dL = (float)(L - 1);
+                e_n *= powf(nd_or_ad, dL); ae_n *= powf(v->ad, dL);
+                if (v->gliding) note_n = v->target + (v->note - v->target) * powf(slide_c, dL);
+            }
+            float env_oct = (p->meas & V303_M_ENVMAP) ? v->em_scaler * (e_n - v->em_offset) : p->envmod * 4.f * e_n;
+            float octs = 5.906890596f + p->cutoff * 6.f + sweep_oct + env_oct
+                         + p->accent * 1.5f * ae_n + sw_amt * sw_n;              /* log2(60) = 5.9069 */
+            octs = top - softplus(kn * (top - octs)) / kn;
+            if (p->acc_over > 0.f) { octs += p->acc_over * ae_n; octs = top2 - softplus(kn * (top2 - octs)) / kn; }
+            float cut = exp2f(octs); if (cut < 30.f) cut = 30.f; if (cut > 16000.f) cut = 16000.f;
+            float wc = cut / v->r_eff; if (wc > 0.2f * fso) wc = 0.2f * fso;
+            float g_end = tanf(3.14159265358979f * wc / fso);
+            float f_end = 440.f * exp2f((note_n + p->tune - 69.f) / 12.f);
+            if (v->snap || v->g_cur == 0.f || L == 1) {     /* jump: a note start, the first block, or no ramp */
+                float f_now = 440.f * exp2f((v->note + p->tune - 69.f) / 12.f);
+                v->f_cur = f_now; v->f_step = L > 1 ? (f_end - f_now) / (float)(L - 1) : 0.f;
+                if (L == 1 || v->g_cur == 0.f) { v->g_cur = g_end; v->g_step = 0.f; }
+                else {                                          /* the envelope jumped: start from its new value */
+                    float env0 = (p->meas & V303_M_ENVMAP) ? v->em_scaler * (v->e1 - v->em_offset) : p->envmod * 4.f * v->e1;
+                    float o0 = 5.906890596f + p->cutoff * 6.f + sweep_oct + env0
+                               + p->accent * 1.5f * v->ae1 + sw_amt * v->sw;
+                    o0 = top - softplus(kn * (top - o0)) / kn;
+                    if (p->acc_over > 0.f) { o0 += p->acc_over * v->ae1; o0 = top2 - softplus(kn * (top2 - o0)) / kn; }
+                    float c0 = exp2f(o0); if (c0 < 30.f) c0 = 30.f; if (c0 > 16000.f) c0 = 16000.f;
+                    float w0 = c0 / v->r_eff; if (w0 > 0.2f * fso) w0 = 0.2f * fso;
+                    v->g_cur = tanf(3.14159265358979f * w0 / fso);
+                    v->g_step = (g_end - v->g_cur) / (float)(L - 1);
+                }
+            } else {
+                v->g_step = (g_end - v->g_cur) / (float)L;
+                v->f_step = (f_end - v->f_cur) / (float)L;
+            }
+            v->ctl_left = L; v->snap = 0;
+        } else {
+            v->g_cur += v->g_step; v->f_cur += v->f_step;
+        }
+        v->ctl_left--;
+        float g = v->g_cur, freq = v->f_cur;
+        if (v->g_prev == 0.f) v->g_prev = g;
+        float y_dec = 0.f;
+        for (int j = 0; j < os; j++) {
+            float fr = (float)j / (float)os;
+            float gi = v->g_prev + fr * (g - v->g_prev);
+            float acc_i = v->acc_prev + fr * (v->ae1 - v->acc_prev);
+            /* oscillator */
+            float dtp = freq / fso;
+            v->phase += dtp; if (v->phase >= 1.f) v->phase -= 1.f;
+            float ph = v->phase;
+            float saw = 2.f * curved(ph) - 1.f;
+            if (ph < dtp) { float x = ph / dtp; saw -= 2.f * x - x * x - 1.f; }
+            else if (ph > 1.f - dtp) { float x = (ph - 1.f) / dtp; saw -= x * x + 2.f * x + 1.f; }
+            saw -= curve_mean;
+            float o;
+            if (!p->square) o = saw;
+            else if (p->meas & V303_M_SQUARE) {
+                /* Open303's measured 303 square (fillWithSquare303): -tanh(F (2p - 1) + O), F = 36.9 dB,
+                 * O = 4.37: a hard edge mid-cycle a little before half way (about 47/53), the jump at the
+                 * reset band-limited like the saw's, minus its mean, at half the saw's level */
+                float sq = -tanhf(69.98419960f * (2.f * ph - 1.f) + 4.37f);
+                if (ph < dtp) { float x = ph / dtp; sq += v->sq_h2 * (2.f * x - x * x - 1.f); }
+                else if (ph > 1.f - dtp) { float x = (ph - 1.f) / dtp; sq += v->sq_h2 * (x * x + 2.f * x + 1.f); }
+                o = 0.5f * (sq - v->sq_dc);
+            } else o = th(v, 6.f * (saw - 0.06f)) + 0.15f * saw;     /* the earlier, softer square */
+            float hp = a_osc * (v->osc_y1 + o - v->osc_x1); v->osc_x1 = o; v->osc_y1 = hp;
+            float x = 0.5f * p->drive * hp * v->osc_norm * (1.f + p->acc_grit * acc_i);
+            /* the diode ladder and the output stage, at the oversampled rate */
+            float y4 = diode_step(v, x, gi) * v->makeup;
+            float gg = 1.f + p->acc_grit * acc_i;
+            float sig = th(v, 1.8f * y4 * gg) / (1.f + 0.5f * p->acc_grit * acc_i);
+            if (os == 1) { y_dec = sig; continue; }
+            v->hist[v->hpos] = sig; v->hist[v->hpos + v->firlen] = sig;
+            v->hpos = (v->hpos + 1) % v->firlen;
+        }
+        if (os > 1) {                                     /* one output sample: the FIR over the history */
+            const float *h = &v->hist[v->hpos];
+            float acc = 0.f;
+            for (int t = 0; t < v->firlen; t++) acc += v->fir[t] * h[t];
+            y_dec = acc;
+        }
+        v->g_prev = g; v->acc_prev = v->ae1;
+        float yo = y_dec * v->vca;
+        if (p->meas & V303_M_OUT) {                       /* the output stage: high-pass, all-pass, notch */
+            float h = v->o_hp_b0 * (yo - v->o_hx1) + v->o_hp_a * v->o_hy1; v->o_hx1 = yo; v->o_hy1 = h;
+            float a = v->o_ap_c * h + v->o_ax1 - v->o_ap_c * v->o_ay1; v->o_ax1 = h; v->o_ay1 = a;
+            float nt = v->nt_b0 * a + v->nt_b1 * v->nt_x1 + v->nt_b0 * v->nt_x2 + v->nt_a1 * v->nt_y1 + v->nt_a2 * v->nt_y2;
+            v->nt_x2 = v->nt_x1; v->nt_x1 = a; v->nt_y2 = v->nt_y1; v->nt_y1 = nt;
+            yo = nt;
+        }
+        out[i] = yo;
+    }
+}

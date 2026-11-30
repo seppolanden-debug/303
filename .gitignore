@@ -1,0 +1,7 @@
+build/
+*.wav
+*.f32
+*.npy
+*.o
+*.so
+__pycache__/

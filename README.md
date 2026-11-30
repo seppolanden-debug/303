@@ -1,0 +1,65 @@
+# ACID-1
+
+A TB-303 for the M-VAVE FM-1: one bass voice, one 16-step sequencer, and every knob live at once.
+
+ACID-1 is meant to become firmware for the FM-1, built on [Felucca](https://github.com/hugelton/Felucca)'s
+hardware layer. Today the instrument runs on a desktop computer: the same code the firmware will run,
+driven by simulated key presses and knob turns.
+
+## The sound
+
+The voice (`core/v303.c`) is a circuit model of the 303, in single-precision float for the FM-1's
+float-only FPU:
+
+- a capacitor-style saw with a band-limited reset, and the 303's square as measured (Open303's values);
+- a diode-ladder filter: 4 coupled stages with diode saturation in each, the bottom capacitor at
+  0.18 µF against 0.33 µF (x0xb0x documentation), a high-pass in the resonance loop, solved exactly every
+  sample (zero-delay feedback, Newton's method), oversampled 4x;
+- the 303's envelopes and accent: a short fixed decay for accents, the accent-sweep capacitor, the
+  measured env-mod law, the amp envelope's 1.23 s decay, the output stage's filters (after Open303);
+- slides only on slid notes (an RC glide of about 60 ms), rock-stable pitch;
+- tuned by ear: a soft 4 kHz ceiling on the resonance peak, slower sweeps, and barking accents.
+
+Quality is a set of switches (oversampling 1/2/4, solver rounds, fast tanh, structured solve, control
+rate), so the same code can be full-weight on a computer and lean on the FM-1.
+
+## The instrument
+
+`core/acid1.c` holds the sequencer, the knobs and the keys and lights:
+
+| FM-1 control | ACID-1 |
+| --- | --- |
+| KNOB 1-4 | cutoff, resonance, env mod, decay |
+| PRESETS | tuning (while a step is held: that step's pitch, a semitone a click) |
+| ALGORITHM | accent |
+| SELECT | knob speed: how far the other knobs move a click |
+| MASTER | volume (analog, never reaches the firmware) |
+| 16 white keys | the 16 steps; a tap cycles rest, note, accent, slide, accent + slide |
+| OCT- / OCT+ | the 303's down / up for a held step, or the entry octave in play-in mode |
+| PLAY | run / stop; held while turning a knob: tempo |
+
+Lights: a rest is dark, a note glows, an accent is fully lit, a slide blinks; a chase light shows the
+playing step. Knobs are speed-sensitive and glide over about 10 ms, and holding FINE makes them extra fine.
+The remaining button choices are placeholders until they are tried on the device.
+
+## Build and test
+
+```sh
+make          # build/sim and build/wavetest
+make test     # a pattern entered through the keys must play exactly like the same pattern written directly
+make demo     # 16 bars with knob moves: build/acid1_demo.wav
+```
+
+`prototype/` holds the Python prototype the sound was tuned with (needs numpy, scipy and a C compiler);
+`tools/gen_reff_table.py` regenerates `core/v303_tables.h` from its filter theory.
+
+## Status
+
+Done: the voice, the instrument core, desktop tests. Next: the Felucca port (audio, keys, lights,
+screen), the knob calibration against an Acidlab Bassline, and the first build for the device.
+
+## Credits and licence
+
+GPL-3.0-only (see `LICENSE`), as Felucca. The measured 303 behaviours follow Robin Schmidt's Open303,
+as read in the GPL-3.0 port in [X0X](https://github.com/charlesvestal/fm1-x0x); the filter's capacitor
+values come from the [x0xb0x](https://www.ladyada.net/wiki/x0x/voltagecontrolledfilter) documentation.
