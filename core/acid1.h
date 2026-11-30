@@ -49,6 +49,7 @@ typedef struct {
     step_t step[SEQ_STEPS];
     float bpm;
     int running, pos;                  /* pos: the step sounding */
+    int fresh;                         /* the first step since PLAY: nothing is sounding to slide from */
     int64_t t;                         /* samples rendered since power-on */
     int64_t last_step_at, next_step_at, gate_off_at;   /* absolute samples; gate_off_at < 0: none */
     double step_len, step_frac;        /* samples a step, and the fraction carried to the next one */

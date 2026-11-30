@@ -167,6 +167,7 @@ static void transport(acid1_t *a, int run)
     if (run && !a->running) {
         a->running = 1;
         a->pos = -1;
+        a->fresh = 1;
         a->next_step_at = a->t;                           /* the first step at once */
         a->step_frac = 0.0;
         a->preview = 0;
@@ -234,14 +235,16 @@ static void step_event(acid1_t *a)
     a->step_frac -= (double)whole;
     a->next_step_at = a->t + whole;
     const step_t *s = &a->step[a->pos], *pv = &a->step[(a->pos + SEQ_STEPS - 1) % SEQ_STEPS];
+    /* a slide on step 16 carries round into step 1, but not into the very first step after PLAY */
     if (s->flags & ST_NOTE) {
-        int slide_in = (pv->flags & ST_NOTE) && (pv->flags & ST_SLIDE);
+        int slide_in = !a->fresh && (pv->flags & ST_NOTE) && (pv->flags & ST_SLIDE);
         v303_note_on(&a->voice, s->pitch, (s->flags & ST_ACC) ? 1.f : 0.f, slide_in);
         /* the 303's gate: half a step; a slid step holds into the next (an eighth of a step past it) */
         a->gate_off_at = a->t + (int64_t)((s->flags & ST_SLIDE) ? a->step_len * 1.125 : a->step_len * 0.5);
     } else {
         v303_set_step_accent(&a->voice, 0.f);
     }
+    a->fresh = 0;
 }
 
 void acid1_render(acid1_t *a, float *out, int n)
