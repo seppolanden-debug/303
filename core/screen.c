@@ -105,6 +105,17 @@ static int focus_on(const acid1_t *a, uint32_t now) { return a->focus >= 0 && no
 static int layer_on(const acid1_t *a) { return !a->playin && (a->acc_down || a->slide_down); }
 static int held_on(const acid1_t *a) { return !a->playin && a->held_step >= 0; }
 static int blink_on(uint32_t now) { return (now / 250u) % 2u == 0u; }
+/* a note reached by a slide: its envelopes do not start again, so an accent on it has no hit (drawn hollow) */
+static int slid_into(const acid1_t *a, int s)
+{
+    uint8_t pv = a->step[(s + SEQ_STEPS - 1) % SEQ_STEPS].flags;
+    return (pv & ST_NOTE) && (pv & ST_SLIDE);
+}
+static void frame(cv_t *c, int x, int y, int w, int h, uint16_t col)
+{
+    rect(c, x, y, w, 1, col); rect(c, x, y + h - 1, w, 1, col);
+    rect(c, x, y, 1, h, col); rect(c, x + w - 1, y, 1, h, col);
+}
 
 /* ------------------------------------------------------------------------ zones --- */
 static void draw_top(cv_t *c, const acid1_t *a)
@@ -126,7 +137,7 @@ static void draw_top(cv_t *c, const acid1_t *a)
         text(c, x, 6, &FONT_M, b, (s->flags & ST_ACC) ? C_ACC : C_NOTE);
         int xr = 230;
         if (s->flags & ST_SLIDE) { text_r(c, xr, 11, &FONT_S, "SLIDE", C_SLIDE); xr -= text_w(&FONT_S, "SLIDE") + 8; }
-        if (s->flags & ST_ACC) text_r(c, xr, 11, &FONT_S, "ACC", C_ACC);
+        if (s->flags & ST_ACC) text_r(c, xr, 11, &FONT_S, "ACC", slid_into(a, a->held_step) ? C_N3 : C_ACC);
         return;
     }
     /* play state, tempo, wave, mode */
@@ -171,7 +182,9 @@ static void draw_roll(cv_t *c, const acid1_t *a, uint32_t now)
         uint16_t col = acc ? C_ACC : C_NOTE;
         if (layer) col = (st->flags & m) == m ? (a->acc_down ? C_ACC : C_SLIDE) : C_N2;
         int w = sl ? CW : 11;                                    /* a slid note reaches the next one */
-        rect(c, x, y - h / 2, w, h, col);
+        if (acc && slid_into(a, s) && col != C_N2) {              /* an accent with no hit: hollow */
+            frame(c, x, y - h / 2 - 1, w, h + 2, col);
+        } else rect(c, x, y - h / 2, w, h, col);
         if (sl) {
             uint16_t sc = layer && !(st->flags & m & ST_SLIDE) ? C_N2 : C_SLIDE;
             int xj = (s + 1) * CW + 1;
@@ -243,7 +256,7 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
     t = mix32(t, (uint32_t)(a->bpm * 10.f)); t = mix32(t, (uint32_t)a->p.square); t = mix32(t, (uint32_t)a->playin);
     t = mix32(t, (uint32_t)a->running); t = mix32(t, (uint32_t)(held + 1));
     t = mix32(t, (uint32_t)(layer ? a->acc_down + 2 * a->slide_down + 1 : 0));
-    if (held >= 0) { t = mix32(t, a->step[held].flags); t = mix32(t, a->step[held].pitch); }
+    if (held >= 0) { t = mix32(t, a->step[held].flags); t = mix32(t, a->step[held].pitch); t = mix32(t, (uint32_t)slid_into(a, held)); }
     for (int s = 0; s < SEQ_STEPS; s++) { r = mix32(r, a->step[s].flags); r = mix32(r, a->step[s].pitch); }
     r = mix32(r, (uint32_t)(a->running ? a->pos + 1 : 0)); r = mix32(r, (uint32_t)(held + 1));
     r = mix32(r, (uint32_t)(layer ? a->acc_down + 2 * a->slide_down + 1 : 0));

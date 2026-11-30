@@ -8,7 +8,7 @@
 static const int PN[16] = { 33, 33, 33, 45, -1, 36, 40, 33, 33, 45, 43, -1, 40, 36, 33, 33 };
 static const int PA[16] = { 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1 };
 static const int PS[16] = { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 };
-#define NSHOT 6
+#define NSHOT 7
 static uint16_t img[NSHOT][SCR_H * SCR_W];
 
 static void shoot(acid1_t *a, uint32_t ms, int i)
@@ -39,6 +39,9 @@ int main(int argc, char **argv)
     acid1_button(&A, B_OCTUP, 1, t + 9200); acid1_button(&A, B_OCTUP, 0, t + 9220);
     for (int k = 0; k < 5; k++) { acid1_key(&A, 4 + 3 * k, 1, t + 9300 + 100 * k); acid1_key(&A, 4 + 3 * k, 0, t + 9350 + 100 * k); }
     shoot(&A, t + 12000, 5);                                                    /* play-in, 5 notes in */
+    acid1_button(&A, BTN_MODE, 1, t + 13000); acid1_button(&A, BTN_MODE, 0, t + 13020);
+    A.step[6].flags |= ST_ACC; A.step[7].flags = ST_NOTE | ST_SLIDE; A.step[8].flags = ST_NOTE | ST_ACC;
+    shoot(&A, t + 13100, 6);                                                    /* accents after slides: hollow */
     FILE *f = fopen(argc > 1 ? argv[1] : "screens.ppm", "wb");
     if (!f) return 1;
     fprintf(f, "P6\n%d %d\n255\n", SCR_W * NSHOT + 8 * (NSHOT - 1), SCR_H);

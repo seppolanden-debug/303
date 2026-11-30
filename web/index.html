@@ -68,6 +68,7 @@ h1{font:700 clamp(34px,4.4vw,48px)/1.05 "Barlow Semi Condensed",sans-serif;lette
 .wk .n{font:700 15px/1.1 "Barlow Semi Condensed",sans-serif}
 .wk .p{font:600 13px/1.15 Inter,sans-serif;font-variant-numeric:tabular-nums;color:#33363a;min-height:15px}
 .wk .a{font:600 13px/1.15 "Barlow Semi Condensed",sans-serif;color:#b01c0e;min-height:15px}
+.wk .a.weak{color:#7c7f82}
 .wk .led{margin-bottom:4px}
 /* tools and guide */
 .tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-top:18px}
@@ -130,7 +131,7 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
     <div class="cols">
       <div>
         <h3>The screen</h3>
-        <p>Drawn by the same code the FM-1 will run, at its size: 240 by 240. The top line has play state, tempo, wave and mode. The middle is the pattern as a piano roll: red notes, amber accents, blue joins for slides, the playing step lit. The bottom shows the six sound knobs; the one you turn shows its number big for a moment.</p>
+        <p>Drawn by the same code the FM-1 will run, at its size: 240 by 240. The top line has play state, tempo, wave and mode. The middle is the pattern as a piano roll: red notes, amber accents, blue joins for slides, the playing step lit. A hollow amber bar is an accent on a note reached by a slide: the slide keeps the envelopes going, so that accent gives only a small push, no hit. The bottom shows the six sound knobs; the one you turn shows its number big for a moment.</p>
         <h3>Start</h3>
         <p>Press the screen to start the sound, then Play or the space bar. A demo pattern is loaded the first time, so it plays straight away.</p>
         <h3>Step mode writes with taps</h3>
@@ -421,7 +422,8 @@ function draw() {
     const st = WHITE.indexOf(k);
     if (st >= 0) {
       const f = S.f[st], p = f & 1 ? nn(S.p[st]) : '–', a = [f & 2 ? 'acc' : '', f & 4 ? 'slide' : ''].filter(Boolean).join(' ');
-      const pe = el.querySelector('.p'), ae = el.querySelector('.a');
+      const pe = el.querySelector('.p'), ae = el.querySelector('.a'), pv = S.f[(st + 15) % 16];
+      ae.classList.toggle('weak', !!(f & 2) && (pv & 1) && (pv & 4));   /* an accent after a slide: no hit */
       if (pe.textContent !== p) pe.textContent = p;
       if (ae.textContent !== a) ae.textContent = (f & 1) ? a : '';
     }

@@ -2,7 +2,8 @@
 /* ACID-1's screen: the FM-1's 240 x 240 colour panel. Three fixed zones, each redrawn only when what it shows
  * has changed (a full frame takes ~21 ms over the FM-1's SPI and the panel has no tearing signal):
  *   top    tempo, play state, wave and mode; a held step's note; the Accent / Slide layer being edited
- *   roll   the 16 steps as a piano roll: pitch, accent, slide, the playing step, the play-in cursor
+ *   roll   the 16 steps as a piano roll: pitch, accent, slide, the playing step, the play-in cursor;
+ *          an accent on a note reached by a slide is hollow: the slide keeps the envelopes, so it has no hit
  *   knobs  the six sound knobs as meters; the one just turned (or the tempo) as a big number
  * Rendering works on strips of rows, so the device needs no full frame buffer; the browser renders all rows.
  * Pixels are RGB565 in native order (the FM-1's panel takes them byte-swapped). */
