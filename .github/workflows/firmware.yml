@@ -31,3 +31,36 @@ jobs:
         fi
       test: make test
       packages: build/fw/*.fwsc
+
+  # the web installer (tools/make_installer.py) with this build's package, on GitHub Pages:
+  # https://seppolanden-debug.github.io/303/
+  installer:
+    needs: firmware
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dl
+      - name: The installer page
+        run: |
+          set -euo pipefail
+          pkg=$(find dl -name '*.fwsc' | head -1)
+          python3 tools/make_installer.py "$pkg" "0.1-dev ${GITHUB_SHA::7}" site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
