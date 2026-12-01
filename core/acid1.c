@@ -32,7 +32,14 @@ static void apply_knobs(acid1_t *a, const float *k)
 static void set_tempo(acid1_t *a, float bpm)
 {
     a->bpm = clampf(bpm, 40.f, 300.f);
-    a->step_len = (double)a->sr * 60.0 / (double)a->bpm / 4.0;
+    a->step_len = (float)a->sr * 60.f / a->bpm / 4.f;
+}
+
+void acid1_set_tempo(acid1_t *a, float bpm) { set_tempo(a, bpm); }
+void acid1_set_knob(acid1_t *a, int role, float v)
+{
+    if (role < 0 || role >= NE) return;
+    a->kv[role] = a->ks[role] = clampf(v, 0.f, 1.f);
 }
 
 void acid1_init(acid1_t *a, float sr, const v303_quality_t *q)
@@ -284,11 +291,11 @@ void acid1_midi_in(acid1_t *a, uint8_t b, uint32_t now)
         }
         a->ext_ms = now;
         if (a->ext_last >= 0) {
-            double d = (double)(a->t - a->ext_last);
-            if (d > 0.0 && d < (double)a->sr) a->ext_tick = a->ext_tick > 0.0 ? a->ext_tick + 0.1 * (d - a->ext_tick) : d;
+            float d = (float)(int32_t)(a->t - a->ext_last);   /* (through 32 bits: the FM-1 links no 64-bit helpers) */
+            if (d > 0.f && d < (float)a->sr) a->ext_tick = a->ext_tick > 0.f ? a->ext_tick + 0.1f * (d - a->ext_tick) : d;
         }
         a->ext_last = a->t;
-        if (a->ext_tick > 0.0) { a->step_len = 6.0 * a->ext_tick; a->bpm = (float)((double)a->sr * 60.0 / (24.0 * a->ext_tick)); }
+        if (a->ext_tick > 0.f) { a->step_len = 6.f * a->ext_tick; a->bpm = (float)a->sr * 60.f / (24.f * a->ext_tick); }
         if (a->running) { if (a->ext_ticks % 6 == 0) a->next_step_at = a->t; a->ext_ticks++; }
         return;
     case 0xFA: case 0xFB:                                 /* START from step 1, CONTINUE from where it stopped */
@@ -313,7 +320,7 @@ void acid1_poll(acid1_t *a, uint32_t now)
         a->ext = 0;
         set_tempo(a, a->bpm);
         if (a->running) {
-            int64_t n = a->last_step_at + (int64_t)a->step_len;
+            int64_t n = a->last_step_at + (int32_t)a->step_len;
             a->next_step_at = n > a->t ? n : a->t; a->step_frac = 0.0;
         }
     }
@@ -322,8 +329,8 @@ void acid1_poll(acid1_t *a, uint32_t now)
 int acid1_midi_out(acid1_t *a, uint8_t *buf, int max)
 {
     int n = a->mout_n < max ? a->mout_n : max;
-    memcpy(buf, a->mout, (size_t)n);
-    memmove(a->mout, a->mout + n, (size_t)(a->mout_n - n));
+    memcpy(buf, a->mout, (unsigned)n);
+    memmove(a->mout, a->mout + n, (unsigned)(a->mout_n - n));
     a->mout_n -= n;
     return n;
 }
@@ -339,11 +346,11 @@ static void step_event(acid1_t *a)
     if (a->ext) a->next_step_at = INT64_MAX;              /* the next step comes with the 6th tick */
     else {
         a->step_frac += a->step_len;
-        int64_t whole = (int64_t)a->step_frac;
-        a->step_frac -= (double)whole;
+        int32_t whole = (int32_t)a->step_frac;
+        a->step_frac -= (float)whole;
         a->next_step_at = a->t + whole;
         midi_put(a, 0xF8);                                /* the clock out: this step's first tick ... */
-        a->tick_k = 1; a->tick_at = a->t + (int64_t)(a->step_len / 6.0 + 0.5);
+        a->tick_k = 1; a->tick_at = a->t + (int32_t)(a->step_len / 6.f + 0.5f);
     }
     const step_t *s = &a->step[a->pos];
     /* a slide on the step that sounded last carries into this one (round from the last step to the first, and
@@ -353,7 +360,7 @@ static void step_event(acid1_t *a)
         a->slid = slide_in;
         v303_note_on(&a->voice, s->pitch, (s->flags & ST_ACC) ? 1.f : 0.f, slide_in);
         /* the 303's gate: half a step; a slid step holds into the next (an eighth of a step past it) */
-        a->gate_off_at = a->t + (int64_t)((s->flags & ST_SLIDE) ? a->step_len * 1.125 : a->step_len * 0.5);
+        a->gate_off_at = a->t + (int32_t)((s->flags & ST_SLIDE) ? a->step_len * 1.125f : a->step_len * 0.5f);
     } else {
         v303_set_step_accent(&a->voice, 0.f);
         a->slid = 0;
@@ -383,7 +390,7 @@ void acid1_render(acid1_t *a, float *out, int n)
             if (a->gate_off_at >= 0 && a->t >= a->gate_off_at) { v303_gate_off(&a->voice); a->gate_off_at = -1; }
             if (a->t >= a->tick_at) {                     /* ... and its other five */
                 midi_put(a, 0xF8);
-                a->tick_at = ++a->tick_k >= 6 ? INT64_MAX : a->last_step_at + (int64_t)(a->step_len * a->tick_k / 6.0 + 0.5);
+                a->tick_at = ++a->tick_k >= 6 ? INT64_MAX : a->last_step_at + (int32_t)(a->step_len * (float)a->tick_k / 6.f + 0.5f);
             }
             if (a->t >= a->next_step_at) step_event(a);
         }
@@ -421,8 +428,8 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
         else { lv = step_light(f); if (a->held_step == s) lv = LED_FULL; }
         if (a->playin && a->write_pos == s) lv = (uint8_t)(LED_FULL | LED_BLINK);
         if (a->running && a->pos == s) {                  /* the chase light: inverted for the first 40 % */
-            double into = (double)(a->t - a->last_step_at) / a->step_len;
-            if (into < 0.4) lv = (uint8_t)((lv & 3u) ? LED_OFF : LED_FULL);
+            float into = (float)(int32_t)(a->t - a->last_step_at) / a->step_len;
+            if (into < 0.4f) lv = (uint8_t)((lv & 3u) ? LED_OFF : LED_FULL);
         }
         if ((lv & LED_BLINK) && !blink_on) lv = LED_OFF;
         key_led[WHITE_KEY[s]] = (uint8_t)(lv & 3u);

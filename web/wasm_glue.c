@@ -18,7 +18,7 @@ EXPORT(render) float *w_render(int n) { if (n > 128) n = 128; acid1_render(&A, o
 EXPORT(leds) uint8_t *w_leds(uint32_t ms) { acid1_leds(&A, ms, leds, leds + 27); return leds; }
 EXPORT(knob) float w_knob(int role) { return (role >= 0 && role < NE) ? A.kv[role] : 0.f; }
 EXPORT(bpm) float w_bpm(void) { return A.bpm; }
-EXPORT(set_bpm) void w_set_bpm(float bpm) { A.bpm = bpm; A.step_len = (double)A.sr * 60.0 / (double)bpm / 4.0; }
+EXPORT(set_bpm) void w_set_bpm(float bpm) { acid1_set_tempo(&A, bpm); }
 EXPORT(pos) int w_pos(void) { return A.running ? A.pos : -1; }
 EXPORT(running) int w_running(void) { return A.running; }
 EXPORT(playin) int w_playin(void) { return A.playin; }
@@ -31,7 +31,7 @@ EXPORT(step_flags) int w_step_flags(int i) { return (i >= 0 && i < SEQ_STEPS) ? 
 EXPORT(step_pitch) int w_step_pitch(int i) { return (i >= 0 && i < SEQ_STEPS) ? A.step[i].pitch : 0; }
 EXPORT(set_step) void w_set_step(int i, int flags, int pitch) { if (i >= 0 && i < SEQ_STEPS) { A.step[i].flags = (uint8_t)flags; A.step[i].pitch = (uint8_t)pitch; } }
 /* the page restores a saved session through these */
-EXPORT(set_knob) void w_set_knob(int role, float v) { if (role >= 0 && role < NE) { if (v < 0.f) v = 0.f; if (v > 1.f) v = 1.f; A.kv[role] = A.ks[role] = v; } }
+EXPORT(set_knob) void w_set_knob(int role, float v) { acid1_set_knob(&A, role, v); }
 EXPORT(set_square) void w_set_square(int on) { A.p.square = on ? 1 : 0; }
 /* the screen: which zones changed (and then all rows drawn into fb), and fb itself */
 EXPORT(screen) int w_screen(uint32_t ms) { unsigned m = screen_changed(&scr, &A, ms); if (m) screen_render(&A, ms, 0, SCR_H, fb); return (int)m; }

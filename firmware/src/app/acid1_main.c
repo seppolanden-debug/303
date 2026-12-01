@@ -1,0 +1,624 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Boot, audio ISR and main loop adapted from X0X's main_fm1.c (fm1-x0x, firmware/X0X-BASE.txt), itself from
+ * Felucca's main.c / audio.c, Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hugelton Instruments. */
+/* ACID-1 on the FM-1. Boot (watchdog first, boot-loop guard, safe mode, crash screen: X0X's, unchanged in what
+ * they do), then the main loop: the panel into an event queue, the lights, the screen and saving, ~60 frames a
+ * second. The audio interrupt drains the event queue and the MIDI clock, then renders the core: the core is only
+ * ever touched from the audio interrupt (as the browser's audio thread does it), so a knob can never land in the
+ * middle of a render. The main loop only reads it, for the lights and the screen. */
+extern uint32_t _data_start[], _data_end[], _data_load[], _bss_start[], _bss_end[];
+extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[], _c1_start[], _c1_end[], _c1_load[];
+
+/* ------------------------------------------------------------ the instrument --- */
+static acid1_t A X0X_POOL;
+static const v303_quality_t Q = { 2, 1, 1, 1, 8, 1 };   /* 2x oversampling, the lean filter (as the browser's "2x") */
+static screen_t scr;
+
+/* events from the main loop to the audio interrupt: one writer, one reader */
+typedef struct { uint8_t t, a; int16_t b; uint32_t ms; } ev_t;
+enum { EV_BTN = 1, EV_KEY, EV_ENC, EV_STOP };
+#define EVQ 64u
+static ev_t evq[EVQ];
+static volatile uint32_t ev_w, ev_r;
+static void ev_put(uint8_t t, uint32_t a, int32_t b, uint32_t ms)
+{
+    if (ev_w - ev_r >= EVQ)
+        return;                                     /* full (the audio has stopped?): dropped */
+    evq[ev_w % EVQ].t = t;
+    evq[ev_w % EVQ].a = (uint8_t)a;
+    evq[ev_w % EVQ].b = (int16_t)b;
+    evq[ev_w % EVQ].ms = ms;
+    RING_PUBLISH();
+    ev_w++;
+}
+static void ev_drain(void)                          /* the audio interrupt, before a render */
+{
+    while (ev_r != ev_w) {
+        const ev_t *e = &evq[ev_r % EVQ];
+        if (e->t == EV_BTN)
+            acid1_button(&A, e->a, e->b, e->ms);
+        else if (e->t == EV_KEY)
+            acid1_key(&A, e->a, e->b, e->ms);
+        else if (e->t == EV_ENC)
+            acid1_encoder(&A, e->a, e->b, e->ms);
+        else if (e->t == EV_STOP && A.running) {
+            acid1_button(&A, B_PLAY, 1, e->ms);
+            acid1_button(&A, B_PLAY, 0, e->ms);
+        }
+        RING_PUBLISH();
+        ev_r++;
+    }
+}
+
+/* --------------------------------------------------------------- audio --- */
+/* 256-frame halves (5.8 ms at 44.1 kHz, Felucca's): ACID-1's render is light, so the shorter latency */
+#define HALF_FRAMES 256u
+#define HALF_WORDS (HALF_FRAMES * 2u)
+#define REND_FRAMES 64u
+static int32_t abuf[2u * HALF_WORDS] __attribute__((aligned(4)));
+static float rbuf[REND_FRAMES];
+static volatile uint32_t in_audio;                  /* rendering: the timer ISR leaves USB alone meanwhile */
+static volatile uint32_t audio_late;
+/* the output: the core peaks near 3 on hard accents at full resonance. x0.5 brings that to 1.5; above 1.5 a soft
+ * knee towards 2.0, the codec's full scale at Felucca's level (4194303 per 1.0: -6 dBFS) */
+#define OUT_GAIN 0.5f
+#define OUT_KNEE 1.5f
+static float vol_now;
+static inline float out_soft(float x)
+{
+    float ax = fm_fabsf(x), y;
+    if (ax <= OUT_KNEE)
+        return x;
+    y = OUT_KNEE + (2.0f - OUT_KNEE) * fm_tanhf((ax - OUT_KNEE) * (1.0f / (2.0f - OUT_KNEE)));
+    return x < 0.0f ? -y : y;
+}
+
+static void render_block(int32_t *o)                /* ALNK0: one half, measured */
+{
+    uint32_t t0 = fm1_ticks(), us, budget = HALF_FRAMES * 1000000u / FS, pkt, k, i;
+    float vol = (float)plat_master() * (1.0f / 4096.0f);
+    uint8_t mb[24];
+    int n;
+    in_audio = 1;
+    ev_drain();
+    while (plat_midi_in(&pkt)) {                    /* USB and the TRS jack: the clock (one-byte packets, CIN 0xF) */
+        uint32_t b = (pkt >> 8) & 0xFFu;
+        if ((pkt & 0x0Fu) == 0x0Fu && (b == 0xF8u || b == 0xFAu || b == 0xFBu || b == 0xFCu))
+            acid1_midi_in(&A, (uint8_t)b, fm1_ms);
+    }
+    acid1_poll(&A, fm1_ms);
+    for (k = 0; k < HALF_FRAMES; k += REND_FRAMES) {
+        acid1_render(&A, rbuf, REND_FRAMES);
+        for (i = 0; i < REND_FRAMES; i++) {
+            int32_t s;
+            vol_now += (vol - vol_now) * 0.0022651f;    /* the MASTER knob, with a ~10 ms glide */
+            s = (int32_t)(out_soft(rbuf[i] * OUT_GAIN) * vol_now * 4194303.0f);
+            o[2u * (k + i)] = s;
+            o[2u * (k + i) + 1u] = s;
+        }
+    }
+    n = acid1_midi_out(&A, mb, (int)sizeof mb);     /* the clock out, on USB */
+    for (i = 0; i < (uint32_t)n; i++)
+        plat_midi_out(0x0Fu | (uint32_t)mb[i] << 8);
+    us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
+    {
+        static uint32_t q8;
+        q8 = (q8 * 15u + (us * 256u) / budget) / 16u;
+        audio_cpu_pct = (q8 * 100u) >> 8;
+        if (us * 100u / budget > audio_peak_pct)
+            audio_peak_pct = us * 100u / budget;
+    }
+    in_audio = 0;
+}
+
+void fm1_alnk0_irq(void)                            /* via isr_alnk0 (hal/fm1_isr.S) */
+{
+    uint8_t p = fm1_audio_pending();
+    fm1_audio_ack_aux(p);
+    if (p & FM1_AUDIO_HALF) {
+        uint32_t half = fm1_audio_free_half();
+        render_block(&abuf[half * HALF_WORDS]);
+        fm1_audio_ack_half();
+        if (fm1_audio_free_half() != half) {
+            audio_late++;                           /* the DMA moved on while we rendered */
+            audio_xruns++;
+        }
+    }
+}
+extern void isr_alnk0(void);
+
+static void audio_init(void)
+{
+    uint32_t i;
+    for (i = 0; i < 2u * HALF_WORDS; i++)
+        abuf[i] = 0;
+    fm1_audio_init(abuf, HALF_WORDS, isr_alnk0, 3);
+}
+
+static void audio_silence(void)                     /* IRQs off (flash erase): the DMA would loop stale audio */
+{
+    uint32_t i;
+    for (i = 0; i < sizeof abuf / sizeof abuf[0]; i++)
+        abuf[i] = 0;
+}
+
+/* ------------------------------------------------------------ timer --- */
+static uint8_t usb_due;
+void fm1_timer5_irq(void)
+{
+    static uint32_t sub;
+    fm1_timer5_ack();
+    fm1_input_tick();
+    key_stamp(fm1_ms);                              /* the keys' press and release times (plat_key_tap_ms) */
+    if (sub % 5u == 0u)                             /* 2 kHz: USB; never inside the render (shared MIDI queues) */
+        usb_due = 1;
+    if (usb_due && !in_audio) {
+        usb_due = 0;
+        usb_poll();
+#if ACID1_TRS
+        uart_midi_poll();                           /* the TRS jack: same context, same queue */
+#endif
+    }
+    if (++sub == 10u)
+        sub = 0;
+    {
+        static uint32_t last, acc;
+        uint32_t now = fm1_ticks();
+        acc += now - last;
+        last = now;
+        while (acc >= 1000u * FM1_TICKS_PER_US) {
+            acc -= 1000u * FM1_TICKS_PER_US;
+            fm1_ms++;
+        }
+    }
+}
+extern void isr_timer5(void);
+
+/* ------------------------------------------------------------- boot --- */
+#define BOOTGUARD_MAGIC 0x42475244u
+struct bootguard_s bootguard __attribute__((section(".noinit")));
+#define DBG_MAGIC 0x31444341u                       /* "ACD1" */
+static struct { uint32_t magic, boots, crash_seen; } acid1_dbg __attribute__((section(".noinit")));
+static uint8_t safe_mode;
+
+static void hexs(char *b, uint32_t v)
+{
+    uint32_t i;
+    for (i = 0; i < 8u; i++)
+        b[i] = "0123456789ABCDEF"[(v >> (28u - 4u * i)) & 15u];
+    b[8] = 0;
+}
+
+static void fm1_fault(const fm1_crash_t *c)
+{
+    char b[12];
+    uint32_t t0;
+    if (fm1_c1_on)
+        fm1_cpu1_bar();
+    fm1_audio_stop();
+    lcd_fill(0, 0, 240, 240, RGB(160, 0, 0));
+    draw_text_box(0, 8, 240, &FONT_S, "ACID-1 CRASH", C_WHITE, 1);
+    hexs(b, c->vec);
+    draw_text_box(10, 40, 220, &FONT_S, b, C_WHITE, 0);
+    hexs(b, c->pc);
+    draw_text_box(10, 60, 220, &FONT_S, b, C_WHITE, 0);
+    hexs(b, c->emu);
+    draw_text_box(10, 84, 220, &FONT_S, b, C_WHITE, 0);
+    hexs(b, c->dbg);
+    draw_text_box(10, 102, 220, &FONT_S, b, C_WHITE, 0);
+    hexs(b, c->rets);
+    draw_text_box(10, 120, 220, &FONT_S, b, C_WHITE, 0);
+    t0 = fm1_ticks();
+    while ((uint32_t)(fm1_ticks() - t0) < 4000u * 1000u * FM1_TICKS_PER_US)
+        ;
+    fm1_reboot();
+}
+
+static void enter_uboot(const char *why)
+{
+    fm1_audio_stop();
+    lcd_fill(0, 0, 240, 240, C_BLACK);
+    draw_text_box(0, 110, 240, &FONT_S, why, C_WHITE, 1);
+    fm1_delay_ms(20);
+    usb_detach();
+    fm1_delay_ms(30);
+    bootguard.pending = 0;                          /* intentional reset: not a failed boot */
+    fm1_enter_uboot();
+}
+
+/* SAFE MODE: ACID-1 crashed (or hung) twice while starting. Nothing that makes sound runs; USB is on, so the web
+ * installer (and the stock firmware's M-UPGRADE) can reach it. PLAY tries again. (X0X's, unchanged.) */
+static void safe_main(void)
+{
+    char b[24];
+    uint32_t t0, play, both, t_oct;
+    lcd_fill(0, 0, 240, 240, C_BLACK);
+    draw_text_box(0, 18, 240, &FONT_B, "ACID-1 SAFE MODE", C_HI, 1);
+    draw_text_box(0, 52, 240, &FONT_S, "IT CRASHED TWICE", C_WHITE, 1);
+    draw_text_box(0, 72, 240, &FONT_S, "WHILE STARTING.", C_WHITE, 1);
+    draw_text_box(0, 102, 240, &FONT_S, "NO SOUND. USB IS ON:", C_WHITE, 1);
+    draw_text_box(0, 122, 240, &FONT_S, "REINSTALL FROM THE", C_WHITE, 1);
+    draw_text_box(0, 142, 240, &FONT_S, "WEB INSTALLER.", C_WHITE, 1);
+    draw_text_box(0, 172, 240, &FONT_S, "PLAY: TRY AGAIN", C_HI, 1);
+    draw_text_box(0, 190, 240, &FONT_S, "HOLD OCT- + OCT+: UPDATE", C_GRAY, 1);
+    if (fm1_crash.magic == FM1_CRASH_MAGIC) {
+        b[0] = 'P';
+        b[1] = 'C';
+        b[2] = ' ';
+        hexs(b + 3, fm1_crash.pc);
+        draw_text_box(0, 208, 240, &FONT_S, b, C_GRAY, 1);
+    }
+    fm1_input_init();
+    panel_init();
+    usb_start();
+    fm1_timer5_start(isr_timer5, 1);
+    fm1_guard_lock_top();
+    fm1_irq_enable_all();
+    play = 1u << panel.btn[B_PLAY];
+    both = (1u << panel.btn[B_OCTDN]) | (1u << panel.btn[B_OCTUP]);
+    t0 = t_oct = fm1_ms;
+    for (;;) {
+        fm1_wdt_feed();
+        usb_retry(fm1_ms);
+        if (bootguard.pending && fm1_ms - t0 > 10000u)
+            bootguard.pending = 0;                  /* safe mode itself is up: not another failed boot */
+        if ((fm1_in.buttons & play) && fm1_ms - t0 > 500u) {
+            bootguard.failed = 0;
+            bootguard.pending = 0;
+            draw_text_box(0, 172, 240, &FONT_S, "STARTING ACID-1...", C_HI, 1);
+            usb_detach();
+            fm1_delay_ms(30);
+            fm1_reboot();
+        }
+        if ((fm1_in.buttons & both) != both)
+            t_oct = fm1_ms;
+        else if (fm1_ms - t_oct > 5000u)
+            enter_uboot("UBOOT");
+        ota_service();
+        if (usb.ota_req) {
+            usb.ota_req = 0;
+            if (flash_ok)
+                ota_session();
+        }
+        if (usb.uboot_req)
+            enter_uboot("UBOOT (USB)");
+    }
+}
+
+/* ------------------------------------------------------------ the project --- */
+/* the 16 patterns, the knobs, the tempo and the wave, as one storage object (CRC'd, A/B copies: storage.c).
+ * Saved when it has changed and the sequencer is stopped (a flash erase stops the audio for a moment), or at once
+ * on SAVE when stopped. The SAVE button lights while there are changes not yet saved. */
+#define PROJ_MAGIC 0x4A525031u                      /* "1PRJ" */
+#define PROJ_VERSION 1u
+typedef struct {
+    uint32_t magic;
+    uint16_t version, size;
+    float kv[NE], bpm;
+    uint8_t square, cur, res[2];
+    pattern_t pat[NPAT];
+} proj_t;
+static proj_t proj_saved, proj_now, proj_prev;
+static uint32_t proj_changed_ms;
+static uint8_t save_req;
+
+static void proj_take(proj_t *p)                    /* main loop: a snapshot of the core (it reads only) */
+{
+    uint32_t r;
+    memset(p, 0, sizeof *p);
+    p->magic = PROJ_MAGIC;
+    p->version = (uint16_t)PROJ_VERSION;
+    p->size = (uint16_t)sizeof *p;
+    for (r = 0; r < NE; r++)
+        p->kv[r] = A.kv[r];
+    p->bpm = A.bpm;
+    p->square = (uint8_t)(A.p.square != 0);
+    p->cur = (uint8_t)A.cur;
+    memcpy(p->pat, A.pat, sizeof A.pat);
+}
+
+/* the browser version's two starting patterns (web/index.html), for a unit with nothing saved */
+static const uint8_t DEMO_P[2][16] = { {33, 33, 33, 45, 36, 36, 40, 33, 33, 45, 43, 36, 40, 36, 33, 33},
+                                       {36, 36, 48, 36, 43, 36, 46, 36, 41, 36, 48, 43, 39, 36, 34, 36} };
+static const uint8_t DEMO_F[2][16] = { {3, 1, 1, 3, 0, 5, 3, 3, 1, 3, 1, 0, 7, 1, 1, 3},
+                                       {3, 1, 3, 1, 1, 1, 7, 1, 3, 0, 1, 3, 1, 5, 3, 1} };
+
+static void project_load(void)                      /* before the audio starts */
+{
+    int n = plat_store_load(OBJ_PAT0, &proj_now, sizeof proj_now);
+    uint32_t p, s, r;
+    if (n == (int)sizeof proj_now && proj_now.magic == PROJ_MAGIC && proj_now.version == PROJ_VERSION &&
+        proj_now.size == sizeof proj_now) {
+        for (r = 0; r < NE; r++)
+            acid1_set_knob(&A, (int)r, proj_now.kv[r]);
+        acid1_set_tempo(&A, proj_now.bpm);
+        A.p.square = proj_now.square;
+        memcpy(A.pat, proj_now.pat, sizeof A.pat);
+        for (p = 0; p < NPAT; p++)
+            if (A.pat[p].len < 1u || A.pat[p].len > SEQ_STEPS)
+                A.pat[p].len = SEQ_STEPS;
+        acid1_select(&A, proj_now.cur < NPAT ? proj_now.cur : 0);
+    } else {
+        for (p = 0; p < 2u; p++)
+            for (s = 0; s < SEQ_STEPS; s++) {
+                A.pat[p].step[s].flags = DEMO_F[p][s];
+                A.pat[p].step[s].pitch = DEMO_P[p][s];
+            }
+    }
+    proj_take(&proj_saved);
+    proj_prev = proj_saved;
+}
+
+static void project_service(void)                   /* main loop, each frame */
+{
+    proj_take(&proj_now);
+    if (memcmp(&proj_now, &proj_prev, sizeof proj_now)) {
+        proj_prev = proj_now;
+        proj_changed_ms = fm1_ms;
+    }
+    if (!flash_ok || !memcmp(&proj_now, &proj_saved, sizeof proj_now)) {
+        save_req = 0;
+        return;
+    }
+    if (A.running)
+        return;                                     /* never while playing: the erase would stop the sound */
+    if (save_req || fm1_ms - proj_changed_ms > 2000u) {
+        if (plat_store_save(OBJ_PAT0, &proj_now, sizeof proj_now) == 0)
+            proj_saved = proj_now;
+        save_req = 0;
+    }
+}
+static int project_dirty(void) { return memcmp(&proj_now, &proj_saved, sizeof proj_now) != 0; }
+
+/* ------------------------------------------------------------ the panel --- */
+static uint32_t btn_was, keys_was, key_dn_ms[NKEYS];
+static void input(void)
+{
+    uint32_t now = fm1_ms, b = plat_buttons(), k = plat_keys(), ch, i;
+    for (ch = b ^ btn_was, i = 0; ch; i++, ch >>= 1)
+        if (ch & 1u) {
+            uint32_t down = (b >> i) & 1u;
+            if (i == B_SAVE && down)
+                save_req = 1;                       /* SAVE: now if stopped, else at the stop */
+            ev_put(EV_BTN, i, (int32_t)down, now);
+        }
+    btn_was = b;
+    for (ch = k ^ keys_was, i = 0; ch; i++, ch >>= 1)
+        if (ch & 1u) {                              /* the keys' own times (fm1-x0x#47): a slow frame is no hold */
+            uint32_t held = plat_key_tap_ms((int)i);
+            if ((k >> i) & 1u) {
+                key_dn_ms[i] = now - (held < 2000u ? held : 0u);
+                ev_put(EV_KEY, i, 1, key_dn_ms[i]);
+            } else
+                ev_put(EV_KEY, i, 0, key_dn_ms[i] + held);
+        }
+    keys_was = k;
+    for (i = 0; i < NE; i++) {
+        int32_t d = plat_enc((int)i);
+        if (d)
+            ev_put(EV_ENC, i, d, now);
+    }
+}
+
+static void lights(void)
+{
+    uint8_t kl[NKEYS], bl[NB];
+    uint32_t lit = 0, dim = 0, blit = 0, i;
+    acid1_leds(&A, fm1_ms, kl, bl);
+    for (i = 0; i < NKEYS; i++) {                   /* the keys have three levels: off, dim, lit */
+        if (kl[i] >= LED_FULL)
+            lit |= 1u << i;
+        else if (kl[i] == LED_GLOW)
+            dim |= 1u << i;                         /* (LED_BACK: off) */
+    }
+    for (i = 0; i < NB; i++)
+        if (bl[i] >= LED_FULL)
+            blit |= 1u << i;
+    if (project_dirty())
+        blit |= 1u << B_SAVE;
+    plat_glow(1);                                   /* every button not lit glows dimly */
+    plat_keys_dim(dim);
+    plat_play_red(0);
+    plat_leds(blit, lit);
+}
+
+/* the screen: the zones that changed, in 20-row strips, two buffers so one renders while the other goes out */
+#define STRIP 20
+static uint16_t sbuf[2][SCR_W * STRIP] X0X_POOL;
+static void screen_frame(void)
+{
+    unsigned m = screen_changed(&scr, &A, fm1_ms);
+    int z, y, h, b = 0;
+    uint32_t i;
+    for (z = 0; z < SCR_NZ; z++) {
+        if (!(m & (1u << z)))
+            continue;
+        for (y = SCR_ZONE_Y[z]; y < SCR_ZONE_Y[z + 1]; y += h) {
+            h = SCR_ZONE_Y[z + 1] - y;
+            if (h > STRIP)
+                h = STRIP;
+            screen_render(&A, fm1_ms, y, h, sbuf[b]);   /* (its previous transfer ended before the other began) */
+            for (i = 0; i < (uint32_t)(SCR_W * h); i++)
+                sbuf[b][i] = swap16(sbuf[b][i]);   /* the panel takes RGB565 big-endian */
+            lcd_blit(0, (uint32_t)y, SCR_W, (uint32_t)h, sbuf[b]);
+            b ^= 1;
+        }
+    }
+}
+
+static uint32_t upd_shown;                          /* the update-mode countdown on screen: seconds left, 0 none */
+static void fm1_main(void)
+{
+    int32_t knob = 512 * 16;
+    uint32_t last_frame = 0;
+    {
+        uint32_t f = irq_save();
+        fm1_vdc14_raise(7);                         /* M-VAVE's own supplies before anything loads them */
+        fm1_sysvdd_raise(15);
+        plat_vdc14_level = (uint8_t)fm1_vdc14();
+        plat_sysvdd_level = (uint8_t)fm1_sysvdd();
+        flash_ok = FM1B_FLASH_JEDEC_OK(FL_FAR(fl_jedec_ram)());   /* a known 1 MiB part, else RAM only */
+        irq_restore(f);
+        if (flash_ok)
+            ota_boot_cleanup();
+    }
+    lcd_init();
+    palette_set(1);
+    draw_text_box(0, 96, 240, &FONT_M, "ACID-1", C_HI, 1);
+    draw_text_box(0, 134, 240, &FONT_S, "BASS LINE  " ACID1_VERSION, C_GRAY, 1);
+    if (acid1_dbg.magic != DBG_MAGIC) {
+        memset(&acid1_dbg, 0, sizeof acid1_dbg);
+        acid1_dbg.magic = DBG_MAGIC;
+    }
+    if (safe_mode)
+        safe_main();                                /* never returns */
+    if (fm1_crash.magic == FM1_CRASH_MAGIC && fm1_crash.count != acid1_dbg.crash_seen) {
+        char b[16];                                 /* a crash since the last boot: say so, a moment */
+        acid1_dbg.crash_seen = fm1_crash.count;
+        b[0] = 'P';
+        b[1] = 'C';
+        b[2] = ' ';
+        hexs(b + 3, fm1_crash.pc);
+        draw_text_box(0, 176, 240, &FONT_S, "RESTARTED AFTER A CRASH", RGB(255, 80, 60), 1);
+        draw_text_box(0, 196, 240, &FONT_S, b, C_GRAY, 1);
+        fm1_wdt_feed();
+        fm1_delay_ms(2500);
+        fm1_wdt_feed();
+    }
+    acid1_dbg.boots++;
+    fm1_input_init();
+    fm1_adc_init();
+    panel_init();
+    led_pos_init();
+    plat_perf_init();
+    acid1_init(&A, (float)FS, &Q);
+    project_load();
+    audio_init();
+    usb_start();
+#if ACID1_TRS
+    uart_midi_init();                               /* before TIMER5: it read-modify-writes port H too */
+#endif
+    /* above ALNK0 (3): the key / encoder / LED matrix is scanned one column per tick and must keep its rhythm */
+    fm1_timer5_start(isr_timer5, 4);
+    fm1_guard_lock_top();
+    fm1_irq_enable_all();
+    fm1_delay_ms(30);
+    if ((fm1_in.buttons & 3u) == 3u)
+        panel_setup();                              /* OCT- + OCT+ held at power-on: teach the panel (X0X's) */
+    fm1_delay_ms(300);
+    lcd_fill(0, 0, 240, 240, C_BLACK);
+    screen_init(&scr);
+    for (;;) {
+        fm1_wdt_feed();
+        usb_retry(fm1_ms);
+        if (fm1_ms > 30000u && bootguard.pending) {     /* a crash or hang in the first 30 s counts */
+            bootguard.pending = 0;
+            bootguard.failed = 0;
+        }
+        {
+            int32_t bt = fm1_adc_read(FM1_ADC_BATT);    /* the battery: a slow average (plat_battery) */
+            if (bt > 0)
+                batt_raw = batt_raw ? batt_raw + (bt - batt_raw) / 32 : bt;
+        }
+        {
+            int32_t a = fm1_adc_read(FM1_ADC_MASTER);
+            if (a >= 0) {
+                uint32_t k10;
+                knob += (a * 16 - knob) / 8;
+                k10 = (uint32_t)(knob / 16);
+                master_q12 = (k10 * k10) >> 8;           /* 0 .. ~4096 */
+            }
+        }
+        {   /* OCT- + OCT+ held 5 s: the chip's update mode (Felucca's, unchanged); a countdown after 2 s */
+            static uint32_t t0;
+            uint32_t shown = upd_shown;
+            uint32_t both = (1u << panel.btn[B_OCTDN]) | (1u << panel.btn[B_OCTUP]);
+            if ((fm1_in.buttons & both) != both) {
+                if (shown)
+                    screen_init(&scr);              /* cancelled: the screen as it was */
+                upd_shown = 0;
+                t0 = fm1_ms;
+            } else if (fm1_ms - t0 > 2000u && fm1_ms - t0 <= 5000u) {
+                uint32_t left = (5000u - (fm1_ms - t0) + 999u) / 1000u;
+                if (left != shown) {
+                    char d[24] = "UPDATE MODE IN 0";
+                    d[15] = (char)('0' + left);
+                    lcd_fill(0, 0, 240, 40, C_BLACK);
+                    draw_text_box(0, 10, 240, &FONT_S, d, C_HI, 1);
+                    shown = left;
+                }
+                upd_shown = shown;
+            } else if (fm1_ms - t0 > 5000u) {
+                enter_uboot("UBOOT");
+            }
+        }
+        ota_service();                              /* M-UPGRADE handshake: the web installer */
+        if (usb.ota_req) {
+            usb.ota_req = 0;
+            ev_put(EV_STOP, 0, 0, fm1_ms);
+            fm1_delay_ms(20);
+            if (flash_ok)
+                ota_session();                      /* returns only if nothing was committed */
+            lcd_fill(0, 0, 240, 240, C_BLACK);
+            screen_init(&scr);
+        }
+        if (usb.uboot_req)
+            enter_uboot("UBOOT (USB)");
+        input();
+        if (fm1_ms - last_frame >= 16u) {           /* ~60 frames/s at most; input in between */
+            last_frame = fm1_ms;
+            lights();
+            project_service();
+            if (!upd_shown)                         /* (the update countdown has the top line) */
+                screen_frame();
+        }
+    }
+}
+
+void fm1_cstart(void)
+{
+    uint32_t *s, *d, p3, src, wdt;
+    fm1_cpu1_halt();                                /* a second core left running by the reset would read
+                                                     * the RAM cleared below (Jangada, fm1-x0x#10) */
+    fm1_time_init();
+    fm1_reset_reason();
+    p3 = fm1_boot.p3_rst;
+    src = fm1_boot.rst_src;
+    wdt = fm1_boot.wdt_con;
+    fm1_wdt_arm(0x0D);
+    if (bootguard.magic != BOOTGUARD_MAGIC) {
+        bootguard.magic = BOOTGUARD_MAGIC;
+        bootguard.failed = 0;
+        bootguard.pending = 0;
+    }
+    if (bootguard.pending)
+        bootguard.failed++;
+    bootguard.pending = 1;
+    if (bootguard.failed >= 4u) {                   /* safe mode failed too: the chip's own update mode */
+        bootguard.failed = 0;
+        bootguard.pending = 0;
+        fm1_enter_uboot();
+    }
+    p3 |= (bootguard.failed >= 2u) << 8;            /* two failed boots: safe mode (kept past the .bss clear) */
+    fm1_irq_init();
+    irq_stack_mark();
+    for (d = _bss_start; d < _bss_end; d++)
+        *d = 0;
+    for (d = _pool_start; d < _pool_end; d++)
+        *d = 0;
+    for (s = _data_load, d = _data_start; d < _data_end; s++, d++)
+        *d = *s;
+    for (s = _rt_load, d = _rt_start; d < _rt_end; s++, d++)
+        *d = *s;
+    for (s = _c1_load, d = _c1_start; d < _c1_end; s++, d++)
+        *d = *s;
+    fm1_mailbox_clear();
+    fm1_guard_enable(FM1_GUARD_STACK | FM1_GUARD_WRITE | FM1_GUARD_BUS | FM1_GUARD_PC);
+    safe_mode = (uint8_t)(p3 >> 8);
+    fm1_boot.p3_rst = (uint8_t)p3;
+    fm1_boot.rst_src = src;
+    fm1_boot.wdt_con = (uint8_t)wdt;
+    fm1_main();
+    for (;;)
+        ;
+}

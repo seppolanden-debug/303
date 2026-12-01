@@ -12,10 +12,14 @@
 #include "v303.h"
 
 /* buttons, by printed label (Sloop's panel.c order) */
+#ifndef ACID1_PANEL_FROM_PLATFORM          /* the FM-1 build takes these from the platform's plat.h (same order) */
 enum { B_FX, B_SCL, B_ENV, B_LFO, B_EDIT, B_GLO, B_HOME, B_SAVE, B_ARP, B_SEQ, B_PLAY, B_REC,
        B_OCTDN, B_OCTUP, NB };
 /* encoders, by role; the MASTER volume knob is analog and never reaches the firmware */
 enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
+#else
+#define B_SCL B_SEL                          /* the platform's name for the second button */
+#endif
 
 /* what ACID-1 puts on them (placeholders for the buttons until they are tried on the device) */
 #define KN_SPEED   EN_SELECT      /* knob speed: how far the other knobs move a click */
@@ -63,7 +67,8 @@ typedef struct {
     int fresh;                         /* the first step since PLAY: nothing is sounding to slide from */
     int64_t t;                         /* samples rendered since power-on */
     int64_t last_step_at, next_step_at, gate_off_at;   /* absolute samples; gate_off_at < 0: none */
-    double step_len, step_frac;        /* samples a step, and the fraction carried to the next one */
+    float step_len, step_frac;         /* samples a step, and the fraction carried to the next one (float: the FM-1's
+                                          FPU has no doubles; at ~6000 samples a step that is ~0.0005 of a sample) */
     int preview;                       /* a note sounding for a held key while stopped */
     /* knobs: targets (what the screen shows) and smoothed values (what the voice hears) */
     float kv[NE], ks[NE];
@@ -87,7 +92,7 @@ typedef struct {
     int ext;                           /* following an external clock */
     int ext_ticks;                     /* ticks since START: a step on every 6th */
     int64_t ext_last;                  /* the sample time of the last tick */
-    double ext_tick;                   /* samples a tick, smoothed */
+    float ext_tick;                    /* samples a tick, smoothed */
     uint32_t ext_ms;                   /* when the last tick came: the clock counts as gone 500 ms later */
     int64_t tick_at; int tick_k;       /* internal clock: the next tick to send, and its number in the step */
     uint8_t mout[64]; int mout_n;      /* MIDI bytes waiting to go out (acid1_midi_out drains them) */
@@ -100,6 +105,8 @@ void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now_ms);
 void acid1_render(acid1_t *a, float *out, int n);
 void acid1_leds(const acid1_t *a, uint32_t now_ms, uint8_t key_led[27], uint8_t btn_led[NB]);
 void acid1_select(acid1_t *a, int pattern);     /* as a press of the pattern's key with BTN_PAT held */
+void acid1_set_tempo(acid1_t *a, float bpm);    /* 40..300 */
+void acid1_set_knob(acid1_t *a, int role, float v);   /* 0..1, at once (restoring a saved project) */
 /* MIDI in: clock (0xF8), START (0xFA), CONTINUE (0xFB) and STOP (0xFC); other bytes are ignored. Call between
  * acid1_render calls; a tick counts from the start of the next block. */
 void acid1_midi_in(acid1_t *a, uint8_t byte, uint32_t now_ms);
