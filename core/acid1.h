@@ -31,12 +31,17 @@ enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
                                      pressed on its own in play-in mode: accent on the note just entered */
 #define BTN_SLIDE  B_SCL          /* the same for slide */
 #define BTN_MODE   B_REC          /* step mode <-> play-in mode */
+#define BTN_PAT    B_SEQ          /* held: the white keys are the 16 patterns. Press one: it plays next (after the
+                                     current pattern's last step; at once when stopped). Hold one and press another:
+                                     a copy onto the second. A step held, then this: the pattern ends at that step */
 
 #define FOCUS_TEMPO NE              /* acid1_t.focus: PLAY held and a knob turned */
 #define SEQ_STEPS 16
+#define NPAT 16
 #define TAP_MS 350u                   /* a press shorter than this is a tap; longer is a hold */
 enum { ST_NOTE = 1, ST_ACC = 2, ST_SLIDE = 4 };
 typedef struct { uint8_t flags; uint8_t pitch; } step_t;     /* pitch: MIDI note */
+typedef struct { step_t step[SEQ_STEPS]; uint8_t len; } pattern_t;  /* len: 1..16 steps */
 
 /* light levels for a key or button; LED_BLINK may be or-ed in */
 enum { LED_OFF = 0, LED_BACK = 1, LED_GLOW = 2, LED_FULL = 3, LED_BLINK = 0x80 };
@@ -46,7 +51,12 @@ typedef struct {
     v303_t voice;
     v303_params_t p;
     /* sequencer */
-    step_t step[SEQ_STEPS];
+    pattern_t pat[NPAT];
+    step_t *step;                      /* the current pattern's steps: pat[cur].step */
+    int cur, next;                     /* the pattern playing (and being edited), the one queued (-1 none) */
+    int pat_down, pat_src, pat_src_used;   /* BTN_PAT held; a pattern key held meanwhile (copy source), -1 none */
+    uint8_t played;                    /* the flags of the step that sounded last: a slide on it carries on */
+    int slid;                          /* the step sounding was reached by a slide */
     float bpm;
     int running, pos;                  /* pos: the step sounding */
     int fresh;                         /* the first step since PLAY: nothing is sounding to slide from */
@@ -72,6 +82,14 @@ typedef struct {
     int focus;                         /* the control last turned, for the screen: an encoder role, FOCUS_TEMPO, -1 */
     uint32_t focus_ms;
     uint32_t now_ms;
+    /* MIDI clock: followed when one arrives (6 ticks a step), sent while on the internal clock */
+    int ext;                           /* following an external clock */
+    int ext_ticks;                     /* ticks since START: a step on every 6th */
+    int64_t ext_last;                  /* the sample time of the last tick */
+    double ext_tick;                   /* samples a tick, smoothed */
+    uint32_t ext_ms;                   /* when the last tick came: the clock counts as gone 500 ms later */
+    int64_t tick_at; int tick_k;       /* internal clock: the next tick to send, and its number in the step */
+    uint8_t mout[64]; int mout_n;      /* MIDI bytes waiting to go out (acid1_midi_out drains them) */
 } acid1_t;
 
 void acid1_init(acid1_t *a, float sr, const v303_quality_t *q);
@@ -80,6 +98,12 @@ void acid1_key(acid1_t *a, int key, int down, uint32_t now_ms);
 void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now_ms);
 void acid1_render(acid1_t *a, float *out, int n);
 void acid1_leds(const acid1_t *a, uint32_t now_ms, uint8_t key_led[27], uint8_t btn_led[NB]);
+void acid1_select(acid1_t *a, int pattern);     /* as a press of the pattern's key with BTN_PAT held */
+/* MIDI in: clock (0xF8), START (0xFA), CONTINUE (0xFB) and STOP (0xFC); other bytes are ignored. Call between
+ * acid1_render calls; a tick counts from the start of the next block. */
+void acid1_midi_in(acid1_t *a, uint8_t byte, uint32_t now_ms);
+void acid1_poll(acid1_t *a, uint32_t now_ms);   /* now and then: notices a clock that has stopped coming */
+int  acid1_midi_out(acid1_t *a, uint8_t *buf, int max);   /* the bytes to send since the last call */
 int  acid1_white_key(int step);         /* note key (0..26) of a step, and back: */
 int  acid1_step_of_key(int key);        /*   -1 for a black key */
 

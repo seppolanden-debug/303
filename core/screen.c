@@ -108,7 +108,8 @@ static int blink_on(uint32_t now) { return (now / 250u) % 2u == 0u; }
 /* a note reached by a slide: its envelopes do not start again, so an accent on it has no hit (drawn hollow) */
 static int slid_into(const acid1_t *a, int s)
 {
-    uint8_t pv = a->step[(s + SEQ_STEPS - 1) % SEQ_STEPS].flags;
+    int len = a->pat[a->cur].len;
+    uint8_t pv = a->step[s == 0 ? len - 1 : s - 1].flags;
     return (pv & ST_NOTE) && (pv & ST_SLIDE);
 }
 static void frame(cv_t *c, int x, int y, int w, int h, uint16_t col)
@@ -122,6 +123,19 @@ static void draw_top(cv_t *c, const acid1_t *a)
 {
     char b[40];
     rect(c, 0, 39, SCR_W, 1, C_N1);
+    if (a->pat_down) {                                    /* SEQ held: the keys pick, copy or end a pattern */
+        if (a->pat_src >= 0) {
+            put_i(put_s(b, "COPY "), a->pat_src + 1);
+            text(c, 10, 6, &FONT_M, b, C_ACC);
+            text_r(c, 230, 11, &FONT_S, "onto: press a key", C_N3);
+        } else {
+            put_i(put_s(b, "PATTERN "), a->cur + 1);
+            text(c, 10, 6, &FONT_M, b, C_WHITE);
+            if (a->next >= 0) { put_i(put_s(b, "next "), a->next + 1); text_r(c, 230, 11, &FONT_S, b, C_WHITE); }
+            else text_r(c, 230, 11, &FONT_S, "pick one", C_N3);
+        }
+        return;
+    }
     if (layer_on(a)) {
         const char *t = a->acc_down && a->slide_down ? "ACCENT + SLIDE" : a->acc_down ? "ACCENT" : "SLIDE";
         text(c, 10, 6, &FONT_M, t, a->acc_down ? C_ACC : C_SLIDE);
@@ -144,13 +158,26 @@ static void draw_top(cv_t *c, const acid1_t *a)
     if (a->running) for (int i = 0; i < 14; i++) rect(c, 10, 13 + i, (i < 7 ? i : 13 - i) + 1, 1, C_WHITE);
     else rect(c, 10, 14, 12, 12, C_N3);
     put_i(b, (int)(a->bpm + 0.5f));
+    char pb[12];
+    char *e = put_i(put_s(pb, "P"), a->cur + 1);
+    if (a->next >= 0) put_i(put_s(e, ">"), a->next + 1);    /* a pattern queued */
+    const char *unit = a->ext ? "EXT" : "BPM";             /* EXT: on a MIDI clock */
+    const char *mode = a->playin ? "PLAY-IN" : "STEP", *wave = a->p.square ? "SQUARE" : "SAW";
+    /* everything if it fits; else shorter words, then no BPM label, then no wave (its button's light shows it) */
+    for (int fit = 0; fit < 4; fit++) {
+        if (fit == 1) { mode = a->playin ? "IN" : "STEP"; wave = a->p.square ? "SQR" : "SAW"; }
+        if (fit == 2 && !a->ext) unit = "";
+        if (fit == 3) wave = "";
+        int w = 30 + text_w(&FONT_M, b) + 4 + text_w(&FONT_S, unit) + 10 + text_w(&FONT_M, pb)
+              + text_w(&FONT_S, wave) + text_w(&FONT_S, mode) + (*wave ? 20 : 8);
+        if (w <= 230) break;
+    }
     int x = text(c, 30, 6, &FONT_M, b, C_WHITE) + 4;
-    x = text(c, x, 13, &FONT_S, "BPM", C_N3);
-    const char *mode = a->playin ? "PLAY-IN" : "STEP";
+    x = text(c, x, 13, &FONT_S, unit, a->ext ? C_SLIDE : C_N3);
     int mw = text_w(&FONT_S, mode);
     text_r(c, 230, 13, &FONT_S, mode, a->playin ? C_NOTE : C_N3);
-    const char *wave = a->p.square ? "SQUARE" : "SAW";
-    text_c(c, (x + 230 - mw) / 2, 13, &FONT_S, wave, a->p.square ? C_WHITE : C_N3);
+    int xp = text(c, x + 10, 6, &FONT_M, pb, a->next >= 0 ? C_ACC : C_WHITE);
+    if (*wave) text_c(c, (xp + 230 - mw) / 2, 13, &FONT_S, wave, a->p.square ? C_WHITE : C_N3);
 }
 
 static void draw_roll(cv_t *c, const acid1_t *a, uint32_t now)
@@ -164,9 +191,10 @@ static void draw_roll(cv_t *c, const acid1_t *a, uint32_t now)
     int span = hi - lo, ppx = (BOT - TOP) / span;
     if (ppx > 8) ppx = 8;
 #define YP(p) (MID + ((lo + hi) - 2 * (p)) * ppx / 2)
-    int layer = layer_on(a);
+    int layer = layer_on(a), len = a->pat[a->cur].len;
     uint8_t m = (uint8_t)((a->acc_down ? ST_ACC : 0) | (a->slide_down ? ST_SLIDE : 0));
     if (a->running && a->pos >= 0) rect(c, a->pos * CW, 41, CW, 122, C_PLAY);
+    if (len < SEQ_STEPS) rect(c, len * CW - 1, 41, 2, 122, C_N3);                     /* the pattern's end */
     for (int p = lo; p <= hi; p++) if (p % 12 == 0) rect(c, 0, YP(p), SCR_W, 1, C_N1);      /* each C */
     if (held_on(a)) {                                                                     /* the held step */
         int x = a->held_step * CW;
@@ -181,14 +209,15 @@ static void draw_roll(cv_t *c, const acid1_t *a, uint32_t now)
         int acc = st->flags & ST_ACC, sl = st->flags & ST_SLIDE, h = acc ? 6 : 4, y = YP(st->pitch);
         uint16_t col = acc ? C_ACC : C_NOTE;
         if (layer) col = (st->flags & m) == m ? (a->acc_down ? C_ACC : C_SLIDE) : C_N2;
+        if (s >= len) col = C_N2;                                 /* past the end: kept, not played */
         int w = sl ? CW : 11;                                    /* a slid note reaches the next one */
-        if (acc && slid_into(a, s) && col != C_N2) {              /* an accent with no hit: hollow */
+        if (acc && s < len && slid_into(a, s) && col != C_N2) {   /* an accent with no hit: hollow */
             frame(c, x, y - h / 2 - 1, w, h + 2, col);
         } else rect(c, x, y - h / 2, w, h, col);
         if (sl) {
-            uint16_t sc = layer && !(st->flags & m & ST_SLIDE) ? C_N2 : C_SLIDE;
+            uint16_t sc = (layer && !(st->flags & m & ST_SLIDE)) || s >= len - 1 ? C_N2 : C_SLIDE;
             int xj = (s + 1) * CW + 1;
-            if ((nx->flags & ST_NOTE) && s < SEQ_STEPS - 1) {     /* the glide: a join to the next note's pitch */
+            if ((nx->flags & ST_NOTE) && s < len - 1) {           /* the glide: a join to the next note's pitch */
                 int y2 = YP(nx->pitch), ya = y < y2 ? y : y2, yb = y < y2 ? y2 : y;
                 rect(c, xj - 1, ya - 1, 2, yb - ya + 2, sc);
             } else rect(c, xj - 1, y - 4, 2, 8, sc);             /* into a rest, or round to step 1 */
@@ -255,10 +284,13 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
     int held = held_on(a) ? a->held_step : -1, layer = layer_on(a);
     t = mix32(t, (uint32_t)(a->bpm * 10.f)); t = mix32(t, (uint32_t)a->p.square); t = mix32(t, (uint32_t)a->playin);
     t = mix32(t, (uint32_t)a->running); t = mix32(t, (uint32_t)(held + 1));
+    t = mix32(t, (uint32_t)a->cur); t = mix32(t, (uint32_t)(a->next + 1)); t = mix32(t, (uint32_t)a->ext);
+    t = mix32(t, (uint32_t)(a->pat_down ? 1 + a->pat_src + 1 : 0));
     t = mix32(t, (uint32_t)(layer ? a->acc_down + 2 * a->slide_down + 1 : 0));
     if (held >= 0) { t = mix32(t, a->step[held].flags); t = mix32(t, a->step[held].pitch); t = mix32(t, (uint32_t)slid_into(a, held)); }
     for (int s = 0; s < SEQ_STEPS; s++) { r = mix32(r, a->step[s].flags); r = mix32(r, a->step[s].pitch); }
     r = mix32(r, (uint32_t)(a->running ? a->pos + 1 : 0)); r = mix32(r, (uint32_t)(held + 1));
+    r = mix32(r, (uint32_t)a->cur); r = mix32(r, a->pat[a->cur].len);
     r = mix32(r, (uint32_t)(layer ? a->acc_down + 2 * a->slide_down + 1 : 0));
     if (a->playin) { r = mix32(r, 0x100u + (uint32_t)a->write_pos); r = mix32(r, (uint32_t)(a->entry_oct + 8)); r = mix32(r, (uint32_t)blink_on(now)); }
     if (focus_on(a, now)) {

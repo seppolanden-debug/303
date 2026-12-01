@@ -35,6 +35,10 @@ class AcidEngine {
       case 'knob': x.set_knob(m.r, m.v); break;
       case 'sq': x.set_square(m.v); break;
       case 'step': x.set_step(m.i, m.f, m.p); break;
+      case 'pstep': x.set_pat_step(m.pi, m.i, m.f, m.p); break;
+      case 'plen': x.set_pat_len(m.pi, m.len); break;
+      case 'sel': x.select(m.pi); break;
+      case 'midi': x.midi_in(m.b, ms); break;
       case 'init': this.os = m.os; x.init(this.sr, m.os); break;
     }
     return true;
@@ -43,14 +47,30 @@ class AcidEngine {
     if (!this.x.screen(this.clock() >>> 0)) return null;
     return new Uint16Array(this.x.memory.buffer, this.x.fb(), 240 * 240).slice();
   }
-  status() {
-    const x = this.x, lp = x.leds(this.clock() >>> 0);
+  midiOut() {                                     /* MIDI bytes to send (the clock out), or null */
+    const n = this.x.midi_out();
+    return n ? Array.from(new Uint8Array(this.x.memory.buffer, this.x.mbuf(), n)) : null;
+  }
+  status(full) {                                  /* full: every pattern too (for saving) */
+    const x = this.x, now = this.clock() >>> 0;
+    x.poll(now);
+    const lp = x.leds(now);
     const leds = Array.from(new Uint8Array(x.memory.buffer, lp, 41));
     const k = [], f = [], p = [];
     for (let i = 0; i < 7; i++) k.push(x.knob(i));
     for (let i = 0; i < 16; i++) { f.push(x.step_flags(i)); p.push(x.step_pitch(i)); }
-    return { leds, k, f, p, bpm: x.bpm(), pos: x.pos(), run: x.running(), pin: x.playin(), sq: x.square(),
-             fine: x.fine(), held: x.held_step(), wp: x.write_pos(), eo: x.entry_oct(), os: this.os, sr: this.sr };
+    const st = { leds, k, f, p, bpm: x.bpm(), pos: x.pos(), run: x.running(), pin: x.playin(), sq: x.square(),
+                 fine: x.fine(), held: x.held_step(), wp: x.write_pos(), eo: x.entry_oct(), os: this.os, sr: this.sr,
+                 cur: x.cur(), next: x.next(), len: x.pat_len(x.cur()), ext: x.ext() };
+    if (full) {
+      st.pats = [];
+      for (let q = 0; q < 16; q++) {
+        const pf = [], pp = [];
+        for (let i = 0; i < 16; i++) { pf.push(x.pat_flags(q, i)); pp.push(x.pat_pitch(q, i)); }
+        st.pats.push({ f: pf, p: pp, len: x.pat_len(q) });
+      }
+    }
+    return st;
   }
 }
 globalThis.AcidEngine = AcidEngine;
@@ -73,9 +93,14 @@ function acidRegister() {
       const ch = outputs[0];
       this.e.render(ch[0]);
       for (let c = 1; c < ch.length; c++) ch[c].set(ch[0]);
+      if (this.e.ok) {                            /* the clock out, as soon as it is due */
+        const mo = this.e.midiOut();
+        if (mo) this.port.postMessage({ mo });
+      }
       if (this.e.ok && ++this.n >= 10) {          /* lights, readouts and the screen, about 30 times a second */
         this.n = 0;
-        this.port.postMessage(this.e.status());
+        this.full = (this.full || 0) + 1;
+        this.port.postMessage(this.e.status(this.full % 16 === 0));   /* every pattern, twice a second */
         const scr = this.e.screen();
         if (scr) this.port.postMessage({ scr }, [scr.buffer]);
       }

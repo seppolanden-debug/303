@@ -36,3 +36,20 @@ EXPORT(set_square) void w_set_square(int on) { A.p.square = on ? 1 : 0; }
 /* the screen: which zones changed (and then all rows drawn into fb), and fb itself */
 EXPORT(screen) int w_screen(uint32_t ms) { unsigned m = screen_changed(&scr, &A, ms); if (m) screen_render(&A, ms, 0, SCR_H, fb); return (int)m; }
 EXPORT(fb) uint16_t *w_fb(void) { return fb; }
+/* patterns: any of the 16, and which one plays */
+static int okp(int p, int i) { return p >= 0 && p < NPAT && i >= 0 && i < SEQ_STEPS; }
+EXPORT(pat_flags) int w_pat_flags(int p, int i) { return okp(p, i) ? A.pat[p].step[i].flags : 0; }
+EXPORT(pat_pitch) int w_pat_pitch(int p, int i) { return okp(p, i) ? A.pat[p].step[i].pitch : 0; }
+EXPORT(pat_len) int w_pat_len(int p) { return okp(p, 0) ? A.pat[p].len : 16; }
+EXPORT(set_pat_step) void w_set_pat_step(int p, int i, int flags, int pitch) { if (okp(p, i)) { A.pat[p].step[i].flags = (uint8_t)flags; A.pat[p].step[i].pitch = (uint8_t)pitch; } }
+EXPORT(set_pat_len) void w_set_pat_len(int p, int len) { if (okp(p, 0) && len >= 1 && len <= SEQ_STEPS) A.pat[p].len = (uint8_t)len; }
+EXPORT(cur) int w_cur(void) { return A.cur; }
+EXPORT(next) int w_next(void) { return A.next; }
+EXPORT(select) void w_select(int p) { acid1_select(&A, p); }
+/* MIDI clock */
+static uint8_t mbuf[64];
+EXPORT(ext) int w_ext(void) { return A.ext; }
+EXPORT(midi_in) void w_midi_in(int b, uint32_t ms) { acid1_midi_in(&A, (uint8_t)b, ms); }
+EXPORT(poll) void w_poll(uint32_t ms) { acid1_poll(&A, ms); }
+EXPORT(midi_out) int w_midi_out(void) { return acid1_midi_out(&A, mbuf, (int)sizeof mbuf); }
+EXPORT(mbuf) uint8_t *w_mbuf(void) { return mbuf; }

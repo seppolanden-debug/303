@@ -37,6 +37,14 @@ rate), so the same code can be full-weight on a computer and lean on the FM-1.
 | 16 white keys | the 16 steps; a tap cycles rest, note, accent, accent + slide, slide |
 | OCT- / OCT+ | the 303's down / up for a held step, or the entry octave in play-in mode |
 | PLAY | run / stop; held while turning a knob: tempo |
+| SEQ | patterns: held, the white keys pick one of 16 (it starts after the current pattern's last step), copy one onto another (hold the first, press the second); a step held, then SEQ: the pattern ends there |
+
+Patterns are 1 to 16 steps long; steps past the end keep their notes. A slide on the last step carries
+into the next pattern's first. MIDI clock: ACID-1 follows a clock that arrives (6 ticks a step, START,
+CONTINUE, STOP; the tempo read from the tick spacing, EXT on the screen) and, on its own clock, sends one
+(24 ticks a beat, START, STOP). If the clock stops coming for 500 ms, it carries on at the clock's last
+tempo. `build/seqtest` checks all of this; clock in at 120 BPM plays sample for sample like the internal
+clock at 120.
 
 Accent and slide can also be set directly: hold ACCENT (or SLIDE, or both) and press steps to toggle
 that mark; a held step takes it from a press of the button. While either is held, the step lights show

@@ -6,7 +6,7 @@
 # index.html and acid1-engine.js together are the whole instrument; serve the folder over http(s).
 set -e
 cd "$(dirname "$0")"
-${CLANG:-clang} --target=wasm32 -O2 -ffreestanding -nostdlib -fno-builtin-memset -fno-builtin-memcpy \
+${CLANG:-clang} --target=wasm32 -O2 -ffreestanding -nostdlib -fno-builtin-memset -fno-builtin-memcpy -fno-builtin-memmove \
   -Iinclude -I../core -Wall -Wno-unused-function \
   -Wl,--no-entry -Wl,--export-memory -Wl,-z,stack-size=65536 \
   -o acid1.wasm ../core/acid1.c ../core/v303.c ../core/screen.c wasm_glue.c wasm_libm.c

@@ -69,6 +69,9 @@ h1{font:700 clamp(34px,4.4vw,48px)/1.05 "Barlow Semi Condensed",sans-serif;lette
 .wk .p{font:600 13px/1.15 Inter,sans-serif;font-variant-numeric:tabular-nums;color:#33363a;min-height:15px}
 .wk .a{font:600 13px/1.15 "Barlow Semi Condensed",sans-serif;color:#b01c0e;min-height:15px}
 .wk .a.weak{color:#7c7f82}
+.wk.out .p,.wk.out .a,.wk.out .n{color:#9a9da0}
+#midiBox label{display:inline-flex;align-items:center;gap:6px;color:var(--mute);font-size:15px}
+#midiBox select{min-height:44px;font:16px Inter,sans-serif;background:#1f2124;color:var(--ink);border:1px solid #3a3d41;border-radius:10px;padding:0 10px;max-width:220px}
 .wk .led{margin-bottom:4px}
 /* tools and guide */
 .tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-top:18px}
@@ -92,7 +95,7 @@ td:first-child{width:7.5em;white-space:nowrap}
 kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-width:2px;border-radius:5px;padding:3px 7px;background:#1f2124}
 .foot{color:var(--mute);font-size:14px;margin-top:22px}
 .foot a{color:var(--ink)}
-@media(max-width:900px){.guide{grid-template-columns:minmax(0,1fr)}.top{justify-content:center}.kgrid{flex:0 1 auto}.knobs{justify-content:center}.btns{gap:10px 6px;justify-content:center}.bt{width:68px}.bt button{width:60px}}
+@media(max-width:900px){.guide{grid-template-columns:minmax(0,1fr)}.top{justify-content:center}.kgrid{flex:0 1 auto}.knobs{justify-content:center}.btns{gap:10px 4px;justify-content:center}.bt{width:62px}.bt button{width:56px}}
 @media(max-width:600px){.top{justify-content:center}.knob{width:84px}.knob svg{width:60px;height:60px}.bt{width:70px}.guide .cols{grid-template-columns:minmax(0,1fr)}.mark{display:none}}
 @media(prefers-reduced-motion:reduce){.bt button.dn{transform:none}}
 </style>
@@ -118,11 +121,14 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
   </section>
 
   <div class="tools">
-    <button id="demo" type="button">Load demo pattern</button>
-    <button id="clear" type="button">Clear pattern</button>
+    <button id="demo" type="button">Demo into this pattern</button>
+    <button id="clear" type="button">Clear this pattern</button>
     <span class="seg" role="group" aria-label="Oversampling"><button id="os4" type="button" aria-pressed="true">4x quality</button><button id="os2" type="button" aria-pressed="false">2x, lighter</button></span>
-    <span class="note">Pattern, knobs and tempo are remembered in this browser.</span>
+    <button id="midi" type="button">MIDI clock</button>
+    <span id="midiBox" hidden><label>In <select id="midiIn"></select></label> <label>Out <select id="midiOut"></select></label></span>
+    <span class="note" id="midiNote"></span>
   </div>
+  <p class="tools note">All 16 patterns, the knobs and the tempo are remembered in this browser.</p>
 </main>
 
 <section class="band wrap guide">
@@ -142,12 +148,18 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
         <p>Scroll the mouse wheel over a white key, a semitone a notch. On the device you hold the key and turn Tuning, and Oct minus or plus moves the held step an octave.</p>
       </div>
       <div>
+        <h3>16 patterns</h3>
+        <p>Hold Pattern (SEQ on the FM-1, P on the computer) and the white keys are the 16 patterns: lit ones have notes, the bright one is playing. Press a key to pick that pattern. While it plays, the new one starts after the current pattern's last step, and the screen shows P1&gt;2 until then. Hold one key and press another to copy the first onto the second. Patterns 1 and 2 start with examples.</p>
+        <h3>Pattern length</h3>
+        <p>Hold a pattern's last step and press Pattern: it now ends there. Steps past the end keep their notes, greyed, for when you make it longer again.</p>
         <h3>Play-in mode records a riff</h3>
         <p>Press Mode. Every key now writes the next step in order, all 27 of them, black keys included. Hold Accent or Slide while you play a note to give it that mark, or tap one after the note. The Oct buttons shift the octave you play in. Mode again goes back to step mode.</p>
         <h3>Knobs</h3>
         <p>Drag up and down, or scroll: one wheel notch is one click of the encoder. Knob speed sets how far one click moves; a fast turn moves further; holding Fine or Shift makes every knob eight times finer.</p>
         <h3>Tempo</h3>
         <p>Hold Play or the space bar and turn any knob, a BPM a click. Scrolling over Play does the same.</p>
+        <h3>MIDI clock</h3>
+        <p>Press MIDI clock under the panel and pick an input: ACID-1 follows that clock, starts and stops with it, and the screen shows EXT by the tempo. Pick an output to send ACID-1's own clock; from a browser it wobbles by a few milliseconds, on the FM-1 it will be tight.</p>
       </div>
     </div>
   </div>
@@ -157,6 +169,7 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
       <tr><td><kbd>Space</kbd></td><td>Play and stop; hold it and turn a knob for tempo</td></tr>
       <tr><td><kbd>Shift</kbd></td><td>Fine, while held</td></tr>
       <tr><td><kbd>M</kbd></td><td>Mode: step or play-in</td></tr>
+      <tr><td><kbd>P</kbd></td><td>Pattern: hold it and click a white key to pick a pattern, or hold a step and press it to end the pattern there</td></tr>
       <tr><td><kbd>W</kbd></td><td>Wave: saw or square</td></tr>
       <tr><td><kbd>A</kbd> <kbd>S</kbd></td><td>Accent and Slide: hold one and click steps to mark them; in play-in mode, hold while playing a note, or tap after it</td></tr>
       <tr><td><kbd>Z</kbd> <kbd>X</kbd></td><td>Octave down and up</td></tr>
@@ -178,26 +191,43 @@ const KNOBS = [
   { r: 4, n: 'Resonance', fm: 'K2', side: 'R' }, { r: 5, n: 'Env mod', fm: 'K3', side: 'R' },
   { r: 6, n: 'Decay', fm: 'K4', side: 'R' }, { r: 7, n: 'Volume', fm: 'MASTER', side: 'R' }];
 const BTNS = [
-  { l: 10, n: 'Play', fm: 'PLAY', k: ' ' }, { l: 11, n: 'Mode', fm: 'REC', k: 'm' }, { l: 3, n: 'Wave', fm: 'LFO', k: 'w' },
+  { l: 10, n: 'Play', fm: 'PLAY', k: ' ' }, { l: 11, n: 'Mode', fm: 'REC', k: 'm' }, { l: 9, n: 'Pattern', fm: 'SEQ', k: 'p' }, { l: 3, n: 'Wave', fm: 'LFO', k: 'w' },
   { l: 6, n: 'Fine', fm: 'HOME', k: 'Shift' }, { l: 0, n: 'Accent', fm: 'FX', k: 'a' }, { l: 1, n: 'Slide', fm: 'SCL', k: 's' },
   { l: 12, n: 'Oct −', fm: 'OCT−', k: 'z' }, { l: 13, n: 'Oct +', fm: 'OCT+', k: 'x' }];
 const B_PLAY = 10, KN_TUNING = 2;
 const DEMO_P = [33,33,33,45,36,36,40,33,33,45,43,36,40,36,33,33];
 const DEMO_N = [1,1,1,1,0,1,1,1,1,1,1,0,1,1,1,1], DEMO_A = [1,0,0,1,0,0,1,1,0,1,0,0,1,0,0,1], DEMO_S = [0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0];
 const demo = () => ({ f: DEMO_N.map((n, i) => n | (DEMO_A[i] << 1) | (DEMO_S[i] << 2)), p: DEMO_P.slice() });
+/* a second sample pattern, to try switching with */
+const DEMO2_P = [36,36,48,36,43,36,46,36,41,36,48,43,39,36,34,36];
+const DEMO2_N = [1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1], DEMO2_A = [1,0,1,0,0,0,1,0,1,0,0,1,0,0,1,0], DEMO2_S = [0,0,0,0,0,0,1,0,0,0,0,0,0,1,0,0];
+const demo2 = () => ({ f: DEMO2_N.map((n, i) => n | (DEMO2_A[i] << 1) | (DEMO2_S[i] << 2)), p: DEMO2_P.slice() });
+const blank = () => ({ f: new Array(16).fill(0), p: new Array(16).fill(36), len: 16 });
+const firstPats = () => { const a = Array.from({ length: 16 }, blank); a[0] = { ...demo(), len: 16 }; a[1] = { ...demo2(), len: 16 }; return a; };
+const okPat = q => q && Array.isArray(q.f) && q.f.length === 16 && Array.isArray(q.p) && q.p.length === 16 && q.len >= 1 && q.len <= 16;
 const $ = id => document.getElementById(id);
 const now = () => Math.round(performance.now()) >>> 0;
 
 /* the model: before the sound starts it is the saved session (or the demo); after, the core's own status */
-let S = { k: [.5, .85, .5, .477, .97, .52, .75], bpm: 138, sq: 0, vol: .7, os: 4, ...demo(),
+let S = { k: [.5, .85, .5, .477, .97, .52, .75], bpm: 138, sq: 0, vol: .7, os: 4, pats: firstPats(), cur: 0, next: -1, ext: 0,
           leds: new Array(41).fill(1), pos: -1, run: 0, pin: 0, fine: 0, held: -1, wp: 0, eo: 0 };
-try { const s = JSON.parse(localStorage.getItem('acid1.v1') || 'null'); if (s && s.f && s.f.length === 16) Object.assign(S, s); } catch (e) {}
-const saved = () => JSON.stringify({ k: S.k, bpm: S.bpm, sq: S.sq, vol: S.vol, os: S.os, f: S.f, p: S.p });
+try {
+  const s2 = JSON.parse(localStorage.getItem('acid1.v2') || 'null'), s1 = JSON.parse(localStorage.getItem('acid1.v1') || 'null');
+  const keep = s => { for (const n of ['k', 'bpm', 'sq', 'vol', 'os']) if (s[n] !== undefined) S[n] = s[n]; };
+  if (s2 && Array.isArray(s2.pats) && s2.pats.length === 16 && s2.pats.every(okPat)) { keep(s2); S.pats = s2.pats; S.cur = s2.cur >= 0 && s2.cur < 16 ? s2.cur : 0; }
+  else if (s1 && s1.f && s1.f.length === 16) { keep(s1); S.pats[0] = { f: s1.f, p: s1.p, len: 16 }; }   /* from the one-pattern version */
+} catch (e) {}
+Object.assign(S, { f: S.pats[S.cur].f.slice(), p: S.pats[S.cur].p.slice(), len: S.pats[S.cur].len });
+const saved = () => {
+  S.pats[S.cur] = { f: S.f.slice(), p: S.p.slice(), len: S.len };   /* the pattern playing is always fresh */
+  return JSON.stringify({ k: S.k, bpm: S.bpm, sq: S.sq, vol: S.vol, os: S.os, pats: S.pats, cur: S.cur });
+};
 let lastSaved = saved();
-setInterval(() => { const s = saved(); if (s !== lastSaved) { lastSaved = s; try { localStorage.setItem('acid1.v1', s); } catch (e) {} } }, 1000);
+setInterval(() => { const s = saved(); if (s !== lastSaved) { lastSaved = s; try { localStorage.setItem('acid1.v2', s); } catch (e) {} } }, 1000);
 const stateMsgs = () => [
   ...S.k.map((v, r) => ({ t: 'knob', r, v })), { t: 'bpm', v: S.bpm }, { t: 'sq', v: S.sq },
-  ...S.f.map((f, i) => ({ t: 'step', i, f, p: S.p[i] }))];
+  ...S.pats.flatMap((q, pi) => [{ t: 'plen', pi, len: q.len }, ...q.f.map((f, i) => ({ t: 'pstep', pi, i, f, p: q.p[i] }))]),
+  { t: 'sel', pi: S.cur }];
 
 /* ---- the panel ---- */
 const knobHTML = k => `<div class="knob${k.r === 7 ? ' vol' : ''}" role="slider" tabindex="0" aria-label="${k.n}" aria-valuemin="0" aria-valuemax="100" data-r="${k.r}">
@@ -247,6 +277,7 @@ function tryWorklet(url, bytes) {
       if (d.ready) { clearTimeout(t); ok(n); }
       else if (d.error) { clearTimeout(t); no(new Error(d.error)); }
       else if (d.scr) drawLCD(d.scr);
+      else if (d.mo) sendMidiOut(d.mo);
       else onStatus(d);
     };
     n.onprocessorerror = () => { clearTimeout(t); no(new Error('processor error')); };
@@ -391,8 +422,8 @@ addEventListener('keyup', e => {
 addEventListener('blur', () => { if (playHeld) btn(B_PLAY, 0); if (S.fine) btn(6, 0); });
 
 /* ---- tools ---- */
-function setPattern(f, p) {
-  S.f = f; S.p = p;
+function setPattern(f, p) {                     /* into the pattern playing */
+  S.f = f; S.p = p; S.pats[S.cur] = { f: f.slice(), p: p.slice(), len: S.len };
   f.forEach((fl, i) => send({ t: 'step', i, f: fl, p: p[i] }));
 }
 $('demo').addEventListener('click', () => { const d = demo(); setPattern(d.f, d.p); });
@@ -406,9 +437,36 @@ $('os4').addEventListener('click', () => setOS(4));
 $('os2').addEventListener('click', () => setOS(2));
 setOS(S.os);
 
+/* ---- MIDI clock: in, followed by the core; out, the core's own clock (loose by a few ms from a browser) ---- */
+let midiAcc = null, midiIn = null, midiOut = null;
+function sendMidiOut(bytes) { try { if (midiOut) midiOut.send(bytes); } catch (e) {} }
+function fillMidi() {
+  const opt = (m, sel) => `<option value="${String(m.id).replace(/"/g, '&quot;')}"${sel ? ' selected' : ''}>${String(m.name).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';')}</option>`;
+  $('midiIn').innerHTML = '<option value="">none</option>' + [...midiAcc.inputs.values()].map(m => opt(m, midiIn && midiIn.id === m.id)).join('');
+  $('midiOut').innerHTML = '<option value="">none</option>' + [...midiAcc.outputs.values()].map(m => opt(m, midiOut && midiOut.id === m.id)).join('');
+}
+$('midi').addEventListener('click', async () => {
+  if (!navigator.requestMIDIAccess) { $('midiNote').textContent = 'This browser has no Web MIDI: try Chrome or Edge.'; return; }
+  try { midiAcc = await navigator.requestMIDIAccess(); }
+  catch (e) { $('midiNote').textContent = 'MIDI is not allowed on this page. The copy in the GitHub repo, run on your computer, can use it.'; return; }
+  fillMidi(); midiAcc.onstatechange = fillMidi;
+  $('midi').hidden = true; $('midiBox').hidden = false;
+  $('midiNote').textContent = 'Clock in: ACID-1 follows it (EXT on the screen). Clock out: its own clock.';
+});
+$('midiIn').addEventListener('change', () => {
+  if (midiIn) midiIn.onmidimessage = null;
+  midiIn = $('midiIn').value ? midiAcc.inputs.get($('midiIn').value) : null;
+  if (midiIn) midiIn.onmidimessage = e => { for (const b of e.data) if (b === 0xF8 || b === 0xFA || b === 0xFB || b === 0xFC) send({ t: 'midi', b }); };
+});
+$('midiOut').addEventListener('change', () => { midiOut = $('midiOut').value ? midiAcc.outputs.get($('midiOut').value) : null; });
+
 /* ---- drawing, once a frame ---- */
+let fullN = 0;
 function draw() {
-  if (mode === 'main' && eng && eng.ok) { onStatus(eng.status()); const px = eng.screen(); if (px) drawLCD(px); }
+  if (mode === 'main' && eng && eng.ok) {
+    onStatus(eng.status(++fullN % 30 === 0)); const px = eng.screen(); if (px) drawLCD(px);
+    const mo = eng.midiOut(); if (mo) sendMidiOut(mo);
+  }
   for (const el of knobEls) {
     const r = +el.dataset.r, v = r === 7 ? S.vol : S.k[r];
     el.querySelector('.arc').setAttribute('stroke-dasharray', `${(216.8 * v).toFixed(1)} 400`);
@@ -418,11 +476,12 @@ function draw() {
     el.setAttribute('aria-valuenow', Math.round(v * 100));
   }
   keyEls.forEach((el, k) => {
-    el.querySelector('.led').dataset.l = started ? S.leds[k] : (WHITE.includes(k) && (S.f[WHITE.indexOf(k)] & 1) ? (S.f[WHITE.indexOf(k)] & 2 ? 3 : 2) : 0);
     const st = WHITE.indexOf(k);
+    el.querySelector('.led').dataset.l = started ? S.leds[k] : st < 0 ? 0 : st >= S.len ? 1 : (S.f[st] & 1) ? (S.f[st] & 2 ? 3 : 2) : 0;
     if (st >= 0) {
+      el.classList.toggle('out', st >= S.len);                         /* past the pattern's end */
       const f = S.f[st], p = f & 1 ? nn(S.p[st]) : '–', a = [f & 2 ? 'acc' : '', f & 4 ? 'slide' : ''].filter(Boolean).join(' ');
-      const pe = el.querySelector('.p'), ae = el.querySelector('.a'), pv = S.f[(st + 15) % 16];
+      const pe = el.querySelector('.p'), ae = el.querySelector('.a'), pv = S.f[st === 0 ? S.len - 1 : st - 1];
       ae.classList.toggle('weak', !!(f & 2) && (pv & 1) && (pv & 4));   /* an accent after a slide: no hit */
       if (pe.textContent !== p) pe.textContent = p;
       if (ae.textContent !== a) ae.textContent = (f & 1) ? a : '';

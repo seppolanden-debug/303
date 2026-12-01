@@ -8,7 +8,7 @@
 static const int PN[16] = { 33, 33, 33, 45, -1, 36, 40, 33, 33, 45, 43, -1, 40, 36, 33, 33 };
 static const int PA[16] = { 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1 };
 static const int PS[16] = { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 };
-#define NSHOT 7
+#define NSHOT 9
 static uint16_t img[NSHOT][SCR_H * SCR_W];
 
 static void shoot(acid1_t *a, uint32_t ms, int i)
@@ -42,6 +42,11 @@ int main(int argc, char **argv)
     acid1_button(&A, BTN_MODE, 1, t + 13000); acid1_button(&A, BTN_MODE, 0, t + 13020);
     A.step[6].flags |= ST_ACC; A.step[7].flags = ST_NOTE | ST_SLIDE; A.step[8].flags = ST_NOTE | ST_ACC;
     shoot(&A, t + 13100, 6);                                                    /* accents after slides: hollow */
+    A.pat[0].len = 12; A.next = 11; A.running = 1; A.pos = 3; A.playin = 1; A.p.square = 1;
+    shoot(&A, t + 14000, 7);                                                    /* 12 steps long, pattern 5 queued */
+    A.running = 0; A.next = -1; A.playin = 0; A.p.square = 0;
+    acid1_button(&A, BTN_PAT, 1, t + 15000); acid1_key(&A, acid1_white_key(0), 1, t + 15050);
+    shoot(&A, t + 15100, 8);                                                    /* SEQ + key 1 held: copy */
     FILE *f = fopen(argc > 1 ? argv[1] : "screens.ppm", "wb");
     if (!f) return 1;
     fprintf(f, "P6\n%d %d\n255\n", SCR_W * NSHOT + 8 * (NSHOT - 1), SCR_H);

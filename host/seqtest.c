@@ -1,0 +1,139 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Checks ACID-1's patterns and MIDI clock through the same calls the firmware makes:  seqtest
+ * Exit status 0 when every check passes. */
+#include "acid1.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+#define SR 48000
+#define BLK 40                                    /* 1000 samples a tick is 25 blocks: ticks land exactly */
+static int fails;
+static void check(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) fails++; }
+static const v303_quality_t Q = { 1, 1, 1, 1, 8, 1 };
+
+static void tap(acid1_t *a, int key, uint32_t *ms) { acid1_key(a, key, 1, *ms); acid1_key(a, key, 0, *ms + 40); *ms += 100; }
+static void press(acid1_t *a, int b, uint32_t *ms) { acid1_button(a, b, 1, *ms); acid1_button(a, b, 0, *ms + 30); *ms += 100; }
+static void fill(acid1_t *a, int p, int pitch)            /* pattern p: a note on every step */
+{
+    for (int s = 0; s < SEQ_STEPS; s++) { a->pat[p].step[s].flags = ST_NOTE; a->pat[p].step[s].pitch = (uint8_t)(pitch + s % 3); }
+}
+/* renders until the sequencer has played `steps` more steps; returns the samples rendered */
+static long run_steps(acid1_t *a, int steps, int blk, int *pos_log, int *pat_log)
+{
+    float buf[256]; long n = 0; int seen = 0, last = a->pos; int64_t last_at = a->last_step_at;
+    while (seen < steps) {
+        acid1_render(a, buf, blk); n += blk;
+        if (a->last_step_at != last_at || a->pos != last) {
+            if (pos_log) pos_log[seen] = a->pos;
+            if (pat_log) pat_log[seen] = a->cur;
+            seen++; last = a->pos; last_at = a->last_step_at;
+        }
+    }
+    return n;
+}
+
+int main(void)
+{
+    static acid1_t A;
+    uint32_t ms = 1000;
+    int pos[64], pat[64];
+
+    /* --- patterns: select while stopped, queue while playing --- */
+    acid1_init(&A, SR, &Q); A.no_preview = 1;
+    fill(&A, 0, 36); fill(&A, 1, 48); fill(&A, 2, 40);
+    acid1_button(&A, BTN_PAT, 1, ms); tap(&A, acid1_white_key(2), &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+    check(A.cur == 2 && A.step == A.pat[2].step && A.next == -1, "stopped: SEQ + key 3 selects pattern 3 at once");
+    acid1_button(&A, BTN_PAT, 1, ms); tap(&A, acid1_white_key(0), &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+    press(&A, B_PLAY, &ms);
+    run_steps(&A, 5, 64, NULL, NULL);
+    acid1_button(&A, BTN_PAT, 1, ms); tap(&A, acid1_white_key(1), &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+    check(A.cur == 0 && A.next == 1, "playing: SEQ + key 2 queues pattern 2, pattern 1 keeps playing");
+    run_steps(&A, 14, 64, pos, pat);
+    check(pat[10] == 0 && pos[10] == 15 && pat[11] == 1 && pos[11] == 0 && A.next == -1,
+          "pattern 2 starts right after pattern 1's 16th step");
+    press(&A, B_PLAY, &ms);
+
+    /* --- length: hold a step, press SEQ --- */
+    acid1_init(&A, SR, &Q); A.no_preview = 1; fill(&A, 0, 36);
+    acid1_key(&A, acid1_white_key(11), 1, ms); acid1_button(&A, BTN_PAT, 1, ms + 50); acid1_button(&A, BTN_PAT, 0, ms + 100);
+    acid1_key(&A, acid1_white_key(11), 0, ms + 150); ms += 400;
+    check(A.pat[0].len == 12 && A.held_step == -1 && A.step[11].flags == ST_NOTE, "hold step 12 + SEQ: 12 steps long, step 12 unchanged");
+    press(&A, B_PLAY, &ms);
+    run_steps(&A, 30, 64, pos, NULL);
+    int wraps = 1; for (int i = 0; i < 30; i++) wraps &= pos[i] == i % 12;
+    check(wraps, "a 12-step pattern plays steps 1 to 12 and round again");
+    press(&A, B_PLAY, &ms);
+
+    /* --- copy: hold SEQ, hold key 1, press key 4 --- */
+    acid1_init(&A, SR, &Q); A.no_preview = 1; fill(&A, 0, 40); A.pat[0].len = 7;
+    acid1_button(&A, BTN_PAT, 1, ms);
+    acid1_key(&A, acid1_white_key(0), 1, ms + 20); acid1_key(&A, acid1_white_key(3), 1, ms + 60); acid1_key(&A, acid1_white_key(3), 0, ms + 90);
+    acid1_key(&A, acid1_white_key(0), 0, ms + 120); acid1_button(&A, BTN_PAT, 0, ms + 150); ms += 400;
+    check(!memcmp(&A.pat[3], &A.pat[0], sizeof A.pat[0]) && A.cur == 0, "SEQ + hold 1 + press 4: pattern 4 is a copy of 1, 1 stays selected");
+
+    /* --- a slide carries across a change of pattern --- */
+    acid1_init(&A, SR, &Q); A.no_preview = 1; fill(&A, 0, 36); fill(&A, 1, 48);
+    A.pat[0].step[15].flags = ST_NOTE | ST_SLIDE;
+    press(&A, B_PLAY, &ms); acid1_select(&A, 1);
+    run_steps(&A, 17, 64, NULL, NULL);                    /* pattern 1's 16 steps, then pattern 2's first */
+    check(A.cur == 1 && A.pos == 0 && A.slid, "pattern 1's last step slides into pattern 2's first");
+    press(&A, B_PLAY, &ms);
+
+    /* --- MIDI clock out: 6 ticks a step, evenly spaced, START and STOP --- */
+    acid1_init(&A, SR, &Q); A.no_preview = 1; fill(&A, 0, 36);
+    A.bpm = 120.f; A.step_len = SR * 60.0 / 120.0 / 4.0;   /* 6000 samples a step, 1000 a tick */
+    uint8_t mo[64]; int nt = 0, starts = 0, stops = 0, even = 1; long t = 0, last_tick = -1;
+    press(&A, B_PLAY, &ms);
+    for (long i = 0; i < SR * 2; i += 8) {               /* 8-sample blocks: ticks can be timed to 8 samples */
+        float buf[8]; acid1_render(&A, buf, 8); t += 8;
+        int n = acid1_midi_out(&A, mo, sizeof mo);
+        for (int k = 0; k < n; k++) {
+            if (mo[k] == 0xFA) starts++;
+            if (mo[k] == 0xF8) { if (last_tick >= 0 && labs((t - last_tick) - 1000) > 8) even = 0; last_tick = t; nt++; }
+        }
+    }
+    press(&A, B_PLAY, &ms);
+    { int n = acid1_midi_out(&A, mo, sizeof mo); for (int k = 0; k < n; k++) if (mo[k] == 0xFC) stops++; }
+    check(starts == 1 && stops == 1, "clock out: START when PLAY starts, STOP when it stops");
+    check(nt >= 95 && nt <= 97 && even, "clock out: 24 ticks a beat (96 in 2 s at 120 BPM), 1000 samples apart");
+
+    /* --- following a MIDI clock: the same audio as the internal clock at the same tempo --- */
+    static acid1_t I, E;
+    acid1_init(&I, SR, &Q); acid1_init(&E, SR, &Q);
+    acid1_t *both[2] = { &I, &E };
+    for (int k = 0; k < 2; k++) {
+        acid1_t *x = both[k];
+        x->no_preview = 1;
+        for (int s = 0; s < 16; s++) { x->step[s].flags = (uint8_t)(ST_NOTE | (s % 4 == 0 ? ST_ACC : 0) | (s == 6 ? ST_SLIDE : 0)); x->step[s].pitch = (uint8_t)(33 + (s * 5) % 12); }
+    }
+    { float b0[BLK]; acid1_render(&I, b0, BLK); acid1_render(&E, b0, BLK); }
+    I.bpm = 120.f; I.step_len = 6000.0;
+    E.bpm = 120.f; E.step_len = 6000.0;
+    acid1_button(&I, B_PLAY, 1, 0); acid1_button(&I, B_PLAY, 0, 0);
+    acid1_midi_in(&E, 0xFA, 0);
+    const long N = SR * 6;
+    float *oi = malloc(sizeof(float) * N), *oe = malloc(sizeof(float) * N);
+    for (long i = 0; i < N; i += BLK) {
+        if ((i % 1000) == 0) acid1_midi_in(&E, 0xF8, (uint32_t)(i / 48));
+        acid1_render(&I, oi + i, BLK); acid1_render(&E, oe + i, BLK);
+        acid1_poll(&E, (uint32_t)(i / 48));
+    }
+    double md = 0; for (long i = 0; i < N; i++) { double d = fabs((double)oi[i] - (double)oe[i]); if (d > md) md = d; }
+    char msg[160];
+    snprintf(msg, sizeof msg, "clock in at 120 BPM plays exactly like the internal clock at 120 (max difference %.3g over %ld samples)", md, N);
+    check(md == 0.0 && E.ext, msg);
+    snprintf(msg, sizeof msg, "the tempo read from the clock: %.2f BPM", E.bpm);
+    check(fabs(E.bpm - 120.f) < 0.01f, msg);
+    int64_t pos_before = E.pos;
+    float b1[BLK];
+    for (long i = 0; i < SR; i += BLK) { acid1_render(&E, b1, BLK); acid1_poll(&E, (uint32_t)((N + i) / 48)); }
+    check(!E.ext && E.running && E.pos != pos_before, "the clock stops coming: it carries on at the clock's last tempo");
+    acid1_midi_in(&E, 0xFC, 99999);
+    check(!E.running, "STOP stops it");
+    free(oi); free(oe);
+
+    printf(fails ? "%d failed\n" : "all passed\n", fails);
+    return fails ? 1 : 0;
+}

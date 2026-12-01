@@ -3,7 +3,7 @@ CC ?= cc
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter
 CORE = core/acid1.c core/v303.c core/screen.c
 
-all: build/sim build/wavetest build/screenshot
+all: build/sim build/wavetest build/screenshot build/seqtest
 
 build/sim: host/sim.c $(CORE) core/*.h
 	@mkdir -p build
@@ -17,11 +17,16 @@ build/screenshot: host/screenshot.c $(CORE) core/*.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Icore -o $@ host/screenshot.c $(CORE) -lm
 
+build/seqtest: host/seqtest.c $(CORE) core/*.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Icore -o $@ host/seqtest.c $(CORE) -lm
+
 screens: build/screenshot
 	./build/screenshot build/screens.ppm
 
-test: build/sim
+test: build/sim build/seqtest
 	./build/sim verify
+	./build/seqtest
 
 demo: build/sim
 	./build/sim demo build/acid1_demo.wav

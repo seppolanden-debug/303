@@ -16,6 +16,8 @@ int acid1_step_of_key(int key)
 #define KEY_BASE 29               /* play-in mode: the lowest key (F3 on the panel) plays F1 */
 
 static float clampf(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
+static void midi_put(acid1_t *a, uint8_t b) { if (a->mout_n < (int)sizeof a->mout) a->mout[a->mout_n++] = b; }
+static int pat_len(const acid1_t *a) { return a->pat[a->cur].len; }
 
 static void apply_knobs(acid1_t *a, const float *k)
 {
@@ -47,7 +49,13 @@ void acid1_init(acid1_t *a, float sr, const v303_quality_t *q)
     memcpy(a->ks, a->kv, sizeof a->ks);
     apply_knobs(a, a->ks);
     v303_set_params(&a->voice, &a->p);
-    for (int s = 0; s < SEQ_STEPS; s++) a->step[s].pitch = DEFAULT_PITCH;
+    for (int p = 0; p < NPAT; p++) {
+        a->pat[p].len = SEQ_STEPS;
+        for (int s = 0; s < SEQ_STEPS; s++) a->pat[p].step[s].pitch = DEFAULT_PITCH;
+    }
+    a->step = a->pat[0].step;
+    a->next = -1; a->pat_src = -1;
+    a->tick_at = INT64_MAX;
     set_tempo(a, 138.f);
     a->held_step = -1;
     a->last_written = -1;
@@ -132,15 +140,28 @@ void acid1_key(acid1_t *a, int key, int down, uint32_t now)
 {
     a->now_ms = now;
     if (key < 0 || key > 26) return;
+    if (a->pat_down) {                                    /* BTN_PAT held: the white keys are the patterns */
+        int p = acid1_step_of_key(key);
+        if (down && p >= 0) {
+            if (a->pat_src < 0) { a->pat_src = p; a->pat_src_used = 0; }
+            else if (p != a->pat_src) { a->pat[p] = a->pat[a->pat_src]; a->pat_src_used = 1; }   /* a copy */
+        } else if (!down) {
+            if (p >= 0 && p == a->pat_src) { if (!a->pat_src_used) acid1_select(a, p); a->pat_src = -1; }
+            else if (!a->playin && p >= 0 && p == a->held_step) a->held_step = -1;   /* held before BTN_PAT */
+            preview(a, 0, 0);
+        }
+        return;
+    }
     if (a->playin) {                                      /* play-in: every key writes the next note */
         int pitch = KEY_BASE + key + 12 * a->entry_oct;
         if (down) {
+            if (a->write_pos >= pat_len(a)) a->write_pos = 0;
             step_t *s = &a->step[a->write_pos];
             s->pitch = (uint8_t)pitch;
             s->flags = (uint8_t)(ST_NOTE | (a->acc_down ? ST_ACC : 0) | (a->slide_down ? ST_SLIDE : 0));
             marks_used(a);
             a->last_written = a->write_pos;
-            a->write_pos = (a->write_pos + 1) % SEQ_STEPS;
+            a->write_pos = (a->write_pos + 1) % pat_len(a);
         }
         preview(a, pitch, down);
         return;
@@ -168,13 +189,16 @@ static void transport(acid1_t *a, int run)
         a->running = 1;
         a->pos = -1;
         a->fresh = 1;
-        a->next_step_at = a->t;                           /* the first step at once */
         a->step_frac = 0.0;
         a->preview = 0;
+        if (a->ext) { a->next_step_at = INT64_MAX; a->ext_ticks = 0; }   /* the first step on the next tick */
+        else { a->next_step_at = a->t; midi_put(a, 0xFA); }               /* the first step at once */
     } else if (!run && a->running) {
         a->running = 0;
         v303_gate_off(&a->voice);
         a->gate_off_at = -1;
+        a->tick_at = INT64_MAX;
+        if (!a->ext) midi_put(a, 0xFC);
     }
 }
 
@@ -187,6 +211,15 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
         else { if (a->play_down && !a->play_used) transport(a, !a->running); a->play_down = 0; }
         return;
     case BTN_FINE: a->fine = down; return;
+    case BTN_PAT:
+        if (down) {
+            a->pat_down = 1; a->pat_src = -1;
+            if (!a->playin && a->held_step >= 0) {        /* a step held: the pattern ends there */
+                a->pat[a->cur].len = (uint8_t)(a->held_step + 1);
+                a->held_used = 1;
+            }
+        } else { a->pat_down = 0; a->pat_src = -1; }
+        return;
     case BTN_WAVE: if (down) { a->p.square = !a->p.square; } return;
     case BTN_MODE: if (down) { a->playin = !a->playin; a->write_pos = 0; a->last_written = -1; a->held_step = -1; a->acc_used = a->slide_used = 1; } return;
     case B_OCTDN: case B_OCTUP:
@@ -225,25 +258,101 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
     }
 }
 
+void acid1_select(acid1_t *a, int p)
+{
+    if (p < 0 || p >= NPAT) return;
+    if (a->running) { a->next = p == a->cur ? -1 : p; return; }   /* after the current pattern's last step */
+    a->cur = p; a->step = a->pat[p].step; a->next = -1;
+    a->held_step = -1; a->write_pos = 0; a->last_written = -1;
+}
+
+/* ------------------------------------------------------------- MIDI clock --- */
+void acid1_midi_in(acid1_t *a, uint8_t b, uint32_t now)
+{
+    switch (b) {
+    case 0xF8:                                            /* a tick: 24 a beat, so a step every 6th */
+        if (!a->ext) {                                    /* a clock arrives: it takes over */
+            a->ext = 1; a->ext_last = -1; a->ext_tick = 0.0; a->ext_ticks = 0;
+            a->tick_at = INT64_MAX;
+            if (a->running) a->next_step_at = INT64_MAX;
+        }
+        a->ext_ms = now;
+        if (a->ext_last >= 0) {
+            double d = (double)(a->t - a->ext_last);
+            if (d > 0.0 && d < (double)a->sr) a->ext_tick = a->ext_tick > 0.0 ? a->ext_tick + 0.1 * (d - a->ext_tick) : d;
+        }
+        a->ext_last = a->t;
+        if (a->ext_tick > 0.0) { a->step_len = 6.0 * a->ext_tick; a->bpm = (float)((double)a->sr * 60.0 / (24.0 * a->ext_tick)); }
+        if (a->running) { if (a->ext_ticks % 6 == 0) a->next_step_at = a->t; a->ext_ticks++; }
+        return;
+    case 0xFA: case 0xFB:                                 /* START from step 1, CONTINUE from where it stopped */
+        if (!a->ext) { a->ext = 1; a->ext_last = -1; a->ext_tick = 0.0; }
+        a->ext_ms = now;
+        if (b == 0xFA || !a->running) {
+            if (b == 0xFA) a->pos = -1;
+            a->running = 1; a->fresh = 1; a->preview = 0;
+        }
+        a->ext_ticks = 0; a->next_step_at = INT64_MAX; a->tick_at = INT64_MAX;
+        return;
+    case 0xFC:                                            /* STOP */
+        if (a->running) { a->running = 0; v303_gate_off(&a->voice); a->gate_off_at = -1; }
+        return;
+    default: return;
+    }
+}
+
+void acid1_poll(acid1_t *a, uint32_t now)
+{
+    if (a->ext && now - a->ext_ms > 500u) {               /* the clock has gone: carry on at its last tempo */
+        a->ext = 0;
+        set_tempo(a, a->bpm);
+        if (a->running) {
+            int64_t n = a->last_step_at + (int64_t)a->step_len;
+            a->next_step_at = n > a->t ? n : a->t; a->step_frac = 0.0;
+        }
+    }
+}
+
+int acid1_midi_out(acid1_t *a, uint8_t *buf, int max)
+{
+    int n = a->mout_n < max ? a->mout_n : max;
+    memcpy(buf, a->mout, (size_t)n);
+    memmove(a->mout, a->mout + n, (size_t)(a->mout_n - n));
+    a->mout_n -= n;
+    return n;
+}
+
 /* ------------------------------------------------------------------ audio --- */
 static void step_event(acid1_t *a)
 {
-    a->pos = (a->pos + 1) % SEQ_STEPS;
+    if (a->pos + 1 >= pat_len(a)) {                       /* the pattern's last step has played */
+        if (a->next >= 0) { a->cur = a->next; a->step = a->pat[a->cur].step; a->next = -1; }
+        a->pos = 0;
+    } else a->pos++;
     a->last_step_at = a->t;
-    a->step_frac += a->step_len;
-    int64_t whole = (int64_t)a->step_frac;
-    a->step_frac -= (double)whole;
-    a->next_step_at = a->t + whole;
-    const step_t *s = &a->step[a->pos], *pv = &a->step[(a->pos + SEQ_STEPS - 1) % SEQ_STEPS];
-    /* a slide on step 16 carries round into step 1, but not into the very first step after PLAY */
+    if (a->ext) a->next_step_at = INT64_MAX;              /* the next step comes with the 6th tick */
+    else {
+        a->step_frac += a->step_len;
+        int64_t whole = (int64_t)a->step_frac;
+        a->step_frac -= (double)whole;
+        a->next_step_at = a->t + whole;
+        midi_put(a, 0xF8);                                /* the clock out: this step's first tick ... */
+        a->tick_k = 1; a->tick_at = a->t + (int64_t)(a->step_len / 6.0 + 0.5);
+    }
+    const step_t *s = &a->step[a->pos];
+    /* a slide on the step that sounded last carries into this one (round from the last step to the first, and
+     * across a change of pattern), but not into the very first step after PLAY */
     if (s->flags & ST_NOTE) {
-        int slide_in = !a->fresh && (pv->flags & ST_NOTE) && (pv->flags & ST_SLIDE);
+        int slide_in = !a->fresh && (a->played & ST_NOTE) && (a->played & ST_SLIDE);
+        a->slid = slide_in;
         v303_note_on(&a->voice, s->pitch, (s->flags & ST_ACC) ? 1.f : 0.f, slide_in);
         /* the 303's gate: half a step; a slid step holds into the next (an eighth of a step past it) */
         a->gate_off_at = a->t + (int64_t)((s->flags & ST_SLIDE) ? a->step_len * 1.125 : a->step_len * 0.5);
     } else {
         v303_set_step_accent(&a->voice, 0.f);
+        a->slid = 0;
     }
+    a->played = s->flags;
     a->fresh = 0;
 }
 
@@ -260,11 +369,16 @@ void acid1_render(acid1_t *a, float *out, int n)
         if (a->running) {
             int64_t ev = a->next_step_at;
             if (a->gate_off_at >= 0 && a->gate_off_at < ev) ev = a->gate_off_at;
+            if (a->tick_at < ev) ev = a->tick_at;
             if (ev - a->t < chunk) chunk = (int)(ev - a->t);
         }
         if (chunk > 0) { v303_render(&a->voice, out + i, chunk, 0.f); i += chunk; a->t += chunk; }
         if (a->running) {
             if (a->gate_off_at >= 0 && a->t >= a->gate_off_at) { v303_gate_off(&a->voice); a->gate_off_at = -1; }
+            if (a->t >= a->tick_at) {                     /* ... and its other five */
+                midi_put(a, 0xF8);
+                a->tick_at = ++a->tick_k >= 6 ? INT64_MAX : a->last_step_at + (int64_t)(a->step_len * a->tick_k / 6.0 + 0.5);
+            }
             if (a->t >= a->next_step_at) step_event(a);
         }
     }
@@ -288,7 +402,16 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     uint8_t m = (uint8_t)((a->acc_down ? ST_ACC : 0) | (a->slide_down ? ST_SLIDE : 0));
     for (int s = 0; s < SEQ_STEPS; s++) {
         uint8_t f = a->step[s].flags, lv;
-        if (layer) lv = !(f & ST_NOTE) ? LED_OFF : (f & m) == m ? LED_FULL : LED_BACK;
+        if (a->pat_down) {                                /* BTN_PAT held: the keys are the patterns */
+            int has = 0;
+            for (int i = 0; i < a->pat[s].len; i++) has |= a->pat[s].step[i].flags & ST_NOTE;
+            lv = s == a->cur || s == a->pat_src ? LED_FULL : s == a->next ? (uint8_t)(LED_FULL | LED_BLINK) : has ? LED_GLOW : LED_OFF;
+            if ((lv & LED_BLINK) && !blink_on) lv = LED_OFF;
+            key_led[WHITE_KEY[s]] = (uint8_t)(lv & 3u);
+            continue;
+        }
+        if (s >= pat_len(a)) lv = LED_BACK;               /* past the pattern's end: a dim backlight */
+        else if (layer) lv = !(f & ST_NOTE) ? LED_OFF : (f & m) == m ? LED_FULL : LED_BACK;
         else { lv = step_light(f); if (a->held_step == s) lv = LED_FULL; }
         if (a->playin && a->write_pos == s) lv = (uint8_t)(LED_FULL | LED_BLINK);
         if (a->running && a->pos == s) {                  /* the chase light: inverted for the first 40 % */
@@ -305,4 +428,6 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     if (a->fine) btn_led[BTN_FINE] = LED_FULL;
     if (a->acc_down) btn_led[BTN_ACC] = LED_FULL;
     if (a->slide_down) btn_led[BTN_SLIDE] = LED_FULL;
+    if (a->pat_down) btn_led[BTN_PAT] = LED_FULL;
+    else if (a->next >= 0) btn_led[BTN_PAT] = blink_on ? LED_FULL : LED_OFF;   /* a pattern is queued */
 }

@@ -42,6 +42,21 @@ T = 6150; check(e.screen() === null, 'and draws nothing new when nothing changed
 T = 6200; e.handle({ t: 'enc', r: 3, c: -1 }); check(e.screen() !== null, 'a cutoff turn: the big readout');
 T = 7600; check(e.screen() === null, 'still up 1.4 s later');
 T = 7800; check(e.screen() !== null, 'back to the meters after 1.5 s');
+// patterns and the MIDI clock, through the page's messages
+{
+  T = 20000; e.handle({ t: 'btn', l: 10, d: 1 }); T = 20010; e.handle({ t: 'btn', l: 10, d: 0 });   // stop
+  e.handle({ t: 'pstep', pi: 5, i: 0, f: 3, p: 40 }); e.handle({ t: 'plen', pi: 5, len: 9 }); e.handle({ t: 'sel', pi: 5 });
+  const s = e.status(true);
+  check(s.cur === 5 && s.len === 9 && s.f[0] === 3 && s.p[0] === 40 && s.pats.length === 16 && s.pats[5].len === 9, 'patterns: write one, pick it, read every pattern back');
+  for (const b of [0xFA, 0xF8]) { T += 5; e.handle({ t: 'midi', b }); }
+  const o = new Float32Array(480); e.render(o);
+  check(e.status().ext === 1 && e.status().run === 1, 'MIDI START and a tick: it follows the clock');
+  T += 2000; e.status();
+  check(e.status().ext === 0, 'no ticks for 2 s: back on its own clock');
+  e.handle({ t: 'btn', l: 10, d: 1 }); e.handle({ t: 'btn', l: 10, d: 0 }); e.handle({ t: 'btn', l: 10, d: 1 }); e.handle({ t: 'btn', l: 10, d: 0 });
+  e.render(new Float32Array(48000)); const mo = e.midiOut() || [];
+  check(mo[0] === 0xFA && mo.filter(b => b === 0xF8).length > 40, 'on its own clock: START, then 24 ticks a beat out');
+}
 const again = (await demo(48000, 4)).out;
 check(again.every((v, i) => v === out[i]), 'two renders of the demo are identical');
 if (fails) { console.log(fails + ' failed'); process.exit(1); }
