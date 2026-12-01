@@ -66,6 +66,17 @@ int main(void)
     check(wraps, "a 12-step pattern plays steps 1 to 12 and round again");
     press(&A, B_PLAY, &ms);
 
+    /* --- length a step at a time: SEQ held, OCT- / OCT+ --- */
+    acid1_button(&A, BTN_PAT, 1, ms);
+    for (int i = 0; i < 3; i++) press(&A, B_OCTDN, &ms);
+    press(&A, B_OCTUP, &ms);
+    acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+    check(A.pat[0].len == 10 && A.entry_oct == 0, "SEQ + OCT- three times, OCT+ once: 12 steps becomes 10, nothing else moves");
+    acid1_button(&A, BTN_PAT, 1, ms);
+    for (int i = 0; i < 20; i++) press(&A, B_OCTUP, &ms);
+    acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+    check(A.pat[0].len == 16, "and it stops at 16");
+
     /* --- copy: hold SEQ, hold key 1, press key 4 --- */
     acid1_init(&A, SR, &Q); A.no_preview = 1; fill(&A, 0, 40); A.pat[0].len = 7;
     acid1_button(&A, BTN_PAT, 1, ms);

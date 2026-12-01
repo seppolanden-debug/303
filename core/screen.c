@@ -132,7 +132,7 @@ static void draw_top(cv_t *c, const acid1_t *a)
             put_i(put_s(b, "PATTERN "), a->cur + 1);
             text(c, 10, 6, &FONT_M, b, C_WHITE);
             if (a->next >= 0) { put_i(put_s(b, "next "), a->next + 1); text_r(c, 230, 11, &FONT_S, b, C_WHITE); }
-            else text_r(c, 230, 11, &FONT_S, "pick one", C_N3);
+            else { put_s(put_i(b, a->pat[a->cur].len), " steps"); text_r(c, 230, 11, &FONT_S, b, C_N3); }
         }
         return;
     }
@@ -285,7 +285,7 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
     t = mix32(t, (uint32_t)(a->bpm * 10.f)); t = mix32(t, (uint32_t)a->p.square); t = mix32(t, (uint32_t)a->playin);
     t = mix32(t, (uint32_t)a->running); t = mix32(t, (uint32_t)(held + 1));
     t = mix32(t, (uint32_t)a->cur); t = mix32(t, (uint32_t)(a->next + 1)); t = mix32(t, (uint32_t)a->ext);
-    t = mix32(t, (uint32_t)(a->pat_down ? 1 + a->pat_src + 1 : 0));
+    t = mix32(t, (uint32_t)(a->pat_down ? 1 + a->pat_src + 1 : 0)); t = mix32(t, a->pat[a->cur].len);
     t = mix32(t, (uint32_t)(layer ? a->acc_down + 2 * a->slide_down + 1 : 0));
     if (held >= 0) { t = mix32(t, a->step[held].flags); t = mix32(t, a->step[held].pitch); t = mix32(t, (uint32_t)slid_into(a, held)); }
     for (int s = 0; s < SEQ_STEPS; s++) { r = mix32(r, a->step[s].flags); r = mix32(r, a->step[s].pitch); }

@@ -224,6 +224,12 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
     case BTN_MODE: if (down) { a->playin = !a->playin; a->write_pos = 0; a->last_written = -1; a->held_step = -1; a->acc_used = a->slide_used = 1; } return;
     case B_OCTDN: case B_OCTUP:
         if (!down) return;
+        if (a->pat_down) {                                /* SEQ held: the pattern a step shorter / longer */
+            int len = a->pat[a->cur].len + (label == B_OCTUP ? 1 : -1);
+            if (len >= 1 && len <= SEQ_STEPS) a->pat[a->cur].len = (uint8_t)len;
+            a->pat_src = -1;
+            return;
+        }
         if (!a->playin && a->held_step >= 0) {            /* a held step: an octave down / up */
             step_t *s = &a->step[a->held_step];
             int pch = (int)s->pitch + (label == B_OCTUP ? 12 : -12);

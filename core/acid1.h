@@ -33,7 +33,8 @@ enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
 #define BTN_MODE   B_REC          /* step mode <-> play-in mode */
 #define BTN_PAT    B_SEQ          /* held: the white keys are the 16 patterns. Press one: it plays next (after the
                                      current pattern's last step; at once when stopped). Hold one and press another:
-                                     a copy onto the second. A step held, then this: the pattern ends at that step */
+                                     a copy onto the second. A step held, then this: the pattern ends at that step.
+                                     Held, OCT- / OCT+: the pattern a step shorter / longer */
 
 #define FOCUS_TEMPO NE              /* acid1_t.focus: PLAY held and a knob turned */
 #define SEQ_STEPS 16
