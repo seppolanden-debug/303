@@ -66,8 +66,8 @@ The remaining button choices are placeholders until they are tried on the device
 ## Build and test
 
 ```sh
-make          # build/sim and build/wavetest
-make test     # a pattern entered through the keys must play exactly like the same pattern written directly
+make          # build/sim, wavetest, screenshot, seqtest and fxtest
+make test     # the keys, the sequencer and clock, and the channel strip against its circuit
 make demo     # 16 bars with knob moves: build/acid1_demo.wav
 ```
 
@@ -84,7 +84,7 @@ bands differ by under 0.02 dB below 2 kHz and at most 0.4 dB at 8-16 kHz, for ab
 ## In the browser
 
 `web/` runs the same core as WebAssembly in a browser, with a panel laid out like the FM-1: the
-seven encoders, volume, the eight buttons ACID-1 uses and the 27 keys with their step lights. The
+seven encoders, volume, the buttons ACID-1 uses and the 27 keys with their step lights. The
 core runs in an AudioWorklet, with a main-thread fallback.
 
 ```sh
@@ -96,13 +96,46 @@ cd web && python3 -m http.server 8000   # then open http://localhost:8000
 about 0.25: an accent at resonance 0.97 peaks near 3 at the core's output, and the firmware will
 need the same headroom.
 
+### The channel strip (browser only for now)
+
+`core/fx.c` is what a 303 goes through on a desk, in patch order: a pedal, a mixer channel, a limiter.
+ENV (Strip on the page, E on the computer) switches the knobs to it and back; PLAY, the keys and the
+patterns work on both pages.
+
+| FM-1 control | on the strip's page |
+| --- | --- |
+| SELECT | pedal: off or RAT |
+| ALGORITHM | BX gain: the mixer channel's trim, 0 to +40 dB |
+| PRESETS | EQ tilt: the BX shelves, 10 kHz one way and 100 Hz the other, up to 15 dB |
+| KNOB 1-4 | the RAT's DISTORTION, FILTER, a blend with the dry 303, and its VOLUME |
+
+The RAT is the original circuit (LM308), component values after ElectroSmash's analysis, solved each
+sample: the input coupling, the non-inverting gain stage with its whole feedback network and the
+LM308's gain-bandwidth (316 kHz), slew rate (0.3 V/us) and rails, then the 1N914 pair behind 4.7 uF and
+1k, solved together with the FILTER network that loads it, and the VOLUME pot. `build/fxtest` checks it
+against the circuit: 30 dB at most at 10 kHz with the distortion fully up, the filter's corner at 470 Hz
+fully clockwise. The mixer is one channel of a Boss BX-8 / BX-16 driven into its rails: the trim amp,
+then the 2-band EQ, whose amplifier clips too. There was no BX schematic to hand, so its rails
+(+6.5 / -6.0 V swing), shelf corners (100 Hz, 10 kHz) and slight asymmetry are informed guesses; its
+op-amps (M5218, 7 MHz, 3 V/us) are far quicker than a bass line needs, so the rails are what shape it.
+The fader follows the trim (dB for dB until the loudest accent reaches the rails, half the dB past that),
+so more gain is more drive and only a little more volume. A peak limiter sits last. The pedal and mixer
+run at 4x (a 97-tap linear-phase FIR, 24 samples of delay); with the RAT flat out, aliases stay 63 dB or
+more under a 440 Hz fundamental. With the pedal off, the trim at 0 dB and the tilt flat, the strip passes
+the 303 through within -71 dB. `build/fxtest wav OUT.wav` plays the demo through eight settings.
+
+On the FM-1 the strip's page does not open yet: the first install measures the plain 303's load. On a
+desktop the strip costs about five times the voice, so the device will need a lighter version (a
+clipper table instead of Newton's method, half-band filters).
+
 `prototype/` holds the Python prototype the sound was tuned with (needs numpy, scipy and a C compiler);
 `tools/gen_reff_table.py` regenerates `core/v303_tables.h` from its filter theory.
 
 ## Status
 
-Done: the voice, the instrument core, desktop tests, the browser version. Next: the Felucca port (audio, keys, lights,
-screen), the knob calibration against an Acidlab Bassline, and the first build for the device.
+Done: the voice, the instrument core, desktop tests, the browser version, the FM-1 build and its web installer, the
+channel strip (RAT and BX) in the browser. Next: the first run on a real FM-1, the knob calibration against an Acidlab
+Bassline, the Boss BD-2 as a second pedal, delay and reverb sends, and the strip on the device.
 
 ## Credits and licence
 

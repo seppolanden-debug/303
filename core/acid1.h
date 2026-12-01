@@ -10,6 +10,7 @@
 #define ACID1_H
 #include <stdint.h>
 #include "v303.h"
+#include "fx.h"
 
 /* buttons, by printed label (Sloop's panel.c order) */
 #ifndef ACID1_PANEL_FROM_PLATFORM          /* the FM-1 build takes these from the platform's plat.h (same order) */
@@ -35,6 +36,7 @@ enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
                                      pressed on its own in play-in mode: accent on the note just entered */
 #define BTN_SLIDE  B_SCL          /* the same for slide */
 #define BTN_MODE   B_REC          /* step mode <-> play-in mode */
+#define BTN_STRIP  B_ENV          /* the channel strip's page and back (only where the strip runs: the browser) */
 #define BTN_PAT    B_SEQ          /* held: the white keys are the 16 patterns. Press one: it plays next (after the
                                      current pattern's last step; at once when stopped). Hold one and press another:
                                      a copy onto the second. A step held, then this: the pattern ends at that step.
@@ -96,6 +98,13 @@ typedef struct {
     uint32_t ext_ms;                   /* when the last tick came: the clock counts as gone 500 ms later */
     int64_t tick_at; int tick_k;       /* internal clock: the next tick to send, and its number in the step */
     uint8_t mout[64]; int mout_n;      /* MIDI bytes waiting to go out (acid1_midi_out drains them) */
+    /* the channel strip (fx.h): its knobs and readouts are here; the strip itself runs where a host has hung it
+     * on (strip, strip_state: the browser). Without one (the FM-1 for now) its page never opens. */
+    fxp_t fx;
+    int page;                          /* 0 the 303's knobs, 1 the strip's: Select the pedal, Accent the mixer's
+                                          gain, Tuning its EQ tilt, K1-K4 drive, filter, blend, level */
+    void (*strip)(void *state, fxp_t *p, float *buf, int n);
+    void *strip_state;
 } acid1_t;
 
 void acid1_init(acid1_t *a, float sr, const v303_quality_t *q);

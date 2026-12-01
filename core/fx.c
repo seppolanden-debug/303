@@ -1,0 +1,239 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* ACID-1's channel strip: see fx.h. */
+#include "fx.h"
+#include <math.h>
+#include <string.h>
+
+#define V_PER_UNIT 0.3f               /* the 303's 1.0 in volts */
+#define V_LOUDEST (3.1f * V_PER_UNIT) /* its loudest accent */
+
+/* ---- the RAT (ElectroSmash, "ProCo RAT Analysis"); voltages are from the 4.5 V bias ---- */
+#define C1 22e-9f                     /* input coupling, into R2 (1M) to the bias */
+#define R2 1e6f
+#define R4 47.f                       /* gain-setting legs to ground */
+#define C5 2.2e-6f
+#define R5 560.f
+#define C6 4.7e-6f
+#define C4 100e-12f                   /* across the DISTORTION pot */
+#define RDIST 100e3f
+#define GBW 316e3f                    /* LM308, 30 pF: 30 dB at most at 10 kHz with 67 dB set */
+#define SLEW 0.3e6f                   /* V/s */
+#define RAIL 3.5f                     /* 9 V supply, 4.5 V bias, the output within ~1 V of each rail */
+#define R6 1e3f                       /* into the diodes, through C7 */
+#define C7 4.7e-6f
+#define IS 2.52e-9f                   /* 1N914 */
+#define NVT (1.752f * 0.025852f)
+#define R7 1.5e3f                     /* the FILTER: R7 + 100K-A into C8 */
+#define RFILT 100e3f
+#define C8 3.3e-9f
+
+/* ---- the mixer channel (Boss BX-8 / BX-16): see fx.h for what is known and what is guessed ---- */
+#define BX_VP 6.5f                    /* the rails, as output swing */
+#define BX_VN 6.0f
+#define BX_GAIN_DB 40.f
+#define BX_LS_HZ 100.f
+#define BX_HS_HZ 10e3f
+#define BX_EQ_DB 15.f
+
+#define LIM_CEIL 3.4f                 /* just above the 303's loudest accent */
+#define LIM_REL_S 0.08f
+
+static float clampf(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
+
+static float bessel_i0(float x)
+{
+    float s = 1.f, t = 1.f;
+    for (int k = 1; k < 32; k++) { float q = x / (2.f * (float)k); t *= q * q; s += t; if (t < 1e-9f * s) break; }
+    return s;
+}
+
+void fx_init(fx_t *f, float sr)
+{
+    memset(f, 0, sizeof *f);
+    f->sr = sr; f->fs = 4.f * sr; f->T = 1.f / f->fs;
+    /* the 4x FIR: a windowed sinc cut at a quarter of its band (the 1x Nyquist), Kaiser beta 6 (~-60 dB) */
+    const float beta = 6.f, i0b = bessel_i0(beta), M = (float)(FX_FIR - 1);
+    float sum = 0.f;
+    for (int n = 0; n < FX_FIR; n++) {
+        float m = (float)n - M / 2.f, u = 2.f * (float)n / M - 1.f;
+        float s = m == 0.f ? 0.25f : sinf(0.25f * 3.14159265f * m) / (3.14159265f * m);   /* 2 fc sinc(2 fc m), fc = 1/8 */
+        f->h[n] = s * bessel_i0(beta * sqrtf(1.f - u * u)) / i0b;
+        sum += f->h[n];
+    }
+    for (int n = 0; n < FX_FIR; n++) f->h[n] /= sum;
+    f->lim_g = 1.f;
+}
+
+/* -------------------------------------------------------------------- per block --- */
+typedef struct {
+    int rat;
+    /* RAT */
+    float hp_a, hp_b;                 /* input high-pass: y = hp_b (x - x1) + hp_a y1 */
+    float gR, G4, G5, G6, G7, G8, g1, g2, g7, gt, k;
+    float level, blend;
+    float dc_a;                       /* output coupling, ~3 Hz */
+    /* mixer */
+    float gain, comp;
+    float ls_b0, ls_b1, ls_a1, hs_b0, hs_b1, hs_a1;
+} coef_t;
+
+/* a first-order shelf (s b1 + b0) / (s + a0), bilinear with the corner prewarped */
+static void shelf(float b1, float b0, float a0, float w0, float fs, float *B0, float *B1, float *A1)
+{
+    float K = w0 / tanf(w0 / (2.f * fs)), d = K + a0;
+    *B0 = (b1 * K + b0) / d; *B1 = (b0 - b1 * K) / d; *A1 = (a0 - K) / d;
+}
+
+static void coefs(const fx_t *f, const fxp_t *p, coef_t *c)
+{
+    const float fs = f->fs, *k = f->ks;
+    c->rat = p->pedal == PEDAL_RAT;
+    float K = 2.f * fs, w = 1.f / (R2 * C1);
+    c->hp_b = K / (K + w); c->hp_a = (K - w) / (K + w);
+    c->gR = 1.f / (1.f + RDIST * fx_taper_a(k[FX_DRIVE]));      /* + 1 R: the pot's end */
+    c->G4 = 2.f * C4 * fs; c->G5 = 2.f * C5 * fs; c->G6 = 2.f * C6 * fs; c->G7 = 2.f * C7 * fs; c->G8 = 2.f * C8 * fs;
+    c->g1 = 1.f / (R4 + 1.f / c->G5); c->g2 = 1.f / (R5 + 1.f / c->G6);
+    c->g7 = 1.f / (R6 + 1.f / c->G7);
+    c->gt = 1.f / (R7 + RFILT * fx_taper_a(k[FX_FILTER]) + 1.f / c->G8);
+    c->k = 6.2831853f * GBW / fs;
+    c->level = fx_taper_a(k[FX_LEVEL]);
+    c->blend = k[FX_BLEND];
+    c->dc_a = 1.f - 6.2831853f * 3.f / fs;
+    /* mixer: the trim, the fader that follows it up to the rails, the shelves as one tilt */
+    c->gain = expf(fx_gain_db(k[FX_GAIN]) * 0.115129255f);    /* dB to linear */
+    float g_rail = BX_VP / V_LOUDEST;                            /* the trim that brings the loudest accent to the rail */
+    c->comp = c->gain < g_rail ? 1.f / c->gain : 1.f / (g_rail * sqrtf(c->gain / g_rail));   /* past it, half the dB */
+    float t = fx_tilt_db(k[FX_TILT]) / BX_EQ_DB;                /* -1 .. 1: bass up / top up */
+    float gl = expf(-t * BX_EQ_DB * 0.115129255f), gh = expf(t * BX_EQ_DB * 0.115129255f);
+    float wl = 6.2831853f * BX_LS_HZ, wh = 6.2831853f * BX_HS_HZ, sl = sqrtf(gl), sh = sqrtf(gh);
+    shelf(1.f, wl * sl, wl / sl, wl, fs, &c->ls_b0, &c->ls_b1, &c->ls_a1);      /* DC gl, top 1, centred on wl */
+    shelf(gh, wh * sh, wh * sh, wh, fs, &c->hs_b0, &c->hs_b1, &c->hs_a1);      /* DC 1, top gh, centred on wh */
+}
+
+/* ------------------------------------------------------------------ the RAT --- */
+static float rat(fx_t *f, const coef_t *c, float x, float *peak)
+{
+    /* input coupling */
+    float vp = c->hp_b * (x - f->hp_x) + c->hp_a * f->hp_y;
+    f->hp_x = x; f->hp_y = vp;
+    /* the gain stage. The inverting input sits on the feedback network: Vm = a Vo + b, from the node's currents
+     * (DISTORTION pot || C4 from the output, the two R-C legs to ground; capacitors as trapezoidal companions).
+     * The op-amp is an integrator, dVo/dt = 2 pi GBW (Vp - Vm), stepped implicitly, then held to its slew rate
+     * and its rails. */
+    float S = c->g1 * f->ih5 / c->G5 + c->g2 * f->ih6 / c->G6;
+    float D = c->gR + c->G4 + c->g1 + c->g2;
+    float a = (c->gR + c->G4) / D, b = (S - f->ih4) / D;
+    float vo = (f->vo + c->k * (vp - b)) / (1.f + c->k * a);
+    float dv = clampf(vo - f->vo, -SLEW * f->T, SLEW * f->T);
+    vo = clampf(f->vo + dv, -RAIL, RAIL);
+    float vm = a * vo + b;
+    f->ih4 = 2.f * c->G4 * (vo - vm) - f->ih4;
+    float i1 = c->g1 * (vm - f->ih5 / c->G5), i2 = c->g2 * (vm - f->ih6 / c->G6);
+    f->ih5 = 2.f * (i1 + f->ih5) - f->ih5;                      /* 2 G vc - ih, with vc = (i + ih) / G */
+    f->ih6 = 2.f * (i2 + f->ih6) - f->ih6;
+    f->vo = vo;
+    float av = vo < 0.f ? -vo : vo; if (av > *peak) *peak = av;
+    /* the clipper: through C7 and R6 into the diode pair, loaded by the FILTER network into C8. One unknown, the
+     * node's voltage: g7 (Vo - V) - ... = 2 Is sinh(V / nVt) + gt (V - ...). Newton, kept inside the bracket
+     * between 0 and the no-diode answer. */
+    float A0 = c->g7 * (vo - f->ih7 / c->G7) + c->gt * f->ih8 / c->G8, gs = c->g7 + c->gt;
+    float v0 = A0 / gs, lo = v0 < 0.f ? v0 : 0.f, hi = v0 < 0.f ? 0.f : v0;
+    float v = clampf(f->v, lo, hi);
+    for (int it = 0; it < 16; it++) {
+        float e = expf(v * (1.f / NVT)), ie = 1.f / e;
+        float F = A0 - gs * v - IS * (e - ie);
+        float dF = -gs - (IS / NVT) * (e + ie);
+        if (F > 0.f) lo = v; else hi = v;
+        float vn = v - F / dF;
+        if (!(vn > lo && vn < hi)) vn = 0.5f * (lo + hi);
+        float d = vn - v;
+        v = vn;
+        if (d < 1e-7f && d > -1e-7f) break;
+    }
+    f->v = v;
+    float is = c->g7 * (vo - v - f->ih7 / c->G7);
+    f->ih7 = 2.f * (is + f->ih7) - f->ih7;
+    float it = c->gt * (v - f->ih8 / c->G8);
+    float vc8 = (it + f->ih8) / c->G8;
+    f->ih8 = 2.f * c->G8 * vc8 - f->ih8;
+    /* the JFET buffer (a follower) and its output coupling */
+    float y = vc8 - f->dc_x + c->dc_a * f->dc_y;
+    f->dc_x = vc8; f->dc_y = y;
+    return y;
+}
+
+/* -------------------------------------------------------------------- mixer --- */
+/* an op-amp output stage reaching its rail: straight to 85 % of it, then a short round knee onto it */
+static float rail(float x, float v)
+{
+    float k0 = 0.85f * v, k1 = 1.15f * v;
+    if (x <= k0) return x;
+    if (x >= k1) return v;
+    float d = x - k0;
+    return x - d * d / (2.f * (k1 - k0));
+}
+static float rails(float x) { return x >= 0.f ? rail(x, BX_VP) : -rail(-x, BX_VN); }
+
+static float channel(fx_t *f, const coef_t *c, float x, float *peak)
+{
+    float y = c->gain * x;                                       /* the trim amp */
+    float ay = y >= 0.f ? y / BX_VP : -y / BX_VN; if (ay > *peak) *peak = ay;
+    y = rails(y);
+    float l = c->ls_b0 * y + c->ls_b1 * f->ls_x - c->ls_a1 * f->ls_y;   /* the EQ amp */
+    f->ls_x = y; f->ls_y = l;
+    float h = c->hs_b0 * l + c->hs_b1 * f->hs_x - c->hs_a1 * f->hs_y;
+    f->hs_x = l; f->hs_y = h;
+    return rails(h) * c->comp;                                   /* its rails, the fader */
+}
+
+/* --------------------------------------------------------------- the whole strip --- */
+void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
+{
+    if (n <= 0) return;
+    float sm = 1.f - expf(-(float)n / (0.010f * f->sr));        /* the knobs glide (~10 ms), a block at a time */
+    for (int i = 0; i < NFX; i++) f->ks[i] += (p->k[i] - f->ks[i]) * sm;
+    coef_t c;
+    coefs(f, p, &c);
+    float pk_rat = 0.f, pk_bx = 0.f, g_min = 1.f;
+    float rel = 1.f - expf(-1.f / (LIM_REL_S * f->sr));
+    for (int i = 0; i < n; i++) {
+        /* up to 4x: the newest input first in the doubled ring */
+        f->up_w = f->up_w ? f->up_w - 1 : FX_UPN - 1;
+        f->up[f->up_w] = f->up[f->up_w + FX_UPN] = buf[i] * V_PER_UNIT;
+        const float *x = f->up + f->up_w;
+        float out = 0.f;
+        for (int ph = 0; ph < 4; ph++) {
+            float u = 0.f;
+            for (int j = ph, q = 0; j < FX_FIR; j += 4, q++) u += f->h[j] * x[q];
+            u *= 4.f;
+            float w = u;
+            if (c.rat) { float r = rat(f, &c, u, &pk_rat) * c.level; w = u + c.blend * (r - u); }
+            float y = channel(f, &c, w, &pk_bx) * (1.f / V_PER_UNIT);
+            f->dn_w = f->dn_w ? f->dn_w - 1 : FX_FIR - 1;
+            f->dn[f->dn_w] = f->dn[f->dn_w + FX_FIR] = y;
+            if (ph == 0) {                                       /* down to 1x: 24 samples behind, exactly */
+                const float *d = f->dn + f->dn_w;
+                for (int j = 0; j < FX_FIR; j++) out += f->h[j] * d[j];
+            }
+        }
+        /* the limiter: down at once to the ceiling, back up over ~80 ms */
+        float a = out < 0.f ? -out : out, tg = a > LIM_CEIL ? LIM_CEIL / a : 1.f;
+        if (tg < f->lim_g) f->lim_g = tg; else f->lim_g += (tg - f->lim_g) * rel;
+        if (f->lim_g < g_min) g_min = f->lim_g;
+        out *= f->lim_g;
+        buf[i] = out;
+        if (++f->sc_n >= 4) {                                    /* the scope */
+            f->sc_n = 0;
+            float s = clampf(out * (127.f / 3.5f), -127.f, 127.f);
+            p->scope[p->scope_w] = (int8_t)(s < 0.f ? s - 0.5f : s + 0.5f);
+            p->scope_w = (p->scope_w + 1) % FX_SCOPE;
+        }
+    }
+    /* meters: up at once, down over ~0.3 s */
+    float fall = expf(-(float)n / (0.3f * f->sr));
+    pk_rat /= RAIL;
+    p->m_rat = c.rat ? (pk_rat > p->m_rat * fall ? pk_rat : p->m_rat * fall) : 0.f;
+    p->m_bx = pk_bx > p->m_bx * fall ? pk_bx : p->m_bx * fall;
+    float gr = -fx_db(g_min);
+    p->m_gr = gr > p->m_gr * fall ? gr : p->m_gr * fall;
+}

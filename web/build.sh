@@ -9,6 +9,6 @@ cd "$(dirname "$0")"
 ${CLANG:-clang} --target=wasm32 -O2 -ffreestanding -nostdlib -fno-builtin-memset -fno-builtin-memcpy -fno-builtin-memmove \
   -Iinclude -I../core -Wall -Wno-unused-function \
   -Wl,--no-entry -Wl,--export-memory -Wl,-z,stack-size=65536 \
-  -o acid1.wasm ../core/acid1.c ../core/v303.c ../core/screen.c wasm_glue.c wasm_libm.c
+  -o acid1.wasm ../core/acid1.c ../core/v303.c ../core/screen.c ../core/fx.c wasm_glue.c wasm_libm.c
 { printf 'globalThis.ACID1_WASM_B64 = "%s";\n' "$(base64 -w0 acid1.wasm)"; cat engine.in.js; } > acid1-engine.js
 ls -l acid1.wasm acid1-engine.js

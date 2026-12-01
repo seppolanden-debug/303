@@ -57,6 +57,21 @@ T = 7800; check(e.screen() !== null, 'back to the meters after 1.5 s');
   e.render(new Float32Array(48000)); const mo = e.midiOut() || [];
   check(mo[0] === 0xFA && mo.filter(b => b === 0xF8).length > 40, 'on its own clock: START, then 24 ticks a beat out');
 }
+{ // the channel strip: Strip (ENV, 2) opens its page; Select picks the RAT; the knobs there move the strip's
+  const { e } = await demo(48000, 2);
+  T = 7000; e.handle({ t: 'btn', l: 2, d: 1 }); e.handle({ t: 'btn', l: 2, d: 0 });
+  e.handle({ t: 'enc', r: 0, c: 1 }); T = 7100; e.handle({ t: 'enc', r: 3, c: 8 });
+  let s = e.status();
+  check(s.page === 1 && s.pedal === 1 && s.fk[2] > 0.5 && Math.abs(s.k[3] - 0.477) < 1e-6, 'Strip: its page, the RAT on, Drive moved, Cutoff untouched');
+  e.handle({ t: 'fxk', i: 0, v: 0.8 });
+  const o = new Float32Array(48000 * 2); e.render(o);
+  let p2 = 0; for (const v of o) p2 = Math.max(p2, Math.abs(v));
+  check(o.every(Number.isFinite) && p2 > 0.3 && p2 <= 3.41, `RAT into a hot BX channel: finite, peak ${p2.toFixed(2)} (limiter at 3.4)`);
+  const sc = e.screen();
+  check(sc && sc.some(v => v !== 0), 'the strip page draws');
+  T = 8000; e.handle({ t: 'btn', l: 2, d: 1 }); e.handle({ t: 'btn', l: 2, d: 0 });
+  check(e.status().page === 0, 'Strip again: back to the 303');
+}
 const again = (await demo(48000, 4)).out;
 check(again.every((v, i) => v === out[i]), 'two renders of the demo are identical');
 if (fails) { console.log(fails + ' failed'); process.exit(1); }

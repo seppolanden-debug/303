@@ -9,8 +9,15 @@ static float out[128];
 static uint8_t leds[27 + NB];
 static screen_t scr;
 static uint16_t fb[SCR_W * SCR_H];
+static fx_t FX;                       /* the channel strip runs here (not yet on the FM-1) */
+static void strip(void *st, fxp_t *p, float *buf, int n) { fx_process((fx_t *)st, p, buf, n); }
 
-EXPORT(init) void w_init(float sr, int os) { v303_quality_t q = { os, 1, 1, 1, 8, 1 }; acid1_init(&A, sr, &q); screen_init(&scr); }
+EXPORT(init) void w_init(float sr, int os)
+{
+    v303_quality_t q = { os, 1, 1, 1, 8, 1 };
+    acid1_init(&A, sr, &q); screen_init(&scr);
+    fx_init(&FX, sr); A.strip = strip; A.strip_state = &FX;
+}
 EXPORT(button) void w_button(int label, int down, uint32_t ms) { acid1_button(&A, label, down, ms); }
 EXPORT(key) void w_key(int key, int down, uint32_t ms) { acid1_key(&A, key, down, ms); }
 EXPORT(encoder) void w_encoder(int role, int clicks, uint32_t ms) { acid1_encoder(&A, role, clicks, ms); }
@@ -53,3 +60,9 @@ EXPORT(midi_in) void w_midi_in(int b, uint32_t ms) { acid1_midi_in(&A, (uint8_t)
 EXPORT(poll) void w_poll(uint32_t ms) { acid1_poll(&A, ms); }
 EXPORT(midi_out) int w_midi_out(void) { return acid1_midi_out(&A, mbuf, (int)sizeof mbuf); }
 EXPORT(mbuf) uint8_t *w_mbuf(void) { return mbuf; }
+/* the channel strip: its page, the pedal, its six knobs (fx.h's order: gain, tilt, drive, filter, blend, level) */
+EXPORT(page) int w_page(void) { return A.page; }
+EXPORT(pedal) int w_pedal(void) { return A.fx.pedal; }
+EXPORT(set_pedal) void w_set_pedal(int p) { if (p >= 0 && p < NPEDAL) A.fx.pedal = p; }
+EXPORT(fx_knob) float w_fx_knob(int i) { return (i >= 0 && i < NFX) ? A.fx.k[i] : 0.f; }
+EXPORT(set_fx_knob) void w_set_fx_knob(int i, float v) { if (i >= 0 && i < NFX) A.fx.k[i] = v < 0.f ? 0.f : v > 1.f ? 1.f : v; }

@@ -68,6 +68,7 @@ void acid1_init(acid1_t *a, float sr, const v303_quality_t *q)
     a->last_written = -1;
     a->gate_off_at = -1;
     a->focus = -1;
+    fx_defaults(&a->fx);
 }
 
 /* ------------------------------------------------------------------ knobs --- */
@@ -114,6 +115,17 @@ void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now)
         return;
     }
     a->focus = role; a->focus_ms = now;
+    if (a->page) {                                        /* the strip's page */
+        static const int8_t FX_OF[NE] = { -1, FX_GAIN, FX_TILT, FX_DRIVE, FX_FILTER, FX_BLEND, FX_LEVEL };
+        if (role == EN_SELECT) {                          /* the pedal: a click a pedal */
+            int pd = a->fx.pedal + (clicks > 0 ? 1 : -1);
+            a->fx.pedal = pd < 0 ? 0 : pd >= NPEDAL ? NPEDAL - 1 : pd;
+            return;
+        }
+        float *v = &a->fx.k[FX_OF[role]];
+        *v = clampf(*v + (float)clicks * click_size(a, role, clicks, now), 0.f, 1.f);
+        return;
+    }
     if (role == KN_SPEED) {                               /* the knob speed itself: 32 clicks end to end */
         a->kv[KN_SPEED] = clampf(a->kv[KN_SPEED] + (float)clicks / 32.f, 0.f, 1.f);
         return;
@@ -228,6 +240,7 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
         } else { a->pat_down = 0; a->pat_src = -1; }
         return;
     case BTN_WAVE: if (down) { a->p.square = !a->p.square; } return;
+    case BTN_STRIP: if (down && a->strip) { a->page = !a->page; a->focus = -1; } return;
     case BTN_MODE: if (down) { a->playin = !a->playin; a->write_pos = 0; a->last_written = -1; a->held_step = -1; a->acc_used = a->slide_used = 1; } return;
     case B_OCTDN: case B_OCTUP:
         if (!down) return;
@@ -395,6 +408,7 @@ void acid1_render(acid1_t *a, float *out, int n)
             if (a->t >= a->next_step_at) step_event(a);
         }
     }
+    if (a->strip) a->strip(a->strip_state, &a->fx, out, n);
 }
 
 /* ------------------------------------------------------------------ lights --- */
@@ -442,5 +456,6 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     if (a->acc_down) btn_led[BTN_ACC] = LED_FULL;
     if (a->slide_down) btn_led[BTN_SLIDE] = LED_FULL;
     if (a->pat_down) btn_led[BTN_PAT] = LED_FULL;
+    if (a->page) btn_led[BTN_STRIP] = LED_FULL;
     else if (a->next >= 0) btn_led[BTN_PAT] = blink_on ? LED_FULL : LED_OFF;   /* a pattern is queued */
 }

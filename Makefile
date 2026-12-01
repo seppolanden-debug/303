@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 CC ?= cc
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter
-CORE = core/acid1.c core/v303.c core/screen.c
+CORE = core/acid1.c core/v303.c core/screen.c core/fx.c
 
-all: build/sim build/wavetest build/screenshot build/seqtest
+all: build/sim build/wavetest build/screenshot build/seqtest build/fxtest
 
 build/sim: host/sim.c $(CORE) core/*.h
 	@mkdir -p build
@@ -17,6 +17,10 @@ build/screenshot: host/screenshot.c $(CORE) core/*.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Icore -o $@ host/screenshot.c $(CORE) -lm
 
+build/fxtest: host/fxtest.c $(CORE) core/*.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Icore -o $@ host/fxtest.c $(CORE) -lm
+
 build/seqtest: host/seqtest.c $(CORE) core/*.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Icore -o $@ host/seqtest.c $(CORE) -lm
@@ -24,9 +28,10 @@ build/seqtest: host/seqtest.c $(CORE) core/*.h
 screens: build/screenshot
 	./build/screenshot build/screens.ppm
 
-test: build/sim build/seqtest
+test: build/sim build/seqtest build/fxtest
 	./build/sim verify
 	./build/seqtest
+	./build/fxtest
 
 demo: build/sim
 	./build/sim demo build/acid1_demo.wav

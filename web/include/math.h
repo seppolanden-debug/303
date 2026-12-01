@@ -6,4 +6,5 @@ float expf(float), exp2f(float), logf(float), log2f(float), log1pf(float), powf(
 float sinf(float), cosf(float), tanf(float), tanhf(float), coshf(float);
 static inline float fabsf(float x) { return __builtin_fabsf(x); }
 static inline double fabs(double x) { return __builtin_fabs(x); }
+static inline float sqrtf(float x) { return __builtin_sqrtf(x); }
 #endif

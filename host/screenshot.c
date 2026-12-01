@@ -8,8 +8,10 @@
 static const int PN[16] = { 33, 33, 33, 45, -1, 36, 40, 33, 33, 45, 43, -1, 40, 36, 33, 33 };
 static const int PA[16] = { 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1 };
 static const int PS[16] = { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 };
-#define NSHOT 9
+#define NSHOT 12
 static uint16_t img[NSHOT][SCR_H * SCR_W];
+
+static void strip_cb(void *st, fxp_t *p, float *buf, int n) { fx_process((fx_t *)st, p, buf, n); }
 
 static void shoot(acid1_t *a, uint32_t ms, int i)
 {
@@ -47,6 +49,18 @@ int main(int argc, char **argv)
     A.running = 0; A.next = -1; A.playin = 0; A.p.square = 0;
     acid1_button(&A, BTN_PAT, 1, t + 15000); acid1_key(&A, acid1_white_key(0), 1, t + 15050);
     shoot(&A, t + 15100, 8);                                                    /* SEQ + key 1 held: copy */
+    acid1_key(&A, acid1_white_key(0), 0, t + 15200); acid1_button(&A, BTN_PAT, 0, t + 15250);
+    /* the channel strip's page (where a host runs the strip) */
+    static fx_t F; fx_init(&F, 44100); A.strip = strip_cb; A.strip_state = &F;
+    A.pat[0].len = 16;
+    acid1_button(&A, BTN_STRIP, 1, t + 16000); acid1_button(&A, BTN_STRIP, 0, t + 16020);
+    acid1_encoder(&A, EN_SELECT, 1, t + 16100);                                 /* the RAT on */
+    A.fx.k[FX_DRIVE] = .75f; A.fx.k[FX_GAIN] = .55f;
+    acid1_button(&A, B_PLAY, 1, t + 16200); acid1_button(&A, B_PLAY, 0, t + 16220);
+    for (int i = 0; i < 3 * 120; i++) acid1_render(&A, buf, 64);
+    shoot(&A, t + 20000, 9);                                                    /* the strip, playing */
+    acid1_encoder(&A, EN_K2, -2, t + 21000); shoot(&A, t + 21100, 10);          /* the RAT's filter turned */
+    acid1_encoder(&A, EN_SELECT, -1, t + 24000); shoot(&A, t + 24100, 11);      /* Select: no pedal */
     FILE *f = fopen(argc > 1 ? argv[1] : "screens.ppm", "wb");
     if (!f) return 1;
     fprintf(f, "P6\n%d %d\n255\n", SCR_W * NSHOT + 8 * (NSHOT - 1), SCR_H);
