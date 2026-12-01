@@ -76,7 +76,10 @@ make demo     # 16 bars with knob moves: build/acid1_demo.wav
 `firmware/` builds ACID-1 for the FM-1 on X0X's hardware layer (see `firmware/BUILDING.md`). Every push
 to main builds the package on GitHub and puts it on the web installer:
 https://seppolanden-debug.github.io/303/ (Chrome or Edge, the FM-1 on USB). The page can also put
-M-VAVE's stock firmware back. This first version has not run on a real FM-1 yet.
+M-VAVE's stock firmware back. This first version has not run on a real FM-1 yet. Hold SAVE to see the
+load on the top line: CPU (the render's share of its time, smoothed), PEAK (the worst block since the last
+look) and XRUN (late blocks since boot). It runs the filter at 2x oversampling: against 4x, the octave
+bands differ by under 0.02 dB below 2 kHz and at most 0.4 dB at 8-16 kHz, for about 1.7x the work.
 
 ## In the browser
 

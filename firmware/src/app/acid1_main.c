@@ -285,6 +285,41 @@ static void safe_main(void)
     }
 }
 
+/* SAVE held: the load on the top line, a few times a second. CPU: the render's share of its time slot (smoothed);
+ * PEAK: the worst block since the last look; XRUN: blocks finished too late since boot (clicks) */
+static uint32_t stats_shown;
+static void stats_frame(void)
+{
+    static uint32_t last;
+    char b[40], *p = b;
+    uint32_t v[3], i, k;
+    static const char *const L[3] = { "CPU ", "%  PEAK ", "%  XRUN " };
+    if (stats_shown && fm1_ms - last < 250u)
+        return;
+    last = fm1_ms;
+    v[0] = audio_cpu_pct;
+    v[1] = audio_peak_pct;
+    v[2] = audio_xruns;
+    audio_peak_pct = 0;
+    for (i = 0; i < 3u; i++) {
+        char t[12];
+        int n = 0;
+        for (k = 0; L[i][k]; k++)
+            *p++ = L[i][k];
+        k = v[i];
+        do {
+            t[n++] = (char)('0' + k % 10u);
+            k /= 10u;
+        } while (k && n < 10);
+        while (n)
+            *p++ = t[--n];
+    }
+    *p = 0;
+    lcd_fill(0, 0, 240, 39, C_BLACK);
+    draw_text_box(0, 10, 240, &FONT_S, b, C_HI, 1);
+    stats_shown = 1;
+}
+
 /* ------------------------------------------------------------ the project --- */
 /* the 16 patterns, the knobs, the tempo and the wave, as one storage object (CRC'd, A/B copies: storage.c).
  * Saved when it has changed and the sequencer is stopped (a flash erase stops the audio for a moment), or at once
@@ -425,9 +460,9 @@ static void lights(void)
 /* the screen: the zones that changed, in 20-row strips, two buffers so one renders while the other goes out */
 #define STRIP 20
 static uint16_t sbuf[2][SCR_W * STRIP] X0X_POOL;
-static void screen_frame(void)
+static void screen_frame(unsigned skip)            /* skip: zones another screen has (bits) */
 {
-    unsigned m = screen_changed(&scr, &A, fm1_ms);
+    unsigned m = screen_changed(&scr, &A, fm1_ms) & ~skip;
     int z, y, h, b = 0;
     uint32_t i;
     for (z = 0; z < SCR_NZ; z++) {
@@ -569,8 +604,17 @@ static void fm1_main(void)
             last_frame = fm1_ms;
             lights();
             project_service();
-            if (!upd_shown)                         /* (the update countdown has the top line) */
-                screen_frame();
+            if (upd_shown)                          /* the update countdown has the top line */
+                screen_frame(1u << Z_TOP);
+            else if (btn_was & (1u << B_SAVE))      /* SAVE held: the load */
+                stats_frame(), screen_frame(1u << Z_TOP);
+            else {
+                if (stats_shown) {                  /* SAVE let go: the top line back */
+                    stats_shown = 0;
+                    screen_init(&scr);
+                }
+                screen_frame(0);
+            }
         }
     }
 }
