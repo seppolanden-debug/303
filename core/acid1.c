@@ -26,7 +26,7 @@ static void apply_knobs(acid1_t *a, const float *k)
     a->p.envmod = k[KN_ENVMOD];
     a->p.decay = k[KN_DECAY];
     a->p.accent = k[KN_ACCENT];
-    a->p.tune = k[KN_TUNING] * 24.f - 12.f;
+    a->p.tune = k[KN_TUNING] * 24.f - 12.f + a->bend;
 }
 
 static void set_tempo(acid1_t *a, float bpm)
@@ -159,6 +159,11 @@ void acid1_key(acid1_t *a, int key, int down, uint32_t now)
 {
     a->now_ms = now;
     if (key < 0 || key > 26) return;
+    if (a->mdown) {                                       /* BTN_MIDI held: a white key is a MIDI channel */
+        int ch = acid1_step_of_key(key);
+        if (down && ch >= 0) a->mchan = ch;
+        return;
+    }
     if (a->pat_down) {                                    /* BTN_PAT held: the white keys are the patterns */
         int p = acid1_step_of_key(key);
         if (down && p >= 0) {
@@ -241,6 +246,7 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
         return;
     case BTN_WAVE: if (down) { a->p.square = !a->p.square; } return;
     case BTN_STRIP: if (down && a->strip) { a->page = !a->page; a->focus = -1; } return;
+    case BTN_MIDI: a->mdown = down; return;
     case BTN_MODE: if (down) { a->playin = !a->playin; a->write_pos = 0; a->last_written = -1; a->held_step = -1; a->acc_used = a->slide_used = 1; } return;
     case B_OCTDN: case B_OCTUP:
         if (!down) return;
@@ -320,8 +326,101 @@ void acid1_midi_in(acid1_t *a, uint8_t b, uint32_t now)
         }
         a->ext_ticks = 0; a->next_step_at = INT64_MAX; a->tick_at = INT64_MAX;
         return;
-    case 0xFC:                                            /* STOP */
+    case 0xFC:                                            /* STOP (and any MIDI notes left hanging) */
         if (a->running) { a->running = 0; v303_gate_off(&a->voice); a->gate_off_at = -1; }
+        if (a->mn) { a->mn = 0; v303_gate_off(&a->voice); }
+        return;
+    default: return;
+    }
+}
+
+/* ------------------------------------------------------ MIDI notes, CCs, patterns --- */
+const acid1_cc_t acid1_cc_map[] = {
+    { 74, KN_CUTOFF, -1, "CUTOFF" }, { 71, KN_RESO, -1, "RESONANCE" }, { 12, KN_ENVMOD, -1, "ENV MOD" },
+    { 75, KN_DECAY, -1, "DECAY" }, { 16, KN_ACCENT, -1, "ACCENT" }, { 104, KN_TUNING, -1, "TUNING" },
+    { 17, -1, FX_DRIVE, "DRIVE" }, { 18, -1, FX_FILTER, "FILTER" }, { 19, -1, FX_BLEND, "BLEND" },
+    { 20, -1, FX_LEVEL, "LEVEL" }, { 21, -1, FX_GAIN, "BX GAIN" }, { 22, -1, FX_TILT, "EQ TILT" },
+    { 70, -1, -1, "WAVE" }, { 23, -1, -1, "PEDAL" } };
+const int acid1_cc_n = (int)(sizeof acid1_cc_map / sizeof acid1_cc_map[0]);
+
+static void mnote_drop(acid1_t *a, int i)
+{
+    for (; i + 1 < a->mn; i++) { a->mnote[i] = a->mnote[i + 1]; a->mvel[i] = a->mvel[i + 1]; }
+    a->mn--;
+}
+
+/* A note from MIDI takes the voice from the sequencer for as long as one is held. A note pressed while another is
+ * held slides into it, as on the 303 (the gate stays up); letting go of the newest slides back to the one still
+ * held; letting go of the last closes the gate. */
+static void mnote_on(acid1_t *a, int note, int vel)
+{
+    for (int i = 0; i < a->mn; i++) if (a->mnote[i] == note) { mnote_drop(a, i); break; }
+    if (a->mn == (int)sizeof a->mnote) mnote_drop(a, 0);
+    int legato = a->mn > 0;
+    a->mnote[a->mn] = (uint8_t)note; a->mvel[a->mn] = (uint8_t)vel; a->mn++;
+    a->gate_off_at = -1; a->preview = 0;
+    v303_note_on(&a->voice, note < 12 ? 12 : note > 108 ? 108 : note, vel > MIDI_ACC_VEL ? 1.f : 0.f, legato);
+}
+
+static void mnote_off(acid1_t *a, int note)
+{
+    int i = 0;
+    while (i < a->mn && a->mnote[i] != note) i++;
+    if (i == a->mn) return;
+    int top = i == a->mn - 1;
+    mnote_drop(a, i);
+    if (!top) return;
+    if (a->mn) {
+        int n = a->mnote[a->mn - 1];
+        v303_note_on(&a->voice, n < 12 ? 12 : n > 108 ? 108 : n, a->mvel[a->mn - 1] > MIDI_ACC_VEL ? 1.f : 0.f, 1);
+    } else v303_gate_off(&a->voice);
+}
+
+/* Program Change: the pattern plays after the current one, as BTN_PAT + its key. One that arrives just after a new
+ * loop has started (in the first third of its first step: a sequencer that sends it on the downbeat, a hair after
+ * the clock) switches at once, the step played again from the new pattern, so it is never a pattern late. */
+static void midi_pattern(acid1_t *a, int p)
+{
+    if (p < 0 || p >= NPAT) return;
+    int32_t into = (int32_t)(a->t - a->last_step_at);
+    if (a->running && p != a->cur && a->pos == 0 && into >= 0 && (float)into < a->step_len / 3.f) {
+        a->cur = p; a->step = a->pat[p].step; a->next = -1;
+        if (a->mn) return;
+        const step_t *s = &a->step[0];
+        if (s->flags & ST_NOTE) {
+            v303_note_on(&a->voice, s->pitch, (s->flags & ST_ACC) ? 1.f : 0.f, a->slid);
+            a->gate_off_at = a->last_step_at + (int32_t)((s->flags & ST_SLIDE) ? a->step_len * 1.125f : a->step_len * 0.5f);
+        } else { v303_gate_off(&a->voice); v303_set_step_accent(&a->voice, 0.f); a->gate_off_at = -1; }
+        a->played = s->flags;
+        return;
+    }
+    acid1_select(a, p);
+}
+
+void acid1_midi_msg(acid1_t *a, uint8_t st, uint8_t d1, uint8_t d2, uint32_t now)
+{
+    if (st < 0x80u || st >= 0xF0u) return;
+    a->mlast[0] = st; a->mlast[1] = d1; a->mlast[2] = d2; a->mlast_ms = now; a->mlast_n++;
+    if ((st & 15u) != (unsigned)a->mchan) return;
+    d1 &= 0x7Fu; d2 &= 0x7Fu;
+    switch (st & 0xF0u) {
+    case 0x80: case 0x90:                                 /* a note on with velocity 0 is a note off */
+        if ((st & 0xF0u) == 0x90u && d2) mnote_on(a, d1, d2); else mnote_off(a, d1);
+        return;
+    case 0xC0: midi_pattern(a, d1); return;
+    case 0xE0: a->bend = (float)(((int)d2 << 7 | d1) - 8192) * (MIDI_BEND / 8192.f); return;
+    case 0xB0:
+        if (d1 == 120 || d1 == 123) { if (a->mn) { a->mn = 0; v303_gate_off(&a->voice); } return; }   /* all off */
+        for (int i = 0; i < acid1_cc_n; i++) {
+            const acid1_cc_t *c = &acid1_cc_map[i];
+            if (c->cc != d1) continue;
+            float v = d2 == 64 ? 0.5f : (float)d2 / 127.f;     /* 64 is the middle (tuning, tilt: none) */
+            if (c->role >= 0) a->kv[c->role] = v;
+            else if (c->fx >= 0) a->fx.k[c->fx] = v;
+            else if (c->cc == 70) a->p.square = d2 >= 64;
+            else a->fx.pedal = d2 >= 64 ? PEDAL_RAT : PEDAL_OFF;
+            return;
+        }
         return;
     default: return;
     }
@@ -365,6 +464,7 @@ static void step_event(acid1_t *a)
         midi_put(a, 0xF8);                                /* the clock out: this step's first tick ... */
         a->tick_k = 1; a->tick_at = a->t + (int32_t)(a->step_len / 6.f + 0.5f);
     }
+    if (a->mn) { a->played = 0; a->slid = 0; a->fresh = 0; return; }   /* MIDI notes have the voice */
     const step_t *s = &a->step[a->pos];
     /* a slide on the step that sounded last carries into this one (round from the last step to the first, and
      * across a change of pattern), but not into the very first step after PLAY */
@@ -429,6 +529,7 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     uint8_t m = (uint8_t)((a->acc_down ? ST_ACC : 0) | (a->slide_down ? ST_SLIDE : 0));
     for (int s = 0; s < SEQ_STEPS; s++) {
         uint8_t f = a->step[s].flags, lv;
+        if (a->mdown) { key_led[WHITE_KEY[s]] = s == a->mchan ? LED_FULL : LED_BACK; continue; }   /* the channel */
         if (a->pat_down) {                                /* BTN_PAT held: the keys are the patterns */
             int has = 0;
             for (int i = 0; i < a->pat[s].len; i++) has |= a->pat[s].step[i].flags & ST_NOTE;
@@ -457,5 +558,6 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     if (a->slide_down) btn_led[BTN_SLIDE] = LED_FULL;
     if (a->pat_down) btn_led[BTN_PAT] = LED_FULL;
     if (a->page) btn_led[BTN_STRIP] = LED_FULL;
-    else if (a->next >= 0) btn_led[BTN_PAT] = blink_on ? LED_FULL : LED_OFF;   /* a pattern is queued */
+    if (a->mdown) btn_led[BTN_MIDI] = LED_FULL;
+    if (!a->pat_down && a->next >= 0) btn_led[BTN_PAT] = blink_on ? LED_FULL : LED_OFF;   /* a pattern is queued */
 }

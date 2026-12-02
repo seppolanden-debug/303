@@ -8,7 +8,7 @@
 static const int PN[16] = { 33, 33, 33, 45, -1, 36, 40, 33, 33, 45, 43, -1, 40, 36, 33, 33 };
 static const int PA[16] = { 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1 };
 static const int PS[16] = { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 };
-#define NSHOT 12
+#define NSHOT 13
 static uint16_t img[NSHOT][SCR_H * SCR_W];
 
 static void strip_cb(void *st, fxp_t *p, float *buf, int n) { fx_process((fx_t *)st, p, buf, n); }
@@ -61,6 +61,10 @@ int main(int argc, char **argv)
     shoot(&A, t + 20000, 9);                                                    /* the strip, playing */
     acid1_encoder(&A, EN_K2, -2, t + 21000); shoot(&A, t + 21100, 10);          /* the RAT's filter turned */
     acid1_encoder(&A, EN_SELECT, -1, t + 24000); shoot(&A, t + 24100, 11);      /* Select: no pedal */
+    acid1_button(&A, BTN_STRIP, 1, t + 25000); acid1_button(&A, BTN_STRIP, 0, t + 25020);
+    acid1_midi_msg(&A, 0x90, 45, 120, t + 25100);
+    acid1_button(&A, BTN_MIDI, 1, t + 25200); shoot(&A, t + 25300, 12);         /* GLO held: the MIDI channel */
+    acid1_button(&A, BTN_MIDI, 0, t + 25400);
     FILE *f = fopen(argc > 1 ? argv[1] : "screens.ppm", "wb");
     if (!f) return 1;
     fprintf(f, "P6\n%d %d\n255\n", SCR_W * NSHOT + 8 * (NSHOT - 1), SCR_H);

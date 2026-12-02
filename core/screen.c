@@ -119,10 +119,33 @@ static void frame(cv_t *c, int x, int y, int w, int h, uint16_t col)
 }
 
 /* ------------------------------------------------------------------------ zones --- */
+/* the last MIDI channel message, short: "ch2 N A2 110", "CC74 100", "PC 3", "BEND +1.2" */
+static void put_midi(char *b, const acid1_t *a)
+{
+    uint8_t st = a->mlast[0], d1 = a->mlast[1], d2 = a->mlast[2];
+    char *p = b;
+    if ((st & 15u) != (unsigned)a->mchan) p = put_s(put_i(put_s(p, "ch"), (st & 15) + 1), " ");
+    switch (st & 0xF0u) {
+    case 0x90: if (d2) { p = put_note(put_s(p, "N "), d1); put_i(put_s(p, " "), d2); break; } /* fall through */
+    case 0x80: put_note(put_s(p, "OFF "), d1); break;
+    case 0xB0: put_i(put_s(put_i(put_s(p, "CC"), d1), " "), d2); break;
+    case 0xC0: put_i(put_s(p, "PC "), d1 + 1); break;
+    case 0xE0: put_fixed(put_s(p, "BEND "), (float)(((int)d2 << 7 | d1) - 8192) * (MIDI_BEND / 8192.f), 1, 1); break;
+    default: put_s(p, "-"); break;
+    }
+}
+
 static void draw_top(cv_t *c, const acid1_t *a)
 {
     char b[40];
     rect(c, 0, 39, SCR_W, 1, C_N1);
+    if (a->mdown) {                                       /* BTN_MIDI held: the channel, and what arrives */
+        put_i(put_s(b, "MIDI CH "), a->mchan + 1);
+        text(c, 10, 6, &FONT_M, b, C_WHITE);
+        if (a->mlast_n) put_midi(b, a); else put_s(b, "nothing yet");
+        text_r(c, 230, 11, &FONT_S, b, a->mlast_n && (a->mlast[0] & 15u) == (unsigned)a->mchan ? C_NOTE : C_N3);
+        return;
+    }
     if (a->pat_down) {                                    /* SEQ held: the keys pick, copy or end a pattern */
         if (a->pat_src >= 0) {
             put_i(put_s(b, "COPY "), a->pat_src + 1);
@@ -294,6 +317,15 @@ static void draw_strip(cv_t *c, const acid1_t *a)
     meter(c, MX, 124, "LIMIT", p->m_gr > 0.05f ? b : "0", p->m_gr / 12.f, 0.f, C_SLIDE, C_SLIDE);
 }
 
+/* BTN_MIDI held: each knob's label becomes its CC number (acid1_cc_map), for setting up a sequencer */
+static const char *cc_label(char *b, const acid1_t *a, int role, int fx, const char *label)
+{
+    if (!a->mdown) return label;
+    for (int i = 0; i < acid1_cc_n; i++)
+        if ((role >= 0 && acid1_cc_map[i].role == role) || (fx >= 0 && acid1_cc_map[i].fx == fx)) { put_i(put_s(b, "CC"), acid1_cc_map[i].cc); return b; }
+    return label;
+}
+
 /* the strip's knobs, in the order they sit: Accent and Tuning on the left, K1-K4 on the right */
 static const struct { int role, fx; const char *label, *name; } FXM[6] = {
     { EN_ALGO, FX_GAIN, "GAIN", "BX GAIN" }, { EN_PRESET, FX_TILT, "TILT", "EQ TILT" }, { EN_K1, FX_DRIVE, "DRIVE", "DRIVE" },
@@ -348,7 +380,8 @@ static void draw_fx_knobs(cv_t *c, const acid1_t *a, uint32_t now)
             int dim = p->pedal == PEDAL_OFF && FXM[i].fx >= FX_DRIVE;   /* the pedal's knobs while it is off */
             rect(c, x + 14, 214 - h, 12, h, dim ? C_N2 : C_NOTE);
         }
-        text_c(c, x + 20, 219, &FONT_XS, FXM[i].label, C_N3);
+        char lb[8];
+        text_c(c, x + 20, 219, &FONT_XS, cc_label(lb, a, -1, FXM[i].fx, FXM[i].label), a->mdown ? C_WHITE : C_N3);
     }
 }
 
@@ -394,7 +427,8 @@ static void draw_knobs(cv_t *c, const acid1_t *a, uint32_t now)
             int h = (int)(v * 42.f + 0.5f);
             rect(c, x + 14, 214 - h, 12, h, C_NOTE);
         }
-        text_c(c, x + 20, 219, &FONT_XS, METER[i].label, C_N3);
+        char lb[8];
+        text_c(c, x + 20, 219, &FONT_XS, cc_label(lb, a, METER[i].role, -1, METER[i].label), a->mdown ? C_WHITE : C_N3);
     }
 }
 
@@ -411,13 +445,14 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
     t = mix32(t, (uint32_t)(a->pat_down ? 1 + a->pat_src + 1 : 0)); t = mix32(t, a->pat[a->cur].len);
     t = mix32(t, (uint32_t)(layer ? a->acc_down + 2 * a->slide_down + 1 : 0));
     t = mix32(t, (uint32_t)a->page); t = mix32(t, (uint32_t)a->fx.pedal);
+    if (a->mdown) { t = mix32(t, 0x4D00u + (uint32_t)a->mchan); t = mix32(t, (uint32_t)a->mlast_n); }
     if (held >= 0) { t = mix32(t, a->step[held].flags); t = mix32(t, a->step[held].pitch); t = mix32(t, (uint32_t)slid_into(a, held)); }
     for (int s = 0; s < SEQ_STEPS; s++) { r = mix32(r, a->step[s].flags); r = mix32(r, a->step[s].pitch); }
     r = mix32(r, (uint32_t)(a->running ? a->pos + 1 : 0)); r = mix32(r, (uint32_t)(held + 1));
     r = mix32(r, (uint32_t)a->cur); r = mix32(r, a->pat[a->cur].len);
     r = mix32(r, (uint32_t)(layer ? a->acc_down + 2 * a->slide_down + 1 : 0));
     if (a->playin) { r = mix32(r, 0x100u + (uint32_t)a->write_pos); r = mix32(r, (uint32_t)(a->entry_oct + 8)); r = mix32(r, (uint32_t)blink_on(now)); }
-    n = mix32(n, (uint32_t)a->page);
+    n = mix32(n, (uint32_t)a->page); n = mix32(n, (uint32_t)a->mdown);
     if (a->page) {                                        /* the strip: the scope moves all the time */
         r = mix32(r, 0x55u + (uint32_t)a->fx.scope_w); r = mix32(r, (uint32_t)a->fx.pedal);
         r = mix32(r, (uint32_t)(a->fx.m_rat * 100.f)); r = mix32(r, (uint32_t)(a->fx.m_bx * 100.f)); r = mix32(r, (uint32_t)(a->fx.m_gr * 10.f));

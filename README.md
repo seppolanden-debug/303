@@ -46,6 +46,31 @@ CONTINUE, STOP; the tempo read from the tick spacing, EXT on the screen) and, on
 tempo. `build/seqtest` checks all of this; clock in at 120 BPM plays sample for sample like the internal
 clock at 120.
 
+### MIDI in (the FM-1; USB or the 3.5 mm jack)
+
+ACID-1 listens on one channel, 1 to 16: hold GLO and press white key 1-16 to set it (saved with the
+project). While GLO is held, the top line shows the channel and the last message that arrived on any
+channel (one on another channel is marked "ch n", in grey), and the knobs' labels become their CC numbers.
+
+| MIDI | ACID-1 |
+| --- | --- |
+| Note, velocity 1-100 | plays the note on the 303 voice |
+| Note, velocity 101-127 | plays it with an accent (the 303's accent is on or off) |
+| A note pressed while another is held | slides into it; let go and it slides back to the one still held |
+| Program Change 1-16 | pattern 1-16: after the current pattern, as SEQ + its key; one that arrives in the first third of a loop's first step switches at once (a sequencer that sends it on the downbeat is never a pattern late) |
+| CC 74, 71, 12, 75, 16, 104 | cutoff, resonance, env mod, decay, accent, tuning (64 is the middle) |
+| CC 17, 18, 19, 20, 21, 22, 23 | the strip's drive, filter, blend, level, BX gain, EQ tilt, pedal (64 and up: RAT) |
+| CC 70 | wave: 0-63 saw, 64-127 square |
+| Pitch bend | +-2 semitones |
+| CC 120, 123; STOP | let go of any MIDI notes left hanging |
+
+While a MIDI note is held it has the voice and the pattern's steps do not sound; let go and the pattern
+takes it back at its next step. To play ACID-1 only from MIDI while following a clock, pick an empty
+pattern. The 303's knob CCs follow Roland's: the TB-3 uses 74, 71, 12 and 16, and Roland's synths put
+decay on 75. A Digitakt's MIDI track sends notes, velocity and length (a trig longer than its step
+overlaps the next: a slide), eight CCs of your choice (its LFO can move one), and Program Change when its
+pattern changes (SETTINGS > MIDI CONFIG > SYNC: PROG CH SEND, with PROG CHG OUT on ACID-1's channel).
+
 Accent and slide can also be set directly: hold ACCENT (or SLIDE, or both) and press steps to toggle
 that mark; a held step takes it from a press of the button. While either is held, the step lights show
 that layer only. In play-in mode, a note played with ACCENT or SLIDE held gets the mark; a press on its

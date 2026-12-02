@@ -81,10 +81,13 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
     int n;
     in_audio = 1;
     ev_drain();
-    while (plat_midi_in(&pkt)) {                    /* USB and the TRS jack: the clock (one-byte packets, CIN 0xF) */
-        uint32_t b = (pkt >> 8) & 0xFFu;
-        if ((pkt & 0x0Fu) == 0x0Fu && (b == 0xF8u || b == 0xFAu || b == 0xFBu || b == 0xFCu))
-            acid1_midi_in(&A, (uint8_t)b, fm1_ms);
+    while (plat_midi_in(&pkt)) {                    /* USB and the TRS jack, as USB-MIDI packets */
+        uint32_t b = (pkt >> 8) & 0xFFu, cin = pkt & 0x0Fu;
+        if (cin == 0x0Fu && (b == 0xF8u || b == 0xFAu || b == 0xFBu || b == 0xFCu))
+            acid1_midi_in(&A, (uint8_t)b, fm1_ms);   /* the clock (one-byte packets, CIN 0xF) */
+        else if (cin >= 0x8u && cin <= 0xEu && b >= 0x80u && b < 0xF0u)
+            acid1_midi_msg(&A, (uint8_t)b, (uint8_t)((pkt >> 16) & 0x7Fu),
+                           (uint8_t)(cin == 0xCu || cin == 0xDu ? 0u : (pkt >> 24) & 0x7Fu), fm1_ms);   /* notes, CCs, PC, bend */
     }
     acid1_poll(&A, fm1_ms);
     for (k = 0; k < HALF_FRAMES; k += REND_FRAMES) {
@@ -321,7 +324,8 @@ static void stats_frame(void)
 }
 
 /* ------------------------------------------------------------ the project --- */
-/* the 16 patterns, the knobs, the tempo and the wave, as one storage object (CRC'd, A/B copies: storage.c).
+/* the 16 patterns, the knobs, the tempo, the wave and the MIDI channel (in what was a spare byte, so older saves
+ * load as channel 1), as one storage object (CRC'd, A/B copies: storage.c).
  * Saved when it has changed and the sequencer is stopped (a flash erase stops the audio for a moment), or at once
  * on SAVE when stopped. The SAVE button lights while there are changes not yet saved. */
 #define PROJ_MAGIC 0x4A525031u                      /* "1PRJ" */
@@ -330,7 +334,7 @@ typedef struct {
     uint32_t magic;
     uint16_t version, size;
     float kv[NE], bpm;
-    uint8_t square, cur, res[2];
+    uint8_t square, cur, mchan, res;
     pattern_t pat[NPAT];
 } proj_t;
 static proj_t proj_saved, proj_now, proj_prev;
@@ -349,6 +353,7 @@ static void proj_take(proj_t *p)                    /* main loop: a snapshot of 
     p->bpm = A.bpm;
     p->square = (uint8_t)(A.p.square != 0);
     p->cur = (uint8_t)A.cur;
+    p->mchan = (uint8_t)A.mchan;
     memcpy(p->pat, A.pat, sizeof A.pat);
 }
 
@@ -368,6 +373,7 @@ static void project_load(void)                      /* before the audio starts *
             acid1_set_knob(&A, (int)r, proj_now.kv[r]);
         acid1_set_tempo(&A, proj_now.bpm);
         A.p.square = proj_now.square;
+        A.mchan = proj_now.mchan & 15u;
         memcpy(A.pat, proj_now.pat, sizeof A.pat);
         for (p = 0; p < NPAT; p++)
             if (A.pat[p].len < 1u || A.pat[p].len > SEQ_STEPS)

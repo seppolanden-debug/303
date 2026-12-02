@@ -37,6 +37,7 @@ enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
 #define BTN_SLIDE  B_SCL          /* the same for slide */
 #define BTN_MODE   B_REC          /* step mode <-> play-in mode */
 #define BTN_STRIP  B_ENV          /* the channel strip's page and back (only where the strip runs: the browser) */
+#define BTN_MIDI   B_GLO          /* held: the white keys set the MIDI channel (1-16); the screen shows what arrives */
 #define BTN_PAT    B_SEQ          /* held: the white keys are the 16 patterns. Press one: it plays next (after the
                                      current pattern's last step; at once when stopped). Hold one and press another:
                                      a copy onto the second. A step held, then this: the pattern ends at that step.
@@ -105,7 +106,22 @@ typedef struct {
                                           gain, Tuning its EQ tilt, K1-K4 drive, filter, blend, level */
     void (*strip)(void *state, fxp_t *p, float *buf, int n);
     void *strip_state;
+    /* MIDI in on one channel: notes play the voice (velocity over MIDI_ACC_VEL accents, a note overlapping the last
+     * slides), Program Change picks a pattern, CCs move the knobs (acid1_cc_map), pitch bend +-2 semitones */
+    int mchan;                         /* 0..15: channel 1..16 */
+    int mdown;                         /* BTN_MIDI held */
+    uint8_t mnote[8], mvel[8]; int mn; /* MIDI notes held, oldest first: the newest sounds */
+    float bend;                        /* semitones */
+    uint8_t mlast[3]; uint32_t mlast_ms; int mlast_n;   /* the last channel message seen on any channel (screen) */
 } acid1_t;
+
+#define MIDI_ACC_VEL 100               /* a note's velocity above this: an accent (the 303's accent is on or off) */
+#define MIDI_BEND 2.f                  /* pitch bend range, semitones */
+/* the CCs: the 303's knobs on Roland's numbers (the TB-3's cutoff 74, resonance 71, env mod 12, accent 16; decay 75
+ * as Roland's synths), then the strip's. role: a knob role, or -1; fx: an fx.h knob, or -1. */
+typedef struct { uint8_t cc; int8_t role, fx; const char *name; } acid1_cc_t;
+extern const acid1_cc_t acid1_cc_map[];
+extern const int acid1_cc_n;
 
 void acid1_init(acid1_t *a, float sr, const v303_quality_t *q);
 void acid1_button(acid1_t *a, int label, int down, uint32_t now_ms);
@@ -119,6 +135,9 @@ void acid1_set_knob(acid1_t *a, int role, float v);   /* 0..1, at once (restorin
 /* MIDI in: clock (0xF8), START (0xFA), CONTINUE (0xFB) and STOP (0xFC); other bytes are ignored. Call between
  * acid1_render calls; a tick counts from the start of the next block. */
 void acid1_midi_in(acid1_t *a, uint8_t byte, uint32_t now_ms);
+/* MIDI in, a channel message (status 0x80-0xEF, its data bytes; d2 0 for one-byte messages): on the channel set
+ * with BTN_MIDI, notes, CCs, Program Change and pitch bend; any channel's is shown while BTN_MIDI is held */
+void acid1_midi_msg(acid1_t *a, uint8_t st, uint8_t d1, uint8_t d2, uint32_t now_ms);
 void acid1_poll(acid1_t *a, uint32_t now_ms);   /* now and then: notices a clock that has stopped coming */
 int  acid1_midi_out(acid1_t *a, uint8_t *buf, int max);   /* the bytes to send since the last call */
 int  acid1_white_key(int step);         /* note key (0..26) of a step, and back: */

@@ -145,6 +145,68 @@ int main(void)
     check(!E.running, "STOP stops it");
     free(oi); free(oe);
 
+    /* --- MIDI in: the channel, notes (velocity accent, overlap slide), CCs, Program Change, pitch bend --- */
+    {
+        float buf[64];
+        acid1_init(&A, SR, &Q); A.no_preview = 1;
+        acid1_button(&A, BTN_MIDI, 1, ms); tap(&A, acid1_white_key(2), &ms); acid1_button(&A, BTN_MIDI, 0, ms); ms += 100;
+        check(A.mchan == 2 && A.held_step == -1 && !(A.step[2].flags & ST_NOTE), "GLO + key 3: MIDI channel 3, no step touched");
+        acid1_midi_msg(&A, 0x90, 45, 90, ms);               /* channel 1: not ours */
+        check(!A.voice.gate && A.mn == 0 && A.mlast_n == 1, "a note on another channel: ignored (but shown)");
+        acid1_midi_msg(&A, 0x92, 45, 90, ms);
+        check(A.voice.gate && A.voice.target == 45.f && !A.voice.gliding && A.voice.cur_acc == 0.f, "note 45, velocity 90: plays, no accent");
+        acid1_midi_msg(&A, 0x92, 48, 120, ms);
+        check(A.voice.target == 48.f && A.voice.gliding && A.voice.cur_acc == 1.f, "48 over it, velocity 120: slides in, accented");
+        acid1_midi_msg(&A, 0x82, 48, 0, ms);
+        check(A.voice.gate && A.voice.target == 45.f && A.voice.gliding, "48 let go: slides back to the 45 still held");
+        acid1_midi_msg(&A, 0x92, 45, 0, ms);
+        check(!A.voice.gate && A.mn == 0, "45 let go (note on, velocity 0): the gate closes");
+        acid1_midi_msg(&A, 0x92, 50, 100, ms);
+        check(A.voice.gate && !A.voice.gliding && A.voice.cur_acc == 0.f, "a fresh note at velocity 100: new envelope, no accent (over 100 accents)");
+        acid1_midi_msg(&A, 0x82, 50, 0, ms);
+        acid1_midi_msg(&A, 0xB2, 74, 127, ms); acid1_midi_msg(&A, 0xB2, 104, 64, ms); acid1_midi_msg(&A, 0xB2, 17, 0, ms);
+        acid1_midi_msg(&A, 0xB2, 23, 127, ms); acid1_midi_msg(&A, 0xB2, 70, 100, ms);
+        check(A.kv[KN_CUTOFF] == 1.f && A.kv[KN_TUNING] == 0.5f && A.fx.k[FX_DRIVE] == 0.f && A.fx.pedal == PEDAL_RAT && A.p.square,
+              "CC 74 cutoff, 104 tuning (64: the middle), 17 drive, 23 pedal, 70 square");
+        acid1_midi_msg(&A, 0xE2, 0x7F, 0x7F, ms);
+        acid1_render(&A, buf, 64);
+        check(fabsf(A.bend - 2.f) < 0.01f && fabsf(A.p.tune - 2.f) < 0.01f, "pitch bend fully up: +2 semitones");
+        acid1_midi_msg(&A, 0xE2, 0, 0x40, ms);
+        check(A.bend == 0.f, "pitch bend centred: 0");
+
+        /* Program Change: stopped, at once; playing, after the pattern; just after a loop starts, at once */
+        fill(&A, 0, 36); fill(&A, 1, 48); fill(&A, 2, 60);
+        acid1_midi_msg(&A, 0xC2, 1, 0, ms);
+        check(A.cur == 1 && A.next == -1, "stopped: Program Change 2 selects pattern 2");
+        acid1_midi_msg(&A, 0xC2, 0, 0, ms);
+        press(&A, B_PLAY, &ms);
+        run_steps(&A, 5, 64, NULL, NULL);
+        acid1_midi_msg(&A, 0xC2, 1, 0, ms);
+        check(A.cur == 0 && A.next == 1, "playing, mid-pattern: Program Change 2 queues pattern 2");
+        run_steps(&A, 12, 64, pos, pat);                /* steps 6-16, then pattern 2's first */
+        check(pat[10] == 0 && pos[10] == 15 && pat[11] == 1 && pos[11] == 0, "  it starts after pattern 1's last step");
+        run_steps(&A, 16, 64, NULL, NULL);              /* pattern 2 round once: its step 1 again */
+        acid1_render(&A, buf, 64);                      /* a little way into it */
+        acid1_midi_msg(&A, 0xC2, 2, 0, ms);
+        check(A.cur == 2 && A.next == -1 && A.pos == 0 && A.voice.target == 60.f && A.voice.gate,
+              "Program Change 3 just after the loop's first step: pattern 3 at once, its step 1 sounding");
+        run_steps(&A, 16, 64, NULL, NULL);
+        for (int i = 0; i < 40; i++) acid1_render(&A, buf, 64);   /* half way through step 1 */
+        acid1_midi_msg(&A, 0xC2, 0, 0, ms);
+        check(A.cur == 2 && A.next == 0, "the same, late in step 1: queued (a pattern later)");
+
+        /* notes held from MIDI keep the sequencer off the voice */
+        acid1_midi_msg(&A, 0x92, 30, 100, ms);
+        run_steps(&A, 3, 64, NULL, NULL);
+        check(A.voice.target == 30.f && A.voice.gate, "a MIDI note held while the pattern plays: the note keeps the voice");
+        acid1_midi_msg(&A, 0x82, 30, 0, ms);
+        run_steps(&A, 1, 64, NULL, NULL);
+        check(A.voice.target != 30.f, "let go: the pattern has it again at the next step");
+        acid1_midi_msg(&A, 0x92, 31, 100, ms);
+        acid1_midi_in(&A, 0xFC, ms);
+        check(A.mn == 0 && !A.voice.gate, "STOP clears notes left hanging");
+    }
+
     printf(fails ? "%d failed\n" : "all passed\n", fails);
     return fails ? 1 : 0;
 }
