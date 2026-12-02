@@ -41,7 +41,7 @@ void v303_init(v303_t *v, float sr, const v303_quality_t *q)
     v->sr = sr; v->fso = sr * (float)v->q.os;
     curve_den = 1.f - expf(-CURVE);
     curve_mean = 2.f * (1.f - curve_den / CURVE) / curve_den - 1.f;   /* mean of 2 curved(p) - 1 over 0..1 */
-    v->osc_norm = 1.f; v->makeup = 1.f;
+    v->osc_norm = 1.f; v->makeup = 1.f; v->res_gain = 1.f;
     v->note = v->target = 33.f;
     /* decimator: windowed sinc (Blackman), 16 taps per oversampling step, cutoff 0.92 x Nyquist of sr */
     v->firlen = 16 * v->q.os;
@@ -61,7 +61,7 @@ void v303_init(v303_t *v, float sr, const v303_quality_t *q)
 void v303_default_params(v303_params_t *p)
 {
     memset(p, 0, sizeof *p);
-    p->cutoff = 0.477f; p->resonance = 0.97f; p->envmod = 0.52f; p->decay = 0.75f; p->accent = 0.85f;
+    p->cutoff = 0.477f; p->resonance = 0.97f; p->envmod = 0.52f; p->decay = 0.3466f; p->accent = 0.85f;
     p->drive = 1.f; p->peak_max = 4000.f; p->acc_over = 0.8f; p->acc_grit = 1.5f; p->res_link = 0.5f;
     p->square = 0; p->meas = V303_M_ALL;
 }
@@ -70,8 +70,11 @@ void v303_set_params(v303_t *v, const v303_params_t *p)
 {
     v->p = *p;
     float sr = v->sr;
-    float dec_t = 0.2f + p->decay * 1.8f;
-    v->nd = expf(-1.f / (dec_t * 0.25f * sr));
+    /* the filter envelope's time constant. Measured on an Acidlab Bassline (2 Dec 2026, one note held with slides,
+     * the resonant peak tracked through each bar): 0.105 s fully left to about 0.92 s fully right. The earlier law
+     * (acid303.py) gave 0.05-0.5 s; its approved default, 0.3875 s, is now at DECAY 0.3466. */
+    float dec_tau = (p->meas & V303_M_DECAY) ? 0.105f + p->decay * 0.815f : (0.2f + p->decay * 1.8f) * 0.25f;
+    v->nd = expf(-1.f / (dec_tau * sr));
     v->ad = expf(-1.f / (0.2f * sr * 0.25f));
     v->k_fb = p->resonance * 1.05f * V303_KC;
     /* The filter stays where the cutoff puts it whatever the resonance, as in the circuit (the resonance pot only
@@ -80,6 +83,19 @@ void v303_set_params(v303_t *v, const v303_params_t *p)
      * sound gets brighter. (Earlier the base slid down with resonance, by up to 4.7x, to hold the peak at the knob's
      * frequency: at low cutoffs that cost 12-15 dB and made it darker.) R_OSC keeps resonance 0.97 as it was. */
     v->r_eff = V303_R_OSC;
+    /* Resonance and level. On the Bassline (cutoff at 12, env mod at 0) resonance from 0 to full costs 1.2 dB of
+     * level and gains 7.8 dB A-weighted: the peak adds, the body stays. Here the ladder's passband sinks with the
+     * feedback, about 10 dB on average, and at low resonance the output stage was driven up to 10 times harder
+     * than at 0.97 (its tanh peaking at 2.5-5 instead of 0.5). This gain, before that stage, gives the level back:
+     * 0 dB from resonance 0.9 up, so the approved 0.97 is untouched; at 0 it matches the Bassline (-8.1 dB
+     * A-weighted and +0.9 dB unweighted against full, the Bassline -7.8 and +1.2). In 0.1 steps of the knob. */
+    {
+        static const float RG[11] = { -10.58f, -7.59f, -5.63f, -4.22f, -3.10f, -2.20f, -1.48f, -0.86f, -0.38f, 0.f, 0.f };
+        float r = p->resonance * 10.f; if (r < 0.f) r = 0.f; if (r > 10.f) r = 10.f;
+        int i = (int)r; if (i > 9) i = 9;
+        float db = RG[i] + (r - (float)i) * (RG[i + 1] - RG[i]);
+        v->res_gain = (p->meas & V303_M_RESLVL) ? exp2f(db * 0.16609640f) : 1.f;   /* 10^(dB/20) */
+    }
     v->slide_c = expf(-1.f / (0.022f * sr));
     v->sw_ch = 1.f - expf(-1.f / (0.04f * sr)); v->sw_dc = expf(-1.f / (0.35f * sr));
     v->att = expf(-1.f / (0.002f * sr)); v->rel = expf(-1.f / (0.008f * sr));
@@ -333,7 +349,7 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
                 x += v->noise * 3.4641016f * ((float)(v->rng >> 8) * (1.f / 16777216.f) - 0.5f);
             }
             /* the diode ladder and the output stage, at the oversampled rate */
-            float y4 = (diode_step(v, x, gi) + v->thump * gi) * v->makeup;
+            float y4 = (diode_step(v, x, gi) + v->thump * gi) * v->makeup * v->res_gain;
             float gg = 1.f + p->acc_grit * acc_i;
             float sig = th(v, 1.8f * y4 * gg) / (1.f + 0.5f * p->acc_grit * acc_i);
             if (os == 1) { y_dec = sig; continue; }

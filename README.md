@@ -17,7 +17,13 @@ float-only FPU:
   sample (zero-delay feedback, Newton's method), oversampled 4x;
 - the 303's envelopes and accent: a short fixed decay for accents, the accent-sweep capacitor, the
   measured env-mod law, the amp envelope's 1.23 s decay, the output stage's filters (after Open303);
-- slides only on slid notes (an RC glide of about 60 ms), rock-stable pitch;
+- calibrated on an Acidlab Bassline (one held note, each knob through 5 positions, the resonant peak tracked
+  through every bar): DECAY's envelope runs 0.105 s to 0.92 s (it was 0.05 to 0.5), and resonance keeps the
+  level and the body as it does there (it used to cost up to 10 dB and overdrive the output stage at low
+  settings). The approved sound sits where it was: resonance 0.97 is untouched and DECAY's default moved to
+  0.35 to keep its envelope;
+- slides only on slid notes (an RC glide of about 60 ms), rock-stable pitch (the Bassline drifted 0.16 cents
+  in 2.4 minutes);
 - tuned by ear: a soft 4 kHz ceiling on the resonance peak, slower sweeps, and barking accents.
 
 Quality is a set of switches (oversampling 1/2/4, solver rounds, fast tanh, structured solve, control

@@ -32,7 +32,9 @@ typedef struct {
 #define V303_M_FBHP    8u         /*   the resonance-loop high-pass at 150 Hz (was an estimate, 120 Hz) */
 #define V303_M_OUT    16u         /*   the input high-pass at 44.5 Hz and the output stage's filters */
 #define V303_M_SQUARE 32u         /*   the square as measured (Open303: hard, 47/53, half level) */
-#define V303_M_ALL    63u
+#define V303_M_DECAY  64u         /*   DECAY's range as on an Acidlab Bassline: 0.105-0.92 s (was 0.05-0.5 s) */
+#define V303_M_RESLVL 128u        /*   resonance keeps the level, as on the Bassline (was up to 10 dB down) */
+#define V303_M_ALL    255u
 } v303_params_t;
 
 typedef struct {
@@ -49,7 +51,7 @@ typedef struct {
     v303_quality_t q;
     float sr, fso;                /* host rate, oversampled rate */
     /* derived from the knobs */
-    float k_fb, r_eff, gh, nd, ad, osc_norm, makeup;
+    float k_fb, r_eff, gh, nd, ad, osc_norm, makeup, res_gain;
     float slide_c, sw_ch, sw_dc, att, rel, a_osc, top, top2, sw_rate, sw_amt, inv_m44;
     float rc1, rc2, ampd_c, em_scaler, em_offset;          /* measured-behaviour coefficients */
     float sq_dc, sq_h2;                                     /* the measured square's mean and edge */
@@ -82,7 +84,8 @@ typedef struct {
     uint32_t rng;
 } v303_t;
 
-/* the sound approved by ear (30 Nov 2026): the knobs as last heard, all 5 measured behaviours on */
+/* the sound approved by ear (30 Nov 2026), the knobs as last heard, with every measured behaviour on (DECAY's
+ * default moved to keep that sound under the Bassline's range) */
 void v303_default_params(v303_params_t *p);
 void v303_init(v303_t *v, float sr, const v303_quality_t *q);
 void v303_set_params(v303_t *v, const v303_params_t *p);
