@@ -24,6 +24,10 @@ build/abphrase: host/abphrase.c $(CORE) core/*.h
 ab: build/abphrase
 	python3 tools/ab_imperfections.py
 
+build/fxdemo: host/fxdemo.c $(CORE) core/*.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Icore -o $@ host/fxdemo.c $(CORE) -lm
+
 build/fxtest: host/fxtest.c $(CORE) core/*.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Icore -o $@ host/fxtest.c $(CORE) -lm
