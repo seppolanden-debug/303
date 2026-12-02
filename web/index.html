@@ -313,7 +313,7 @@ function goLive(how) {
 function b64(s) { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; }
 function tryWorklet(url, bytes) {
   return ctx.audioWorklet.addModule(url).then(() => new Promise((ok, no) => {
-    const n = new AudioWorkletNode(ctx, 'acid1', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { wasm: bytes, os: S.os } });
+    const n = new AudioWorkletNode(ctx, 'acid1', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { wasm: bytes, os: S.os } });
     const t = setTimeout(() => no(new Error('the audio thread did not answer')), 4000);
     n.port.onmessage = ev => {
       const d = ev.data;
@@ -340,8 +340,8 @@ async function boot() {
   try {
     eng = new AcidEngine(bytes, ctx.sampleRate, S.os);
     await eng.ready;
-    const sp = ctx.createScriptProcessor(1024, 1, 1);
-    sp.onaudioprocess = e => eng.render(e.outputBuffer.getChannelData(0));
+    const sp = ctx.createScriptProcessor(1024, 1, 2);   /* both sides written: no up-mix left to the browser */
+    sp.onaudioprocess = e => { const o = e.outputBuffer, l = o.getChannelData(0); eng.render(l); o.getChannelData(1).set(l); };
     sp.connect(out);
     goLive('main');
   } catch (e) { err = String(e.message || e); $('stateTxt').textContent = 'This browser blocked the sound engine: ' + err; }
@@ -354,10 +354,11 @@ function ensureStart() {
   catch (e) { $('stateTxt').textContent = 'This browser has no Web Audio'; return; }
   ctx.resume().catch(() => {});
   out = ctx.createGain(); out.gain.value = volGain(S.vol);
+  out.channelCount = 2; out.channelCountMode = 'explicit';   /* the mono 303 as plain stereo, the same on both sides */
   const sh = ctx.createWaveShaper(); sh.curve = softClip(); sh.oversample = '2x';
   const an = ctx.createAnalyser(); an.fftSize = 2048;
   out.connect(sh); sh.connect(ctx.destination); sh.connect(an);
-  window.__acid = { ctx, an, get S() { return S; }, get mode() { return mode; }, get err() { return err; } };
+  window.__acid = { ctx, an, sh, get S() { return S; }, get mode() { return mode; }, get err() { return err; } };
   pending.push(...stateMsgs());
   $('stateTxt').textContent = 'Starting…';
   boot();
