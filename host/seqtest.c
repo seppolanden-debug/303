@@ -207,6 +207,28 @@ int main(void)
         check(A.mn == 0 && !A.voice.gate, "STOP clears notes left hanging");
     }
 
+    /* --- the settings page: GLO tapped opens it, held with a key sets the channel; K1 Character, Accent channel --- */
+    {
+        float buf[64];
+        acid1_init(&A, SR, &Q); A.no_preview = 1;
+        float cut0 = A.kv[KN_CUTOFF];
+        press(&A, BTN_MIDI, &ms);
+        check(A.page == PAGE_SETTINGS, "GLO tapped: the settings page (no strip needed)");
+        acid1_button(&A, BTN_MIDI, 1, ms); tap(&A, acid1_white_key(4), &ms); acid1_button(&A, BTN_MIDI, 0, ms); ms += 100;
+        check(A.page == PAGE_SETTINGS && A.mchan == 4, "GLO held + key 5: channel 5, the page stays");
+        acid1_encoder(&A, EN_ALGO, -1, ms); ms += 50;
+        check(A.mchan == 3, "Accent on the settings page: the channel down one");
+        check(A.character == 0.f, "Character starts at 0");
+        for (int i = 0; i < 400 && A.character < 0.5f; i++) { acid1_encoder(&A, EN_K1, 1, ms); ms += 200; }
+        acid1_render(&A, buf, 64);
+        float c = 4.f * A.character * A.character;
+        check(A.character >= 0.5f && fabsf(A.voice.asym[0] - 0.015f * c) < 1e-6f && fabsf(A.voice.thump - 0.5f * c * (float)Q.os / 4.f) < 1e-6f,
+              "knob 1 to half way: the listening test's B");
+        check(A.kv[KN_CUTOFF] == cut0, "the 303's cutoff untouched by knob 1 on this page");
+        press(&A, BTN_MIDI, &ms);
+        check(A.page == 0, "GLO tapped again: back to the 303");
+    }
+
     printf(fails ? "%d failed\n" : "all passed\n", fails);
     return fails ? 1 : 0;
 }

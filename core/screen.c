@@ -184,7 +184,7 @@ static void draw_top(cv_t *c, const acid1_t *a)
         if (a->page == 1) {
             int on = a->fx.pedal != PEDAL_OFF;
             text(c, 30, 6, &FONT_M, on ? fx_pedal_name(a->fx.pedal) : "NO PEDAL", on ? C_NOTE : C_N3);
-        } else text(c, 30, 6, &FONT_M, a->page == 2 ? "DIGITAL" : "MASTER", C_WHITE);
+        } else text(c, 30, 6, &FONT_M, a->page == 2 ? "DIGITAL" : a->page == 3 ? "MASTER" : "SETTINGS", C_WHITE);
         char *e = put_i(b, (int)(a->bpm + 0.5f));
         e = put_s(e, a->ext ? " EXT  P" : "  P");
         e = put_i(e, a->cur + 1);
@@ -507,9 +507,59 @@ static void draw_fx_knobs(cv_t *c, const acid1_t *a, uint32_t now)
     }
 }
 
+/* the settings page: each setting with its value and a line on what it does; K1 Character, Accent the channel */
+static void put_pct(char *b, float v) { put_s(put_i(b, (int)(v * 100.f + 0.5f)), " %"); }
+static const char *char_note(float v)
+{
+    return v < 0.005f ? "off: the approved sound" : v < 0.45f ? "a little" : v < 0.55f ? "the listening test's B"
+         : v < 0.95f ? "more than B" : "4 times B";
+}
+static void draw_settings(cv_t *c, const acid1_t *a)
+{
+    char b[24];
+    text(c, 10, 48, &FONT_S, "CHARACTER", C_WHITE);
+    put_pct(b, a->character);
+    text_r(c, 230, 48, &FONT_S, b, a->character > 0.005f ? C_NOTE : C_N3);
+    text(c, 10, 72, &FONT_XS, char_note(a->character), C_N3);
+    text_r(c, 230, 72, &FONT_XS, "knob 1", C_N2);
+    rect(c, 10, 92, 220, 6, C_N1); rect(c, 10, 92, (int)(a->character * 220.f + 0.5f), 6, C_NOTE);
+    rect(c, 120, 89, 1, 12, C_N3);                           /* B */
+    text(c, 10, 112, &FONT_S, "MIDI CHANNEL", C_WHITE);
+    put_i(b, a->mchan + 1);
+    text_r(c, 230, 112, &FONT_S, b, C_WHITE);
+    text(c, 10, 136, &FONT_XS, "or hold GLO and press a key", C_N3);
+    text_r(c, 230, 136, &FONT_XS, "Accent", C_N2);
+}
+static void draw_settings_knobs(cv_t *c, const acid1_t *a, uint32_t now)
+{
+    char b[24];
+    if (focus_on(a, now) && (a->focus == EN_K1 || a->focus == EN_ALGO)) {
+        int ch = a->focus == EN_K1;
+        text(c, 10, 174, &FONT_S, ch ? "CHARACTER" : "MIDI CHANNEL", C_WHITE);
+        text(c, 10, 196, &FONT_XS, ch ? char_note(a->character) : "1-16", C_N3);
+        if (ch) put_i(b, (int)(a->character * 100.f + 0.5f)); else put_i(b, a->mchan + 1);
+        text_r(c, 232, 166, &FONT_L, b, C_WHITE);
+        rect(c, 10, 222, 220, 8, C_N1);
+        rect(c, 10, 222, (int)((ch ? a->character : (float)a->mchan / 15.f) * 220.f + 0.5f), 8, C_NOTE);
+        return;
+    }
+    rect(c, 80, 172, 1, 62, C_N1);
+    for (int i = 0; i < 6; i++) {                             /* the knobs in their places; the free ones dark */
+        int x = i * 40, role = METER[i].role;
+        rect(c, x + 14, 172, 12, 42, C_N1);
+        float v = role == EN_K1 ? a->character : role == EN_ALGO ? (float)a->mchan / 15.f : -1.f;
+        if (v >= 0.f) { int h = (int)(v * 42.f + 0.5f); rect(c, x + 14, 214 - h, 12, h, C_NOTE); }
+        text_c(c, x + 20, 219, &FONT_XS, role == EN_K1 ? "CHAR" : role == EN_ALGO ? "MIDI" : "-", v >= 0.f ? C_N3 : C_N2);
+    }
+}
+
 static void draw_knobs(cv_t *c, const acid1_t *a, uint32_t now)
 {
-    if (a->page && !(focus_on(a, now) && a->focus == FOCUS_TEMPO)) { rect(c, 0, 164, SCR_W, 1, C_N1); draw_fx_knobs(c, a, now); return; }
+    if (a->page && !(focus_on(a, now) && a->focus == FOCUS_TEMPO)) {
+        rect(c, 0, 164, SCR_W, 1, C_N1);
+        if (a->page == PAGE_SETTINGS) draw_settings_knobs(c, a, now); else draw_fx_knobs(c, a, now);
+        return;
+    }
     char b[24];
     rect(c, 0, 164, SCR_W, 1, C_N1);
     if (focus_on(a, now)) {
@@ -575,6 +625,10 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
     r = mix32(r, (uint32_t)(layer ? a->acc_down + 2 * a->slide_down + 1 : 0));
     if (a->playin) { r = mix32(r, 0x100u + (uint32_t)a->write_pos); r = mix32(r, (uint32_t)(a->entry_oct + 8)); r = mix32(r, (uint32_t)blink_on(now)); }
     n = mix32(n, (uint32_t)a->page); n = mix32(n, (uint32_t)a->mdown);
+    if (a->page == PAGE_SETTINGS) {
+        uint32_t st = (uint32_t)(a->character * 1000.f) * 16u + (uint32_t)a->mchan;
+        r = mix32(r, st); n = mix32(n, st);
+    }
     if (a->page) {                                        /* the strip: the scope moves all the time */
         r = mix32(r, 0x55u + (uint32_t)a->fx.scope_w); r = mix32(r, (uint32_t)a->fx.pedal);
         r = mix32(r, (uint32_t)(a->fx.sel[FXS_MOD] * 8 + a->fx.sel[FXS_PUMP])); r = mix32(r, (uint32_t)(a->fx.m_comp * 10.f));
@@ -609,6 +663,6 @@ void screen_render(const acid1_t *a, uint32_t now, int y0, int h, uint16_t *px)
     cv_t c = { px, y0, y0 + h };
     rect(&c, 0, y0, SCR_W, h, C_BG);
     if (y0 < SCR_ZONE_Y[Z_TOP + 1]) draw_top(&c, a);
-    if (y0 < SCR_ZONE_Y[Z_ROLL + 1] && y0 + h > SCR_ZONE_Y[Z_ROLL]) { if (a->page) draw_strip(&c, a); else draw_roll(&c, a, now); }
+    if (y0 < SCR_ZONE_Y[Z_ROLL + 1] && y0 + h > SCR_ZONE_Y[Z_ROLL]) { if (a->page == PAGE_SETTINGS) draw_settings(&c, a); else if (a->page) draw_strip(&c, a); else draw_roll(&c, a, now); }
     if (y0 + h > SCR_ZONE_Y[Z_KNOBS]) draw_knobs(&c, a, now);
 }

@@ -39,7 +39,9 @@ enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
 #define BTN_STRIP  B_ENV          /* the channel strip's pages and back (only where the strip runs: the browser): */
 #define BTN_DIGI   B_EDIT         /*   ENV the drive page, EDIT the digital page, ARP the master page; the same */
 #define BTN_MASTER B_ARP          /*   button again goes back to the 303's knobs */
-#define BTN_MIDI   B_GLO          /* held: the white keys set the MIDI channel (1-16); the screen shows what arrives */
+#define BTN_MIDI   B_GLO          /* tapped: the settings page and back; held: the white keys set the MIDI channel
+                                      (1-16) and the screen shows what arrives */
+#define PAGE_SETTINGS 4            /* a->page: the settings page (every host: it needs no strip) */
 #define BTN_PAT    B_SEQ          /* held: the white keys are the 16 patterns. Press one: it plays next (after the
                                      current pattern's last step; at once when stopped). Hold one and press another:
                                      a copy onto the second. A step held, then this: the pattern ends at that step.
@@ -115,7 +117,12 @@ typedef struct {
     /* MIDI in on one channel: notes play the voice (velocity over MIDI_ACC_VEL accents, a note overlapping the last
      * slides), Program Change picks a pattern, CCs move the knobs (acid1_cc_map), pitch bend +-2 semitones */
     int mchan;                         /* 0..15: channel 1..16 */
-    int mdown;                         /* BTN_MIDI held */
+    int mdown, mused; uint32_t mdown_at; /* BTN_MIDI held; a key was used with it; since when */
+    /* the settings page (BTN_MIDI tapped): K1 Character, Accent the MIDI channel; the other knobs are free for
+     * whatever comes next */
+    float character;                   /* 0..1: 0 the approved sound; 0.5 the ladder's pairs a little unequal and
+                                          the cutoff's control leaking through (the listening test's B); 1 four
+                                          times that */
     uint8_t mnote[8], mvel[8]; int mn; /* MIDI notes held, oldest first: the newest sounds */
     float bend;                        /* semitones */
     uint8_t mlast[3]; uint32_t mlast_ms; int mlast_n;   /* the last channel message seen on any channel (screen) */

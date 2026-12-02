@@ -8,7 +8,7 @@
 static const int PN[16] = { 33, 33, 33, 45, -1, 36, 40, 33, 33, 45, 43, -1, 40, 36, 33, 33 };
 static const int PA[16] = { 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1 };
 static const int PS[16] = { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 };
-#define NSHOT 17
+#define NSHOT 19
 static uint16_t img[NSHOT][SCR_H * SCR_W];
 
 static void strip_cb(void *st, fxp_t *p, float *buf, int n) { fx_process((fx_t *)st, p, buf, n); }
@@ -76,6 +76,9 @@ int main(int argc, char **argv)
     for (int i = 0; i < 2 * 120; i++) acid1_render(&A, buf, 64);
     shoot(&A, t + 29000, 15);
     acid1_encoder(&A, EN_SELECT, 1, t + 29500); shoot(&A, t + 29600, 16);       /* the pump's beat */
+    acid1_button(&A, BTN_MIDI, 1, t + 30000); acid1_button(&A, BTN_MIDI, 0, t + 30100);   /* GLO tapped: settings */
+    A.character = .5f; shoot(&A, t + 31000, 17);
+    acid1_encoder(&A, EN_K1, 1, t + 31500); shoot(&A, t + 31600, 18);           /* Character turned */
     FILE *f = fopen(argc > 1 ? argv[1] : "screens.ppm", "wb");
     if (!f) return 1;
     fprintf(f, "P6\n%d %d\n255\n", SCR_W * NSHOT + 8 * (NSHOT - 1), SCR_H);

@@ -115,6 +115,11 @@ void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now)
         return;
     }
     a->focus = role; a->focus_ms = now;
+    if (a->page == PAGE_SETTINGS) {                       /* the settings page */
+        if (role == EN_K1) a->character = clampf(a->character + (float)clicks * click_size(a, role, clicks, now), 0.f, 1.f);
+        else if (role == EN_ALGO) { int ch = a->mchan + (clicks > 0 ? 1 : -1); a->mchan = ch < 0 ? 0 : ch > 15 ? 15 : ch; }
+        return;
+    }
     if (a->page) {                                        /* the strip's pages */
         static const int8_t FX_OF[FX_PAGES][NE] = {
             { -1, FX_GAIN, FX_TILT, FX_DRIVE, FX_FILTER, FX_BLEND, FX_LEVEL },
@@ -166,6 +171,7 @@ void acid1_key(acid1_t *a, int key, int down, uint32_t now)
     if (a->mdown) {                                       /* BTN_MIDI held: a white key is a MIDI channel */
         int ch = acid1_step_of_key(key);
         if (down && ch >= 0) a->mchan = ch;
+        a->mused = 1;
         return;
     }
     if (a->pat_down) {                                    /* BTN_PAT held: the white keys are the patterns */
@@ -256,7 +262,13 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
             a->page = a->page == pg ? 0 : pg; a->focus = -1;
         }
         return;
-    case BTN_MIDI: a->mdown = down; return;
+    case BTN_MIDI:                                        /* a tap: the settings page; held with a key: the channel */
+        if (down) { a->mdown = 1; a->mused = 0; a->mdown_at = now; }
+        else {
+            a->mdown = 0;
+            if (!a->mused && now - a->mdown_at < 600u) { a->page = a->page == PAGE_SETTINGS ? 0 : PAGE_SETTINGS; a->focus = -1; }
+        }
+        return;
     case BTN_MODE: if (down) { a->playin = !a->playin; a->write_pos = 0; a->last_written = -1; a->held_step = -1; a->acc_used = a->slide_used = 1; } return;
     case B_OCTDN: case B_OCTUP:
         if (!down) return;
@@ -500,6 +512,13 @@ void acid1_render(acid1_t *a, float *out, int n)
     for (int r = 0; r < NE; r++) a->ks[r] += (a->kv[r] - a->ks[r]) * c;
     apply_knobs(a, a->ks);
     v303_set_params(&a->voice, &a->p);
+    {   /* Character: the listening test's B at the half-way point, growing as its square (4 times B fully up). The
+         * thump rides on the filter's coefficient, which scales with 1 / oversampling: kept as heard at 4x. */
+        static const float AS[4] = { 1.0f, -0.7f, 0.85f, -0.55f };
+        float ch = 4.f * a->character * a->character;
+        for (int j = 0; j < 4; j++) a->voice.asym[j] = 0.015f * ch * AS[j];
+        a->voice.thump = 0.5f * ch * (float)a->voice.q.os * 0.25f;
+    }
     if (a->strip) {                                       /* the pump's beat: where the sequencer is, in beats */
         a->fx.run = a->running && a->nsteps > 0;
         a->fx.beat_inc = 1.f / (4.f * a->step_len);
@@ -573,7 +592,7 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     if (a->acc_down) btn_led[BTN_ACC] = LED_FULL;
     if (a->slide_down) btn_led[BTN_SLIDE] = LED_FULL;
     if (a->pat_down) btn_led[BTN_PAT] = LED_FULL;
-    if (a->page) btn_led[a->page == 1 ? BTN_STRIP : a->page == 2 ? BTN_DIGI : BTN_MASTER] = LED_FULL;
+    if (a->page) btn_led[a->page == 1 ? BTN_STRIP : a->page == 2 ? BTN_DIGI : a->page == 3 ? BTN_MASTER : BTN_MIDI] = LED_FULL;
     if (a->mdown) btn_led[BTN_MIDI] = LED_FULL;
     if (!a->pat_down && a->next >= 0) btn_led[BTN_PAT] = blink_on ? LED_FULL : LED_OFF;   /* a pattern is queued */
 }

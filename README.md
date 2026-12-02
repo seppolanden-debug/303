@@ -46,10 +46,20 @@ CONTINUE, STOP; the tempo read from the tick spacing, EXT on the screen) and, on
 tempo. `build/seqtest` checks all of this; clock in at 120 BPM plays sample for sample like the internal
 clock at 120.
 
+### Settings (GLO tapped; every host, the FM-1 too)
+
+A tap on GLO opens the settings page and another goes back; GLO held with a key still sets the MIDI
+channel. Knob 1 is Character: at 0 the approved sound, bit for bit; turning it up makes each ladder
+stage's pair a little unequal (tanh(v) + a (1 - tanh(v)^2), in the Newton solve with its slope) and lets
+the cutoff's control leak into the output (a soft thump), growing as the square of the knob: half way is
+the listening test's B (December 2026: a touch more presence, about +0.7 dB at 1.3-2.5 kHz and +1.5 dB
+above 5 kHz), fully up four times that. It costs nothing measurable. Accent there steps the MIDI channel.
+The other knobs are free for settings to come. Both save with the project.
+
 ### MIDI in (the FM-1; USB or the 3.5 mm jack)
 
-ACID-1 listens on one channel, 1 to 16: hold GLO and press white key 1-16 to set it (saved with the
-project). While GLO is held, the top line shows the channel and the last message that arrived on any
+ACID-1 listens on one channel, 1 to 16: hold GLO and press white key 1-16 to set it, or turn Accent on
+the settings page (saved with the project). While GLO is held, the top line shows the channel and the last message that arrived on any
 channel (one on another channel is marked "ch n", in grey), and the knobs' labels become their CC numbers.
 
 | MIDI | ACID-1 |

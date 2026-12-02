@@ -324,8 +324,8 @@ static void stats_frame(void)
 }
 
 /* ------------------------------------------------------------ the project --- */
-/* the 16 patterns, the knobs, the tempo, the wave and the MIDI channel (in what was a spare byte, so older saves
- * load as channel 1), as one storage object (CRC'd, A/B copies: storage.c).
+/* the 16 patterns, the knobs, the tempo, the wave, the MIDI channel and Character (in what were spare bytes, so
+ * older saves load as channel 1 and Character 0), as one storage object (CRC'd, A/B copies: storage.c).
  * Saved when it has changed and the sequencer is stopped (a flash erase stops the audio for a moment), or at once
  * on SAVE when stopped. The SAVE button lights while there are changes not yet saved. */
 #define PROJ_MAGIC 0x4A525031u                      /* "1PRJ" */
@@ -334,7 +334,7 @@ typedef struct {
     uint32_t magic;
     uint16_t version, size;
     float kv[NE], bpm;
-    uint8_t square, cur, mchan, res;
+    uint8_t square, cur, mchan, character;        /* character: 0..255 for 0..1 */
     pattern_t pat[NPAT];
 } proj_t;
 static proj_t proj_saved, proj_now, proj_prev;
@@ -354,6 +354,7 @@ static void proj_take(proj_t *p)                    /* main loop: a snapshot of 
     p->square = (uint8_t)(A.p.square != 0);
     p->cur = (uint8_t)A.cur;
     p->mchan = (uint8_t)A.mchan;
+    p->character = (uint8_t)(A.character * 255.f + 0.5f);
     memcpy(p->pat, A.pat, sizeof A.pat);
 }
 
@@ -374,6 +375,7 @@ static void project_load(void)                      /* before the audio starts *
         acid1_set_tempo(&A, proj_now.bpm);
         A.p.square = proj_now.square;
         A.mchan = proj_now.mchan & 15u;
+        A.character = (float)proj_now.character * (1.f / 255.f);
         memcpy(A.pat, proj_now.pat, sizeof A.pat);
         for (p = 0; p < NPAT; p++)
             if (A.pat[p].len < 1u || A.pat[p].len > SEQ_STEPS)

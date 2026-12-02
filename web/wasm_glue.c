@@ -73,3 +73,7 @@ EXPORT(set_fx_sel) void w_set_fx_sel(int i, int v)
 }
 EXPORT(fx_knob) float w_fx_knob(int i) { return (i >= 0 && i < NFX) ? A.fx.k[i] : 0.f; }
 EXPORT(set_fx_knob) void w_set_fx_knob(int i, float v) { if (i >= 0 && i < NFX) A.fx.k[i] = v < 0.f ? 0.f : v > 1.f ? 1.f : v; }
+/* the settings page: Character */
+EXPORT(character) float w_character(void) { return A.character; }
+EXPORT(set_character) void w_set_character(float v) { A.character = v < 0.f ? 0.f : v > 1.f ? 1.f : v; }
+EXPORT(mchan) int w_mchan(void) { return A.mchan; }

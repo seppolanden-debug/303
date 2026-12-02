@@ -83,6 +83,11 @@ T = 7800; check(e.screen() !== null, 'back to the meters after 1.5 s');
   const o2 = new Float32Array(48000 * 2); e.render(o2);
   let p3 = 0; for (const v of o2) p3 = Math.max(p3, Math.abs(v));
   check(o2.every(Number.isFinite) && p3 > 0.1 && p3 <= 3.41, `everything on at once: finite, peak ${p3.toFixed(2)}`);
+  // the settings page: GLO (5) tapped; knob 1 (r 3) is Character
+  T = 9500; e.handle({ t: 'btn', l: 5, d: 1 }); T = 9550; e.handle({ t: 'btn', l: 5, d: 0 });
+  e.handle({ t: 'enc', r: 3, c: 20 });
+  s = e.status();
+  check(s.page === 4 && s.character > 0 && Math.abs(s.k[3] - 0.477) < 1e-6, `Settings: its page, Character ${s.character.toFixed(2)}, cutoff untouched`);
 }
 const again = (await demo(48000, 4)).out;
 check(again.every((v, i) => v === out[i]), 'two renders of the demo are identical');
