@@ -87,6 +87,13 @@ typedef struct {
 /* the sound approved by ear (30 Nov 2026), the knobs as last heard, with every measured behaviour on (DECAY's
  * default moved to keep that sound under the Bassline's range) */
 void v303_default_params(v303_params_t *p);
+/* a DECAY saved before the Bassline calibration (2 Dec 2026), moved to where it sounds the same now:
+ * the old law gave 0.05 + 0.45 d seconds, the new 0.105 + 0.815 d (the old below 0.105 s lands on 0) */
+static inline float v303_decay_from_old(float d)
+{
+    float n = (0.05f + 0.45f * d - 0.105f) / 0.815f;
+    return n < 0.f ? 0.f : n > 1.f ? 1.f : n;
+}
 void v303_init(v303_t *v, float sr, const v303_quality_t *q);
 void v303_set_params(v303_t *v, const v303_params_t *p);
 /* a note starts; slide = 1 when the step before had SLIDE (no retrigger, the pitch glides) */
