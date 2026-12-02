@@ -17,6 +17,13 @@ build/screenshot: host/screenshot.c $(CORE) core/*.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Icore -o $@ host/screenshot.c $(CORE) -lm
 
+build/abphrase: host/abphrase.c $(CORE) core/*.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Icore -o $@ host/abphrase.c $(CORE) -lm
+
+ab: build/abphrase
+	python3 tools/ab_imperfections.py
+
 build/fxtest: host/fxtest.c $(CORE) core/*.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Icore -o $@ host/fxtest.c $(CORE) -lm

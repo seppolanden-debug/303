@@ -75,6 +75,11 @@ typedef struct {
     float hist[2 * V303_FIRLEN];
     int   hpos;
     long  newton_rounds;          /* diagnostics */
+    /* analog imperfections, all 0 by default (the approved sound): under test, not yet on any page */
+    float asym[4];                /* each ladder stage's pair unequal: tanh(v) + a (1 - tanh(v)^2), even harmonics */
+    float thump;                  /* control feedthrough: the cutoff's control leaks into the output (a soft thump) */
+    float noise;                  /* noise at the filter's input (RMS), gated by the VCA like the oscillator */
+    uint32_t rng;
 } v303_t;
 
 /* the sound approved by ear (30 Nov 2026): the knobs as last heard, all 5 measured behaviours on */

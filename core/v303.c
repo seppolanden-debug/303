@@ -33,6 +33,7 @@ static inline float curved(float p)                /* (1 - e^(-c p)) / (1 - e^(-
 void v303_init(v303_t *v, float sr, const v303_quality_t *q)
 {
     memset(v, 0, sizeof *v);
+    v->rng = 0x9E3779B9u;
     v->q = *q;
     if (v->q.os != 1 && v->q.os != 2 && v->q.os != 4) v->q.os = 4;
     if (v->q.newton_max < 1) v->q.newton_max = 1;
@@ -134,17 +135,26 @@ void v303_set_step_accent(v303_t *v, float accent) { v->cur_acc = accent; }
 /* ---------------------------------------------------------------- filter --- */
 /* (T/2) f(s, x) of the diode ladder (see diode303.c), and optionally the Jacobian's terms */
 typedef struct { float d0, d1, d2, d3; } dterm_t;
+/* one stage's pair: tanh, or with the pair unequal (a != 0) tanh(x) + a (1 - tanh(x)^2); d its slope */
+static inline float stage(const v303_t *v, float x, float a, float *d)
+{
+    float h = th(v, x), q = 1.f - h * h;
+    if (a == 0.f) { *d = q; return h; }
+    *d = q * (1.f - 2.f * a * h);
+    return h + a * q;
+}
 static inline void fhat(const v303_t *v, const float s[5], float x, float g, float f[5], dterm_t *dt)
 {
-    float k = v->k_fb, a1 = V303_A1;
+    float k = v->k_fb, a1 = V303_A1, d0, d1, d2, d3;
     float u = x - k * (s[3] - s[4]);
-    float t0 = th(v, u - s[0]), t1 = th(v, s[0] - s[1]), t2 = th(v, s[1] - s[2]), t3 = th(v, s[2] - s[3]);
+    float t0 = stage(v, u - s[0], v->asym[0], &d0), t1 = stage(v, s[0] - s[1], v->asym[1], &d1);
+    float t2 = stage(v, s[1] - s[2], v->asym[2], &d2), t3 = stage(v, s[2] - s[3], v->asym[3], &d3);
     f[0] = g * a1 * (t0 - t1);
     f[1] = g * (t1 - t2);
     f[2] = g * (t2 - t3);
     f[3] = g * t3;
     f[4] = v->gh * (s[3] - s[4]);
-    if (dt) { dt->d0 = 1.f - t0 * t0; dt->d1 = 1.f - t1 * t1; dt->d2 = 1.f - t2 * t2; dt->d3 = 1.f - t3 * t3; }
+    if (dt) { dt->d0 = d0; dt->d1 = d1; dt->d2 = d2; dt->d3 = d3; }
 }
 
 /* M d = r with M = I - J: the general way (Gaussian elimination with partial pivoting) */
@@ -318,8 +328,12 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
             } else o = th(v, 6.f * (saw - 0.06f)) + 0.15f * saw;     /* the earlier, softer square */
             float hp = a_osc * (v->osc_y1 + o - v->osc_x1); v->osc_x1 = o; v->osc_y1 = hp;
             float x = 0.5f * p->drive * hp * v->osc_norm * (1.f + p->acc_grit * acc_i);
+            if (v->noise > 0.f) {                         /* white noise (uniform, RMS v->noise) into the filter */
+                v->rng ^= v->rng << 13; v->rng ^= v->rng >> 17; v->rng ^= v->rng << 5;
+                x += v->noise * 3.4641016f * ((float)(v->rng >> 8) * (1.f / 16777216.f) - 0.5f);
+            }
             /* the diode ladder and the output stage, at the oversampled rate */
-            float y4 = diode_step(v, x, gi) * v->makeup;
+            float y4 = (diode_step(v, x, gi) + v->thump * gi) * v->makeup;
             float gg = 1.f + p->acc_grit * acc_i;
             float sig = th(v, 1.8f * y4 * gg) / (1.f + 0.5f * p->acc_grit * acc_i);
             if (os == 1) { y_dec = sig; continue; }
