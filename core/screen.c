@@ -181,8 +181,10 @@ static void draw_top(cv_t *c, const acid1_t *a)
     if (a->running) for (int i = 0; i < 14; i++) rect(c, 10, 13 + i, (i < 7 ? i : 13 - i) + 1, 1, C_WHITE);
     else rect(c, 10, 14, 12, 12, C_N3);
     if (a->page) {                                        /* the strip: the pedal, then the tempo and pattern */
-        int on = a->fx.pedal != PEDAL_OFF;
-        text(c, 30, 6, &FONT_M, on ? fx_pedal_name(a->fx.pedal) : "NO PEDAL", on ? C_NOTE : C_N3);
+        if (a->page == 1) {
+            int on = a->fx.pedal != PEDAL_OFF;
+            text(c, 30, 6, &FONT_M, on ? fx_pedal_name(a->fx.pedal) : "NO PEDAL", on ? C_NOTE : C_N3);
+        } else text(c, 30, 6, &FONT_M, a->page == 2 ? "DIGITAL" : "MASTER", C_WHITE);
         char *e = put_i(b, (int)(a->bpm + 0.5f));
         e = put_s(e, a->ext ? " EXT  P" : "  P");
         e = put_i(e, a->cur + 1);
@@ -264,9 +266,8 @@ static void draw_roll(cv_t *c, const acid1_t *a, uint32_t now)
 }
 
 /* the strip page's middle: the output as a scope (left), the pedal, mixer and limiter meters (right) */
-static void meter(cv_t *c, int x, int y, const char *label, const char *val, float v, float mark, uint16_t col, uint16_t over)
+static void meter_w(cv_t *c, int x, int y, int W, const char *label, const char *val, float v, float mark, uint16_t col, uint16_t over)
 {
-    const int W = 92;
     text(c, x, y, &FONT_XS, label, C_N3);
     text_r(c, x + W, y, &FONT_XS, val, C_WHITE);
     rect(c, x, y + 18, W, 8, C_N1);
@@ -277,12 +278,14 @@ static void meter(cv_t *c, int x, int y, const char *label, const char *val, flo
     else rect(c, x, y + 18, w, 8, col);
     if (mark > 0.f) rect(c, x + m, y + 15, 1, 14, C_N3);
 }
+static void meter(cv_t *c, int x, int y, const char *label, const char *val, float v, float mark, uint16_t col, uint16_t over)
+{ meter_w(c, x, y, 92, label, val, v, mark, col, over); }
 
-static void draw_strip(cv_t *c, const acid1_t *a)
+/* the output as a scope, left of x = 132: 2 samples a column, from the first rising zero crossing in the older
+ * part of the ring */
+static void scope(cv_t *c, const fxp_t *p)
 {
-    const fxp_t *p = &a->fx;
     const int X0 = 8, CW = 124, MID = 102, AMP = 54;
-    /* scope: 2 samples a column, from the first rising zero crossing in the older part of the ring */
     int n = FX_SCOPE, start = p->scope_w;                     /* the oldest sample */
     int span = 2 * CW, look = n - span, at = 0;
     for (int i = 1; i < look; i++) {
@@ -301,9 +304,30 @@ static void draw_strip(cv_t *c, const acid1_t *a)
         rect(c, X0 + x, lo, 1, hi - lo + 1, C_NOTE);
         py = y1;
     }
-    /* meters */
+}
+
+/* which parts of the chain are doing something */
+enum { CH_303, CH_DRIVE, CH_CRUSH, CH_FILTER, CH_MOD, CH_COMP, CH_PUMP, CH_LIMIT, NCH };
+static int chain_on(const fxp_t *p, int i)
+{
+    const float *k = p->k;
+    float dt = k[FX_TILT] - 0.5f, dj = k[FX_DJF] - 0.5f;
+    switch (i) {
+    case CH_DRIVE: return p->pedal != PEDAL_OFF || k[FX_GAIN] > 0.002f || dt > 0.004f || dt < -0.004f;
+    case CH_CRUSH: return k[FX_BITS] > 0.002f || k[FX_RATE] > 0.002f;
+    case CH_FILTER: return dj > 0.004f || dj < -0.004f;
+    case CH_MOD: return p->sel[FXS_MOD] != MOD_OFF;
+    case CH_COMP: return k[FX_COMP] > 0.002f;
+    case CH_PUMP: return p->sel[FXS_PUMP] != PUMP_OFF && k[FX_PUMPAMT] > 0.002f;
+    default: return 1;
+    }
+}
+
+static void draw_drive(cv_t *c, const fxp_t *p)
+{
     char b[16];
     const int MX = 140;
+    scope(c, p);
     if (p->pedal == PEDAL_OFF) { text(c, MX, 48, &FONT_XS, "PEDAL", C_N3); text_r(c, MX + 92, 48, &FONT_XS, "off", C_N3); rect(c, MX, 66, 92, 8, C_N1); }
     else {
         put_s(put_i(b, (int)(p->m_rat * 100.f + 0.5f)), " %");
@@ -317,6 +341,68 @@ static void draw_strip(cv_t *c, const acid1_t *a)
     meter(c, MX, 124, "LIMIT", p->m_gr > 0.05f ? b : "0", p->m_gr / 12.f, 0.f, C_SLIDE, C_SLIDE);
 }
 
+static char *put_hz(char *b, float hz)                       /* "800", "13.2k" */
+{
+    if (hz < 999.5f) return put_i(b, (int)(hz + 0.5f));
+    return put_s(put_fixed(b, hz * 0.001f, hz < 9950.f ? 1 : 0, 0), "k");
+}
+
+static void draw_digital(cv_t *c, const acid1_t *a)
+{
+    const fxp_t *p = &a->fx;
+    char b[24], *e;
+    const int MX = 140;
+    scope(c, p);
+    int on = chain_on(p, CH_CRUSH);
+    if (on) {
+        e = put_s(put_fixed(b, fx_bits(p->k[FX_BITS]), 0, 0), " bit ");
+        put_hz(e, fx_rate_hz(p->k[FX_RATE], a->sr));
+    } else put_s(b, "off");
+    meter(c, MX, 48, "CRUSH", b, 0.5f * (p->k[FX_BITS] + p->k[FX_RATE]), 0.f, on ? C_NOTE : C_N2, C_NOTE);
+    on = chain_on(p, CH_FILTER);
+    if (on) put_hz(put_s(b, p->k[FX_DJF] < 0.5f ? "LP " : "HP "), fx_djf_hz(p->k[FX_DJF]));
+    else put_s(b, "off");
+    text(c, MX, 86, &FONT_XS, "FILTER", C_N3); text_r(c, MX + 92, 86, &FONT_XS, b, C_WHITE);
+    rect(c, MX, 104, 92, 8, C_N1);
+    {   int w = (int)((p->k[FX_DJF] - 0.5f) * 92.f);
+        if (w >= 0) rect(c, MX + 46, 104, w + 1, 8, on ? C_NOTE : C_N2); else rect(c, MX + 46 + w, 104, -w, 8, on ? C_NOTE : C_N2);
+        rect(c, MX + 45, 101, 2, 14, C_N3); }
+    int m = p->sel[FXS_MOD];
+    if (m != MOD_OFF) put_s(put_fixed(b, fx_mrate_hz(p->k[FX_MRATE]), 2, 0), " Hz"); else put_s(b, "off");
+    meter(c, MX, 124, m != MOD_OFF ? fx_mod_name(m) : "MOD", b, p->k[FX_MDEPTH], 0.f, m != MOD_OFF ? C_SLIDE : C_N2, C_SLIDE);
+}
+
+static void draw_master(cv_t *c, const fxp_t *p)
+{
+    static const char *const NAME[NCH] = { "303", "DRIVE", "CRUSH", "FILTER", "MOD", "COMP", "PUMP", "LIMIT" };
+    char b[16];
+    const int BW = 52, BH = 24, Y1 = 46, Y2 = 86;
+    for (int i = 0; i < NCH; i++) {                           /* the chain, in two rows of four */
+        int row = i / 4, x = 6 + (i % 4) * 58, y = row ? Y2 : Y1, on = chain_on(p, i);
+        const char *nm = i == CH_MOD && p->sel[FXS_MOD] != MOD_OFF ? fx_mod_name(p->sel[FXS_MOD]) : NAME[i];
+        if (on) rect(c, x, y, BW, BH, C_N1);
+        frame(c, x, y, BW, BH, on ? (i == CH_303 ? C_N3 : C_NOTE) : C_N2);
+        text_c(c, x + BW / 2, y + 5, &FONT_XS, nm, on ? C_WHITE : C_N3);
+        if (i % 4 != 3) rect(c, x + BW, y + BH / 2, 6, 1, C_N3);     /* to the next */
+    }
+    rect(c, 6 + 3 * 58 + BW / 2, Y1 + BH, 1, 8, C_N3);              /* the end of the first row ... */
+    rect(c, 6 + BW / 2, Y1 + BH + 8, 3 * 58 + 1, 1, C_N3);           /* ... back across ... */
+    rect(c, 6 + BW / 2, Y1 + BH + 8, 1, Y2 - Y1 - BH - 8, C_N3);     /* ... into the second */
+    put_fixed(b, -p->m_comp, 1, 0);                          /* gain reduction, dB */
+    meter_w(c, 6, 124, 70, "COMP", p->m_comp > 0.05f ? b : "0", p->m_comp / 24.f, 0.f, C_ACC, C_ACC);
+    put_fixed(b, -p->m_pump, 1, 0);
+    meter_w(c, 84, 124, 70, "PUMP", p->m_pump > 0.05f ? b : "0", p->m_pump / 18.f, 0.f, C_SLIDE, C_SLIDE);
+    put_fixed(b, -p->m_gr, 1, 0);
+    meter_w(c, 162, 124, 70, "LIMIT", p->m_gr > 0.05f ? b : "0", p->m_gr / 12.f, 0.f, C_SLIDE, C_SLIDE);
+}
+
+static void draw_strip(cv_t *c, const acid1_t *a)
+{
+    if (a->page == 1) draw_drive(c, &a->fx);
+    else if (a->page == 2) draw_digital(c, a);
+    else draw_master(c, &a->fx);
+}
+
 /* BTN_MIDI held: each knob's label becomes its CC number (acid1_cc_map), for setting up a sequencer */
 static const char *cc_label(char *b, const acid1_t *a, int role, int fx, const char *label)
 {
@@ -326,62 +412,98 @@ static const char *cc_label(char *b, const acid1_t *a, int role, int fx, const c
     return label;
 }
 
-/* the strip's knobs, in the order they sit: Accent and Tuning on the left, K1-K4 on the right */
-static const struct { int role, fx; const char *label, *name; } FXM[6] = {
-    { EN_ALGO, FX_GAIN, "GAIN", "BX GAIN" }, { EN_PRESET, FX_TILT, "TILT", "EQ TILT" }, { EN_K1, FX_DRIVE, "DRIVE", "DRIVE" },
-    { EN_K2, FX_FILTER, "FILT", "FILTER" }, { EN_K3, FX_BLEND, "BLEND", "BLEND" }, { EN_K4, FX_LEVEL, "LEVEL", "LEVEL" } };
+/* the strip's knobs, a page at a time, in the order they sit: Accent and Tuning on the left, K1-K4 on the right */
+typedef struct { int role, fx; const char *label, *name; } fxm_t;
+static const fxm_t FXM[FX_PAGES][6] = {
+    { { EN_ALGO, FX_GAIN, "GAIN", "BX GAIN" }, { EN_PRESET, FX_TILT, "TILT", "EQ TILT" }, { EN_K1, FX_DRIVE, "DRIVE", "DRIVE" },
+      { EN_K2, FX_FILTER, "FILT", "FILTER" }, { EN_K3, FX_BLEND, "BLEND", "BLEND" }, { EN_K4, FX_LEVEL, "LEVEL", "LEVEL" } },
+    { { EN_ALGO, FX_BITS, "BITS", "CRUSH BITS" }, { EN_PRESET, FX_RATE, "RATE", "CRUSH RATE" }, { EN_K1, FX_DJF, "DJ", "DJ FILTER" },
+      { EN_K2, FX_DJRES, "RES", "FILTER RES" }, { EN_K3, FX_MRATE, "SPEED", "MOD SPEED" }, { EN_K4, FX_MDEPTH, "DEPTH", "MOD DEPTH" } },
+    { { EN_ALGO, FX_COMP, "COMP", "COMPRESSION" }, { EN_PRESET, FX_PUMPAMT, "PUMP", "PUMP" }, { EN_K1, FX_ATT, "ATT", "ATTACK" },
+      { EN_K2, FX_REL, "REL", "RELEASE" }, { EN_K3, FX_PMIX, "MIX", "PARALLEL MIX" }, { EN_K4, FX_OUT, "OUT", "OUTPUT" } } };
+
+static int fx_bipolar(int fx) { return fx == FX_TILT || fx == FX_DJF || fx == FX_OUT; }
+static int fx_dim(const fxp_t *p, int fx)                     /* a knob whose part is switched off */
+{
+    if (fx >= FX_DRIVE && fx <= FX_LEVEL) return p->pedal == PEDAL_OFF;
+    if (fx == FX_MRATE || fx == FX_MDEPTH) return p->sel[FXS_MOD] == MOD_OFF;
+    if (fx == FX_DJRES) return !chain_on(p, CH_FILTER);
+    if (fx == FX_ATT || fx == FX_REL || fx == FX_PMIX) return p->k[FX_COMP] <= 0.002f;
+    if (fx == FX_PUMPAMT) return p->sel[FXS_PUMP] == PUMP_OFF;
+    return 0;
+}
+
+/* a knob's value as the screen says it: the number (big) and its unit */
+static const char *fx_value(char *b, const acid1_t *a, int fx, float v)
+{
+    switch (fx) {
+    case FX_GAIN:   put_fixed(b, fx_gain_db(v), 1, 1); return "dB trim";
+    case FX_TILT:   put_fixed(b, fx_tilt_db(v), 1, 1); return "dB at 10 kHz";
+    case FX_DRIVE:  put_fixed(b, fx_drive_db(v), 0, 1); return "dB gain, top";
+    case FX_FILTER: put_i(b, (int)(fx_filter_hz(v) + 0.5f)); return "Hz corner";
+    case FX_BLEND:  put_i(b, (int)(v * 100.f + 0.5f)); return "% pedal";
+    case FX_LEVEL: { float d = fx_level_db(v); if (d < -60.f) put_s(b, "-"); else put_fixed(b, d, 1, 0); return "dB volume"; }
+    case FX_BITS:   put_fixed(b, fx_bits(v), 1, 0); return v > 0.002f ? "bits" : "bits: off";
+    case FX_RATE:   put_i(b, (int)(fx_rate_hz(v, a->sr) + 0.5f)); return v > 0.002f ? "Hz held" : "Hz: off";
+    case FX_DJF: { float d = v - 0.5f;
+                   if (d < 0.004f && d > -0.004f) { put_s(b, "-"); return "off: the middle"; }
+                   put_i(b, (int)(fx_djf_hz(v) + 0.5f)); return d < 0.f ? "Hz low-pass" : "Hz high-pass"; }
+    case FX_DJRES:  put_fixed(b, fx_djq(v), 1, 0); return "Q";
+    case FX_MRATE:  put_fixed(b, fx_mrate_hz(v), 2, 0); return "Hz";
+    case FX_MDEPTH: put_i(b, (int)(v * 100.f + 0.5f)); return "% depth";
+    case FX_COMP:   put_fixed(b, fx_comp_db(v), 1, 0); return "dB threshold";
+    case FX_PUMPAMT: put_fixed(b, -fx_pump_db(v), 1, 0); return "dB duck";
+    case FX_ATT:    put_fixed(b, fx_att_ms(v), 1, 0); return "ms attack";
+    case FX_REL:    put_i(b, (int)(fx_rel_ms(v) + 0.5f)); return "ms release";
+    case FX_PMIX:   put_i(b, (int)(v * 100.f + 0.5f)); return "% compressed";
+    default:        put_fixed(b, fx_out_db(v), 1, 1); return "dB output";
+    }
+}
 
 static void draw_fx_knobs(cv_t *c, const acid1_t *a, uint32_t now)
 {
     char b[24];
     const fxp_t *p = &a->fx;
+    const fxm_t *M = FXM[a->page - 1];
     if (focus_on(a, now) && a->focus != FOCUS_TEMPO) {
         int r = a->focus, i = -1;
-        for (int j = 0; j < 6; j++) if (FXM[j].role == r) i = j;
-        const char *name = "PEDAL", *unit = "a click a pedal";
-        float bar = 0.f; int bip = 0;
-        if (i < 0) {                                          /* Select: the pedal */
-            text(c, 10, 174, &FONT_S, name, C_WHITE);
-            text(c, 10, 196, &FONT_XS, unit, C_N3);
-            int on = p->pedal != PEDAL_OFF;
-            text_r(c, 232, 176, &FONT_M, on ? fx_pedal_name(p->pedal) : "OFF", on ? C_NOTE : C_N3);
-            for (int k = 0; k < NPEDAL; k++) rect(c, 10 + k * 112, 222, 108, 8, k == p->pedal ? C_NOTE : C_N1);
+        for (int j = 0; j < 6; j++) if (M[j].role == r) i = j;
+        if (i < 0) {                                          /* Select: the page's choice */
+            static const char *const T[FX_PAGES] = { "PEDAL", "MODULATION", "PUMP" };
+            int sel = a->page == 1 ? p->pedal : p->sel[a->page == 2 ? FXS_MOD : FXS_PUMP], n = fx_nsel(a->page);
+            const char *nm = a->page == 1 ? fx_pedal_name(sel) : a->page == 2 ? fx_mod_name(sel) : fx_pump_name(sel);
+            text(c, 10, 174, &FONT_S, T[a->page - 1], C_WHITE);
+            text(c, 10, 196, &FONT_XS, a->page == 3 ? "ducks on the beat" : "a click a choice", C_N3);
+            text_r(c, 232, 176, &FONT_M, nm, sel ? C_NOTE : C_N3);
+            int w = (220 - 4 * (n - 1)) / n;
+            for (int k = 0; k < n; k++) rect(c, 10 + k * (w + 4), 222, w, 8, k == sel ? C_NOTE : C_N1);
             return;
         }
-        float v = p->k[FXM[i].fx];
-        name = FXM[i].name; bar = v;
-        switch (FXM[i].fx) {
-        case FX_GAIN:   put_fixed(b, fx_gain_db(v), 1, 1); unit = "dB trim"; break;
-        case FX_TILT:   put_fixed(b, fx_tilt_db(v), 1, 1); unit = "dB at 10 kHz"; bip = 1; break;
-        case FX_DRIVE:  put_fixed(b, fx_drive_db(v), 0, 1); unit = "dB gain, top"; break;
-        case FX_FILTER: put_i(b, (int)(fx_filter_hz(v) + 0.5f)); unit = "Hz corner"; break;
-        case FX_BLEND:  put_i(b, (int)(v * 100.f + 0.5f)); unit = "% pedal"; break;
-        default: { float d = fx_level_db(v); if (d < -60.f) put_s(b, "-"); else put_fixed(b, d, 1, 0); unit = "dB volume"; break; }
-        }
-        text(c, 10, 174, &FONT_S, name, C_WHITE);
+        float v = p->k[M[i].fx];
+        const char *unit = fx_value(b, a, M[i].fx, v);
+        text(c, 10, 174, &FONT_S, M[i].name, C_WHITE);
         text(c, 10, 196, &FONT_XS, unit, C_N3);
         text_r(c, 232, 166, &FONT_L, b, C_WHITE);
         rect(c, 10, 222, 220, 8, C_N1);
-        if (bip) { int w = (int)((bar - 0.5f) * 220.f); if (w >= 0) rect(c, 120, 222, w + 1, 8, C_NOTE); else rect(c, 120 + w, 222, -w, 8, C_NOTE); rect(c, 119, 219, 2, 14, C_N3); }
-        else rect(c, 10, 222, (int)(bar * 220.f + 0.5f), 8, C_NOTE);
+        if (fx_bipolar(M[i].fx)) { int w = (int)((v - 0.5f) * 220.f); if (w >= 0) rect(c, 120, 222, w + 1, 8, C_NOTE); else rect(c, 120 + w, 222, -w, 8, C_NOTE); rect(c, 119, 219, 2, 14, C_N3); }
+        else rect(c, 10, 222, (int)(v * 220.f + 0.5f), 8, C_NOTE);
         return;
     }
     rect(c, 80, 172, 1, 62, C_N1);
     for (int i = 0; i < 6; i++) {
-        int x = i * 40;
-        float v = p->k[FXM[i].fx];
+        int x = i * 40, dim = fx_dim(p, M[i].fx);
+        float v = p->k[M[i].fx];
         rect(c, x + 14, 172, 12, 42, C_N1);
-        if (FXM[i].fx == FX_TILT) {
+        if (fx_bipolar(M[i].fx)) {
             int h = (int)((v - 0.5f) * 42.f);
-            if (h >= 0) rect(c, x + 14, 193 - h, 12, h + 1, C_NOTE); else rect(c, x + 14, 193, 12, -h, C_NOTE);
+            if (h >= 0) rect(c, x + 14, 193 - h, 12, h + 1, dim ? C_N2 : C_NOTE); else rect(c, x + 14, 193, 12, -h, dim ? C_N2 : C_NOTE);
             rect(c, x + 11, 193, 18, 1, C_N3);
         } else {
             int h = (int)(v * 42.f + 0.5f);
-            int dim = p->pedal == PEDAL_OFF && FXM[i].fx >= FX_DRIVE;   /* the pedal's knobs while it is off */
             rect(c, x + 14, 214 - h, 12, h, dim ? C_N2 : C_NOTE);
         }
         char lb[8];
-        text_c(c, x + 20, 219, &FONT_XS, cc_label(lb, a, -1, FXM[i].fx, FXM[i].label), a->mdown ? C_WHITE : C_N3);
+        text_c(c, x + 20, 219, &FONT_XS, cc_label(lb, a, -1, M[i].fx, M[i].label), a->mdown ? C_WHITE : C_N3);
     }
 }
 
@@ -455,8 +577,11 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
     n = mix32(n, (uint32_t)a->page); n = mix32(n, (uint32_t)a->mdown);
     if (a->page) {                                        /* the strip: the scope moves all the time */
         r = mix32(r, 0x55u + (uint32_t)a->fx.scope_w); r = mix32(r, (uint32_t)a->fx.pedal);
+        r = mix32(r, (uint32_t)(a->fx.sel[FXS_MOD] * 8 + a->fx.sel[FXS_PUMP])); r = mix32(r, (uint32_t)(a->fx.m_comp * 10.f));
+        r = mix32(r, (uint32_t)(a->fx.m_pump * 10.f));
+        for (int i = 0; i < NFX; i++) r = mix32(r, (uint32_t)(a->fx.k[i] * 1000.f));
         r = mix32(r, (uint32_t)(a->fx.m_rat * 100.f)); r = mix32(r, (uint32_t)(a->fx.m_bx * 100.f)); r = mix32(r, (uint32_t)(a->fx.m_gr * 10.f));
-        n = mix32(n, (uint32_t)a->fx.pedal);
+        n = mix32(n, (uint32_t)a->fx.pedal); n = mix32(n, (uint32_t)(a->fx.sel[FXS_MOD] * 8 + a->fx.sel[FXS_PUMP]));
     }
     if (focus_on(a, now)) {
         n = mix32(n, 0x1000u + (uint32_t)a->focus);

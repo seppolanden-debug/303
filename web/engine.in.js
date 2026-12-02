@@ -41,6 +41,7 @@ class AcidEngine {
       case 'midi': x.midi_in(m.b, ms); break;
       case 'fxk': x.set_fx_knob(m.i, m.v); break;
       case 'pedal': x.set_pedal(m.v); break;
+      case 'fxs': x.set_fx_sel(m.i, m.v); break;
       case 'init': this.os = m.os; x.init(this.sr, m.os); break;
     }
     return true;
@@ -64,7 +65,7 @@ class AcidEngine {
     const st = { leds, k, f, p, bpm: x.bpm(), pos: x.pos(), run: x.running(), pin: x.playin(), sq: x.square(),
                  fine: x.fine(), held: x.held_step(), wp: x.write_pos(), eo: x.entry_oct(), os: this.os, sr: this.sr,
                  cur: x.cur(), next: x.next(), len: x.pat_len(x.cur()), ext: x.ext(),
-                 page: x.page(), pedal: x.pedal(), fk: [0, 1, 2, 3, 4, 5].map(i => x.fx_knob(i)) };
+                 page: x.page(), fsel: [0, 1, 2].map(i => x.fx_sel(i)), fk: Array.from({ length: x.nfx() }, (_, i) => x.fx_knob(i)) };
     if (full) {
       st.pats = [];
       for (let q = 0; q < 16; q++) {

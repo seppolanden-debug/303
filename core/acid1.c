@@ -115,14 +115,18 @@ void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now)
         return;
     }
     a->focus = role; a->focus_ms = now;
-    if (a->page) {                                        /* the strip's page */
-        static const int8_t FX_OF[NE] = { -1, FX_GAIN, FX_TILT, FX_DRIVE, FX_FILTER, FX_BLEND, FX_LEVEL };
-        if (role == EN_SELECT) {                          /* the pedal: a click a pedal */
-            int pd = a->fx.pedal + (clicks > 0 ? 1 : -1);
-            a->fx.pedal = pd < 0 ? 0 : pd >= NPEDAL ? NPEDAL - 1 : pd;
+    if (a->page) {                                        /* the strip's pages */
+        static const int8_t FX_OF[FX_PAGES][NE] = {
+            { -1, FX_GAIN, FX_TILT, FX_DRIVE, FX_FILTER, FX_BLEND, FX_LEVEL },
+            { -1, FX_BITS, FX_RATE, FX_DJF, FX_DJRES, FX_MRATE, FX_MDEPTH },
+            { -1, FX_COMP, FX_PUMPAMT, FX_ATT, FX_REL, FX_PMIX, FX_OUT } };
+        if (role == EN_SELECT) {                          /* the page's choice: a click a choice */
+            int *sel = a->page == 1 ? &a->fx.pedal : &a->fx.sel[a->page == 2 ? FXS_MOD : FXS_PUMP];
+            int v = *sel + (clicks > 0 ? 1 : -1), n = fx_nsel(a->page);
+            *sel = v < 0 ? 0 : v >= n ? n - 1 : v;
             return;
         }
-        float *v = &a->fx.k[FX_OF[role]];
+        float *v = &a->fx.k[FX_OF[a->page - 1][role]];
         *v = clampf(*v + (float)clicks * click_size(a, role, clicks, now), 0.f, 1.f);
         return;
     }
@@ -212,6 +216,7 @@ static void transport(acid1_t *a, int run)
     if (run && !a->running) {
         a->running = 1;
         a->pos = -1;
+        a->nsteps = 0;
         a->fresh = 1;
         a->step_frac = 0.0;
         a->preview = 0;
@@ -245,7 +250,12 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
         } else { a->pat_down = 0; a->pat_src = -1; }
         return;
     case BTN_WAVE: if (down) { a->p.square = !a->p.square; } return;
-    case BTN_STRIP: if (down && a->strip) { a->page = !a->page; a->focus = -1; } return;
+    case BTN_STRIP: case BTN_DIGI: case BTN_MASTER:
+        if (down && a->strip) {
+            int pg = label == BTN_STRIP ? 1 : label == BTN_DIGI ? 2 : 3;
+            a->page = a->page == pg ? 0 : pg; a->focus = -1;
+        }
+        return;
     case BTN_MIDI: a->mdown = down; return;
     case BTN_MODE: if (down) { a->playin = !a->playin; a->write_pos = 0; a->last_written = -1; a->held_step = -1; a->acc_used = a->slide_used = 1; } return;
     case B_OCTDN: case B_OCTUP:
@@ -321,7 +331,7 @@ void acid1_midi_in(acid1_t *a, uint8_t b, uint32_t now)
         if (!a->ext) { a->ext = 1; a->ext_last = -1; a->ext_tick = 0.0; }
         a->ext_ms = now;
         if (b == 0xFA || !a->running) {
-            if (b == 0xFA) a->pos = -1;
+            if (b == 0xFA) { a->pos = -1; a->nsteps = 0; }
             a->running = 1; a->fresh = 1; a->preview = 0;
         }
         a->ext_ticks = 0; a->next_step_at = INT64_MAX; a->tick_at = INT64_MAX;
@@ -455,6 +465,7 @@ static void step_event(acid1_t *a)
         a->pos = 0;
     } else a->pos++;
     a->last_step_at = a->t;
+    a->nsteps++;
     if (a->ext) a->next_step_at = INT64_MAX;              /* the next step comes with the 6th tick */
     else {
         a->step_frac += a->step_len;
@@ -489,6 +500,11 @@ void acid1_render(acid1_t *a, float *out, int n)
     for (int r = 0; r < NE; r++) a->ks[r] += (a->kv[r] - a->ks[r]) * c;
     apply_knobs(a, a->ks);
     v303_set_params(&a->voice, &a->p);
+    if (a->strip) {                                       /* the pump's beat: where the sequencer is, in beats */
+        a->fx.run = a->running && a->nsteps > 0;
+        a->fx.beat_inc = 1.f / (4.f * a->step_len);
+        a->fx.beat = a->fx.run ? ((float)(a->nsteps - 1) + (float)(int32_t)(a->t - a->last_step_at) / a->step_len) * 0.25f : 0.f;
+    }
     int i = 0;
     while (i < n) {
         int chunk = n - i;
@@ -557,7 +573,7 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     if (a->acc_down) btn_led[BTN_ACC] = LED_FULL;
     if (a->slide_down) btn_led[BTN_SLIDE] = LED_FULL;
     if (a->pat_down) btn_led[BTN_PAT] = LED_FULL;
-    if (a->page) btn_led[BTN_STRIP] = LED_FULL;
+    if (a->page) btn_led[a->page == 1 ? BTN_STRIP : a->page == 2 ? BTN_DIGI : BTN_MASTER] = LED_FULL;
     if (a->mdown) btn_led[BTN_MIDI] = LED_FULL;
     if (!a->pat_down && a->next >= 0) btn_led[BTN_PAT] = blink_on ? LED_FULL : LED_OFF;   /* a pattern is queued */
 }

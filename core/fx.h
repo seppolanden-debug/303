@@ -15,7 +15,12 @@
  *            (100 Hz, 10 kHz, +-15 dB, set here as one tilt) and the slight asymmetry are informed guesses.
  *            The fader follows the trim (dB for dB until the loudest accent reaches the rails, half the dB past
  *            that), as you would pull it down by hand: more gain means more drive, and only a little more volume.
- *   limiter  A peak limiter last, its ceiling just above the 303's loudest accent.
+ *   digital  (1x, after the mixer) a crusher: sample rate held down (to 800 Hz) and bits taken away (to 2); a DJ
+ *            filter, one knob, low-pass to the left of the middle and high-pass to the right, resonant; a phaser
+ *            (4 all-pass stages, the classic pedal count, with feedback) or a flanger (0.3-6 ms, feedback).
+ *   master   a compressor (4:1, soft knee, attack, release, parallel mix, its threshold and make-up set by one
+ *            knob), a pump that ducks every 1/4, 1/8 or 1/2 note on the sequencer's own beat (a sidechain without
+ *            a kick), the output level, then a peak limiter, its ceiling just above the 303's loudest accent.
  *
  * The pedal and the mixer run at 4x the sample rate (linear-phase FIR, 24 samples of delay at 1x).
  * Levels: the 303's 1.0 is taken as 0.3 V, so its loudest accents (3.1) reach the pedal at about 0.93 V.
@@ -30,25 +35,41 @@
 #include <math.h>
 
 enum { PEDAL_OFF, PEDAL_RAT, NPEDAL };
-enum { FX_GAIN, FX_TILT, FX_DRIVE, FX_FILTER, FX_BLEND, FX_LEVEL, NFX };
+enum { MOD_OFF, MOD_PHASER, MOD_FLANGER, NMOD };
+enum { PUMP_OFF, PUMP_4, PUMP_8, PUMP_2, NPUMP };       /* a duck every 1/4 note, 1/8, 1/2 */
+enum { FX_GAIN, FX_TILT, FX_DRIVE, FX_FILTER, FX_BLEND, FX_LEVEL,         /* the drive page */
+       FX_BITS, FX_RATE, FX_DJF, FX_DJRES, FX_MRATE, FX_MDEPTH,          /* the digital page */
+       FX_COMP, FX_PUMPAMT, FX_ATT, FX_REL, FX_PMIX, FX_OUT, NFX };      /* the master page */
+enum { FXS_PEDAL, FXS_MOD, FXS_PUMP, NFXS };              /* each page's Select: a choice */
+#define FX_PAGES 3
 #define FX_SCOPE 512                  /* the output for the screen's scope: every 4th sample, a ring */
 
 typedef struct {
-    int pedal;
+    int pedal;                        /* the drive page's Select */
+    int sel[NFXS];                    /* [FXS_MOD], [FXS_PUMP]: the other pages' ([FXS_PEDAL] unused: pedal) */
     float k[NFX];                     /* the knobs, 0..1 */
+    /* the sequencer, for the pump: beats at the block's start, beats a sample; run 0 when stopped */
+    float beat, beat_inc; int run;
     /* readouts, written by fx_process */
     float m_rat;                      /* the RAT's op-amp: peak over its rail (1: at the rail) */
     float m_bx;                       /* the mixer's trim amp: peak over its rail, before it clips (>1: clipping) */
     float m_gr;                       /* the limiter's gain reduction, dB */
+    float m_comp, m_pump;             /* the compressor's and the pump's gain reduction, dB */
     int8_t scope[FX_SCOPE]; int scope_w;
 } fxp_t;
 
 static inline void fx_defaults(fxp_t *p)
 {
+    static const float D[NFX] = { 0.f, .5f, .5f, .35f, 1.f, .7f,     /* gain, tilt, drive, filter, blend, level */
+                                  0.f, 0.f, .5f, .3f, .3f, .5f,      /* bits, rate, DJ filter, its resonance, mod rate, depth */
+                                  0.f, .5f, .3f, .4f, 1.f, .5f };    /* comp, pump amount, attack, release, mix, output */
     p->pedal = PEDAL_OFF;
-    p->k[FX_GAIN] = 0.f; p->k[FX_TILT] = 0.5f;
-    p->k[FX_DRIVE] = 0.5f; p->k[FX_FILTER] = 0.35f; p->k[FX_BLEND] = 1.f; p->k[FX_LEVEL] = 0.7f;
-    p->m_rat = p->m_bx = p->m_gr = 0.f;
+    for (int i = 0; i < NFXS; i++) p->sel[i] = 0;
+    for (int i = 0; i < NFX; i++) p->k[i] = D[i];
+    p->m_rat = p->m_bx = p->m_gr = p->m_comp = p->m_pump = 0.f;
+    p->beat = p->beat_inc = 0.f; p->run = 0;
+    for (int i = 0; i < FX_SCOPE; i++) p->scope[i] = 0;
+    p->scope_w = 0;
 }
 
 /* a 100K-A pot: the fraction of its track at rotation k (10 % at half way, as the usual log taper) */
@@ -61,6 +82,26 @@ static inline float fx_level_db(float k) { return fx_db(fx_taper_a(k)); }
 static inline float fx_gain_db(float k) { return 40.f * k; }
 static inline float fx_tilt_db(float k) { return 30.f * k - 15.f; }   /* the 10 kHz shelf; 100 Hz goes the other way */
 static inline const char *fx_pedal_name(int p) { return p == PEDAL_RAT ? "RAT" : "OFF"; }
+static inline const char *fx_mod_name(int m) { return m == MOD_PHASER ? "PHASER" : m == MOD_FLANGER ? "FLANGER" : "OFF"; }
+static inline const char *fx_pump_name(int m) { return m == PUMP_4 ? "1/4" : m == PUMP_8 ? "1/8" : m == PUMP_2 ? "1/2" : "OFF"; }
+static inline int fx_nsel(int page) { return page == 1 ? NPEDAL : page == 2 ? NMOD : NPUMP; }
+/* digital */
+static inline float fx_bits(float k) { return 16.f - 14.f * k; }                      /* 16 (off) .. 2 bits */
+static inline float fx_rate_hz(float k, float sr) { return sr * expf(k * logf(800.f / sr)); }   /* sr (off) .. 800 Hz */
+static inline float fx_djf_hz(float k)          /* left of the middle: a low-pass, 20 kHz .. 50 Hz; right: a high-pass, 20 Hz .. 10 kHz */
+{
+    float d = k - 0.5f;
+    if (d < 0.f) return 20000.f * expf((-d / 0.5f) * logf(50.f / 20000.f));
+    return 20.f * expf((d / 0.5f) * logf(10000.f / 20.f));
+}
+static inline float fx_djq(float k) { return 0.6f + 9.4f * k * k; }
+static inline float fx_mrate_hz(float k) { return 0.05f * expf(k * logf(160.f)); }      /* 0.05 .. 8 Hz */
+/* master */
+static inline float fx_comp_db(float k) { return -30.f * k; }    /* the threshold, below the loudest accent */
+static inline float fx_pump_db(float k) { return 18.f * k; }
+static inline float fx_att_ms(float k) { return 0.1f * expf(k * logf(300.f)); }         /* 0.1 .. 30 ms */
+static inline float fx_rel_ms(float k) { return 50.f * expf(k * logf(24.f)); }          /* 50 .. 1200 ms */
+static inline float fx_out_db(float k) { return 24.f * k - 12.f; }
 
 /* ------------------------------------------------------------------ fx.c --- */
 #define FX_FIR 97                     /* the 4x FIR: 97 taps, Kaiser (beta 6), cut at the 1x Nyquist */
@@ -78,6 +119,13 @@ typedef struct {
     float dc_x, dc_y;                 /* the output coupling */
     /* mixer */
     float ls_x, ls_y, hs_x, hs_y;     /* the two shelves */
+    /* digital: crusher, DJ filter (a TPT state-variable filter), phaser, flanger */
+    float cr_ph, cr_hold;
+    float sv1, sv2;
+    float ph_x[4], ph_y[4], ph_fb, lfo;
+    float fl_buf[2048]; int fl_w; float fl_fb;
+    /* master */
+    float comp_env;
     /* limiter, meters, scope */
     float lim_g;
     int sc_n;

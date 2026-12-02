@@ -36,7 +36,9 @@ enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
                                      pressed on its own in play-in mode: accent on the note just entered */
 #define BTN_SLIDE  B_SCL          /* the same for slide */
 #define BTN_MODE   B_REC          /* step mode <-> play-in mode */
-#define BTN_STRIP  B_ENV          /* the channel strip's page and back (only where the strip runs: the browser) */
+#define BTN_STRIP  B_ENV          /* the channel strip's pages and back (only where the strip runs: the browser): */
+#define BTN_DIGI   B_EDIT         /*   ENV the drive page, EDIT the digital page, ARP the master page; the same */
+#define BTN_MASTER B_ARP          /*   button again goes back to the 303's knobs */
 #define BTN_MIDI   B_GLO          /* held: the white keys set the MIDI channel (1-16); the screen shows what arrives */
 #define BTN_PAT    B_SEQ          /* held: the white keys are the 16 patterns. Press one: it plays next (after the
                                      current pattern's last step; at once when stopped). Hold one and press another:
@@ -102,8 +104,12 @@ typedef struct {
     /* the channel strip (fx.h): its knobs and readouts are here; the strip itself runs where a host has hung it
      * on (strip, strip_state: the browser). Without one (the FM-1 for now) its page never opens. */
     fxp_t fx;
-    int page;                          /* 0 the 303's knobs, 1 the strip's: Select the pedal, Accent the mixer's
-                                          gain, Tuning its EQ tilt, K1-K4 drive, filter, blend, level */
+    int page;                          /* 0 the 303's knobs; 1 drive: Select the pedal, Accent the mixer's gain, Tuning
+                                          its EQ tilt, K1-K4 drive, filter, blend, level; 2 digital: Select phaser or
+                                          flanger, Accent bits, Tuning rate, K1-K4 DJ filter, resonance, mod rate,
+                                          depth; 3 master: Select the pump's beat, Accent compression, Tuning pump,
+                                          K1-K4 attack, release, mix, output */
+    int32_t nsteps;                    /* steps played since PLAY (the pump's beat) */
     void (*strip)(void *state, fxp_t *p, float *buf, int n);
     void *strip_state;
     /* MIDI in on one channel: notes play the voice (velocity over MIDI_ACC_VEL accents, a note overlapping the last

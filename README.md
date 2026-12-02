@@ -121,18 +121,35 @@ cd web && python3 -m http.server 8000   # then open http://localhost:8000
 about 0.25: an accent at resonance 0.97 peaks near 3 at the core's output, and the firmware will
 need the same headroom.
 
-### The channel strip (browser only for now)
+### The effect pages (browser only for now)
 
-`core/fx.c` is what a 303 goes through on a desk, in patch order: a pedal, a mixer channel, a limiter.
-ENV (Strip on the page, E on the computer) switches the knobs to it and back; PLAY, the keys and the
-patterns work on both pages.
+`core/fx.c` is what a 303 goes through, in patch order: a pedal and a mixer channel (the drive page), a
+crusher, a DJ filter and a phaser or flanger (the digital page), a compressor, a pump and the output
+(the master page), then a limiter. ENV, EDIT and ARP (Drive, Digital and Master on the page; E, D and C
+on the computer) switch the knobs to a page; the same button again goes back to the 303. PLAY, the keys
+and the patterns work on every page.
 
-| FM-1 control | on the strip's page |
-| --- | --- |
-| SELECT | pedal: off or RAT |
-| ALGORITHM | BX gain: the mixer channel's trim, 0 to +40 dB |
-| PRESETS | EQ tilt: the BX shelves, 10 kHz one way and 100 Hz the other, up to 15 dB |
-| KNOB 1-4 | the RAT's DISTORTION, FILTER, a blend with the dry 303, and its VOLUME |
+| FM-1 control | Drive (ENV) | Digital (EDIT) | Master (ARP) |
+| --- | --- | --- | --- |
+| SELECT | pedal: off, RAT | modulation: off, phaser, flanger | pump: off, every 1/4, 1/8, 1/2 note |
+| ALGORITHM | BX gain, 0 to +40 dB | crush bits, 16 to 2 | compression: threshold 0 to -30 dB, with make-up |
+| PRESETS | EQ tilt: 10 kHz one way, 100 Hz the other, up to 15 dB | crush rate, down to 800 Hz | pump depth, to -18 dB |
+| KNOB 1 | the RAT's DISTORTION | DJ filter: left low-pass (to 50 Hz), right high-pass (to 10 kHz) | attack, 0.1-30 ms |
+| KNOB 2 | its FILTER | the DJ filter's resonance | release, 50-1200 ms |
+| KNOB 3 | blend with the dry 303 | modulation speed, 0.05-8 Hz | parallel mix |
+| KNOB 4 | its VOLUME | modulation depth | output, -12 to +12 dB |
+
+The digital page runs at 1x: the crusher holds samples and drops bits as a crusher should (its aliasing
+is the point); the DJ filter is a resonant state-variable filter (12 dB an octave) that fades in over the
+first 6 % either side of the middle; the phaser is four all-pass stages with feedback, the flanger a
+0.3-6 ms delay with feedback. The compressor is 4:1 with a 6 dB soft knee, its one knob lowering the
+threshold and making up 70 % of what it takes off the loudest accent, so the level holds; the pump ducks
+on the sequencer's own beat (3 ms down, then a curve back up), a sidechain without a kick. The master
+page's screen draws the chain, lit where a part is on, with the compressor's, the pump's and the
+limiter's gain reduction. `build/fxtest` checks the filter's slopes, the crusher's rate and levels, the
+output gain, the compressor and the pump.
+
+The drive page:
 
 The RAT is the original circuit (LM308), component values after ElectroSmash's analysis, solved each
 sample: the input coupling, the non-inverting gain stage with its whole feedback network and the
@@ -149,7 +166,7 @@ run at 4x (a 97-tap linear-phase FIR, 24 samples of delay); with the RAT flat ou
 more under a 440 Hz fundamental. With the pedal off, the trim at 0 dB and the tilt flat, the strip passes
 the 303 through within -71 dB. `build/fxtest wav OUT.wav` plays the demo through eight settings.
 
-On the FM-1 the strip's page does not open yet: the first install measures the plain 303's load. On a
+On the FM-1 the effect pages do not open yet: the first install measures the plain 303's load. On a
 desktop the strip costs about five times the voice, so the device will need a lighter version (a
 clipper table instead of Newton's method, half-band filters).
 

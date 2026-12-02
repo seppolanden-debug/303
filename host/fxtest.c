@@ -90,7 +90,7 @@ int main(int argc, char **argv)
         A.running = 0; acid1_button(&A, B_PLAY, 1, 0); acid1_button(&A, B_PLAY, 0, 1);
         for (int s = 0; s < ns; s++) {
             A.fx.pedal = (int)S[s][0];
-            for (int i = 0; i < NFX; i++) A.fx.k[i] = S[s][1 + i];
+            for (int i = 0; i <= FX_LEVEL; i++) A.fx.k[i] = S[s][1 + i];
             render(&A, all + (size_t)s * n, n);
         }
         wav(argv[2], all, n * ns, 0.25f);
@@ -129,7 +129,7 @@ int main(int argc, char **argv)
 
     /* 3. driven flat out: finite, bounded, the meters awake */
     setup(&B, &F, 1); B.fx.pedal = PEDAL_RAT;
-    for (int i = 0; i < NFX; i++) B.fx.k[i] = 1.f;
+    for (int i = 0; i <= FX_LEVEL; i++) B.fx.k[i] = 1.f;
     acid1_button(&B, B_PLAY, 1, 0); acid1_button(&B, B_PLAY, 0, 1);
     render(&B, wet, n);
     int finite = 1; for (int i = 0; i < n; i++) if (!isfinite(wet[i])) finite = 0;
@@ -149,7 +149,62 @@ int main(int argc, char **argv)
         printf("      BX gain %2.0f dB: rms %.2f, peak %.2f, trim amp at %.1fx its rail\n", fx_gain_db(g / 4.f), rms(wet + SR, n - SR), peak(wet, n), B.fx.m_bx);
     }
 
-    /* 5. the cost */
+    /* 5. the digital and master pages */
+    {
+        fxp_t q; fx_defaults(&q);
+        double flat = sine_gain(&q, 1000, 1.0);
+        CHECK(fabs(flat) < 0.05, "digital and master at their defaults: %.3f dB at 1 kHz (all out)", flat);
+        q.k[FX_DJF] = 0.25f;                                   /* low-pass at 1 kHz */
+        double l1 = sine_gain(&q, 100, 1.0), l2 = sine_gain(&q, 4000, 1.0);
+        CHECK(fabs(l1) < 0.5 && l2 < -20 && l2 > -28, "DJ filter a quarter left: low-pass at %.0f Hz: %.1f dB at 100 Hz, %.1f dB at 4 kHz (12 dB an octave)",
+              fx_djf_hz(.25f), l1, l2);
+        q.k[FX_DJF] = 0.75f;                                   /* high-pass at 447 Hz */
+        double h1 = sine_gain(&q, 100, 1.0), h2 = sine_gain(&q, 4000, 1.0);
+        CHECK(h1 < -22 && fabs(h2) < 0.5, "a quarter right: high-pass at %.0f Hz: %.1f dB at 100 Hz, %.1f dB at 4 kHz", fx_djf_hz(.75f), h1, h2);
+        fx_defaults(&q); q.k[FX_OUT] = 1.f;
+        double o = sine_gain(&q, 1000, 0.1);
+        CHECK(fabs(o - 12) < 0.1, "output fully up: %+.2f dB", o);
+
+        static fx_t fx; static float b[SR];
+        fx_defaults(&q); q.k[FX_BITS] = 1.f; q.k[FX_RATE] = 1.f;
+        fx_init(&fx, SR); for (int i = 0; i < NFX; i++) fx.ks[i] = q.k[i];
+        for (int i = 0; i < SR; i++) b[i] = (float)(2.0 * sin(2 * M_PI * 110 * i / SR));
+        for (int i = 0; i < SR; i += 128) fx_process(&fx, &q, b + i, SR - i < 128 ? SR - i : 128);
+        int changes = 0; float lv[16]; int nl = 0;
+        for (int i = SR / 2 + 1; i < SR; i++) {
+            if (b[i] != b[i - 1]) changes++;
+            int k = 0; while (k < nl && lv[k] != b[i]) k++;
+            if (k == nl && nl < 16) lv[nl++] = b[i];
+        }
+        CHECK(changes <= 400 + 5 && nl <= 5, "crusher fully on: %d changes in half a second (held at 800 Hz), %d levels (2 bits)", changes, nl);
+
+        for (int m = MOD_PHASER; m <= MOD_FLANGER; m++) {
+            fx_defaults(&q); q.sel[FXS_MOD] = m; q.k[FX_MDEPTH] = 1.f; q.k[FX_MRATE] = .6f;
+            fx_init(&fx, SR); for (int i = 0; i < NFX; i++) fx.ks[i] = q.k[i];
+            for (int i = 0; i < SR; i++) b[i] = (float)((i * 7919 % 2000) / 1000.0 - 1.0);   /* a buzz */
+            for (int i = 0; i < SR; i += 128) fx_process(&fx, &q, b + i, SR - i < 128 ? SR - i : 128);
+            int fin = 1; for (int i = 0; i < SR; i++) if (!isfinite(b[i]) || fabsf(b[i]) > 3.41f) fin = 0;
+            CHECK(fin, "%s at full depth: finite and bounded, rms %.2f", fx_mod_name(m), rms(b + SR / 2, SR / 2));
+        }
+
+        /* the compressor and the pump on the playing pattern */
+        setup(&B, &F, 1); B.fx.k[FX_COMP] = 1.f;
+        acid1_button(&B, B_PLAY, 1, 0); acid1_button(&B, B_PLAY, 0, 1);
+        render(&B, wet, n);
+        CHECK(B.fx.m_comp > 3.f && peak(wet, n) <= 3.41f, "compression full: %.1f dB of reduction on the 303 (threshold 30 dB down, 4:1), rms %.2f, peak %.2f",
+              B.fx.m_comp, rms(wet + SR, n - SR), peak(wet, n));
+        setup(&B, &F, 1); B.fx.sel[FXS_PUMP] = PUMP_4; B.fx.k[FX_PUMPAMT] = 1.f;
+        for (int s = 0; s < 16; s++) B.step[s].flags = ST_NOTE | ST_SLIDE;   /* one long note: the pump is all you hear move */
+        acid1_button(&B, B_PLAY, 1, 0); acid1_button(&B, B_PLAY, 0, 1);
+        render(&B, wet, n);
+        int beat = (int)(4 * B.step_len), at = 8 * beat;          /* bar 3: the first 1/8 of each beat against its last */
+        double early = 0, late = 0;
+        for (int k = 0; k < 4; k++) { early += rms(wet + at + k * beat + beat / 16, beat / 8); late += rms(wet + at + k * beat + beat * 13 / 16, beat / 8); }
+        double dip = 20 * log10(early / late);
+        CHECK(dip < -6, "pump 1/4 fully up: the start of each beat %.1f dB under its end (meter %.1f dB)", dip, B.fx.m_pump);
+    }
+
+    /* 6. the cost */
     setup(&B, &F, 1); B.fx.pedal = PEDAL_RAT; B.fx.k[FX_DRIVE] = 1.f; B.fx.k[FX_GAIN] = .7f;
     acid1_button(&B, B_PLAY, 1, 0); acid1_button(&B, B_PLAY, 0, 1);
     clock_t t0 = clock();

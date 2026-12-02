@@ -62,6 +62,7 @@ void fx_init(fx_t *f, float sr)
     }
     for (int n = 0; n < FX_FIR; n++) f->h[n] /= sum;
     f->lim_g = 1.f;
+    f->comp_env = -120.f;
 }
 
 /* -------------------------------------------------------------------- per block --- */
@@ -186,6 +187,103 @@ static float channel(fx_t *f, const coef_t *c, float x, float *peak)
     return rails(h) * c->comp;                                   /* its rails, the fader */
 }
 
+/* ------------------------------------------------------------------ digital --- */
+typedef struct {
+    int crush_rate, crush_bits, djf, mod;
+    float cr_inc, q_step;
+    float g, kq, a1, a2, a3, djf_w; int hp;
+    float lfo_inc, depth;
+} dcoef_t;
+
+static void dcoefs(const fx_t *f, const fxp_t *p, dcoef_t *d)
+{
+    const float *k = f->ks, sr = f->sr;
+    d->crush_rate = k[FX_RATE] > 0.002f;
+    d->cr_inc = fx_rate_hz(k[FX_RATE], sr) / sr;
+    d->crush_bits = k[FX_BITS] > 0.002f;
+    d->q_step = 7.f / exp2f(fx_bits(k[FX_BITS]));               /* 2^bits levels over +-3.5 */
+    float off = k[FX_DJF] - 0.5f; off = off < 0.f ? -off : off;
+    d->djf = off > 0.004f;
+    d->djf_w = clampf(off / 0.06f, 0.f, 1.f);                    /* into the filter over the first 6 % either side */
+    d->hp = k[FX_DJF] > 0.5f;
+    float fc = fx_djf_hz(k[FX_DJF]); if (fc > 0.45f * sr) fc = 0.45f * sr;
+    d->g = tanf(3.14159265f * fc / sr); d->kq = 1.f / fx_djq(k[FX_DJRES]);
+    d->a1 = 1.f / (1.f + d->g * (d->g + d->kq)); d->a2 = d->g * d->a1; d->a3 = d->g * d->a2;
+    d->mod = p->sel[FXS_MOD];
+    d->lfo_inc = fx_mrate_hz(k[FX_MRATE]) / sr;
+    d->depth = k[FX_MDEPTH];
+}
+
+static float digital(fx_t *f, const dcoef_t *d, float x)
+{
+    if (d->crush_rate) { f->cr_ph += d->cr_inc; if (f->cr_ph >= 1.f) { f->cr_ph -= 1.f; f->cr_hold = x; } x = f->cr_hold; }
+    else f->cr_hold = x;
+    if (d->crush_bits) x = floorf(x / d->q_step + 0.5f) * d->q_step;
+    if (d->djf) {                                                /* Zavalishin's TPT state-variable filter */
+        float v3 = x - f->sv2, v1 = d->a1 * f->sv1 + d->a2 * v3, v2 = f->sv2 + d->a2 * f->sv1 + d->a3 * v3;
+        f->sv1 = 2.f * v1 - f->sv1; f->sv2 = 2.f * v2 - f->sv2;
+        float y = d->hp ? x - d->kq * v1 - v2 : v2;
+        x += d->djf_w * (y - x);
+    } else f->sv1 = f->sv2 = 0.f;
+    if (d->mod == MOD_OFF) return x;
+    f->lfo += d->lfo_inc; if (f->lfo >= 1.f) f->lfo -= 1.f;
+    float tri = f->lfo < 0.5f ? 4.f * f->lfo - 1.f : 3.f - 4.f * f->lfo;   /* -1 .. 1 */
+    if (d->mod == MOD_PHASER) {                                  /* 4 all-pass stages swept 200 Hz .. 3 kHz, feedback */
+        float fc = 700.f * expf(tri * d->depth * 1.35f);         /* +-1.35 e-folds at full depth */
+        float t = tanf(3.14159265f * fc / f->sr), c = (t - 1.f) / (t + 1.f);
+        float u = x + 0.45f * f->ph_fb;
+        for (int i = 0; i < 4; i++) { float y = c * u + f->ph_x[i] - c * f->ph_y[i]; f->ph_x[i] = u; f->ph_y[i] = y; u = y; }
+        f->ph_fb = u;
+        return 0.5f * (x + u);
+    }
+    /* flanger: 0.3 ms plus up to 6 ms, swept; feedback; half and half */
+    float dl = (0.3f + 3.f * d->depth * (1.f + tri)) * 0.001f * f->sr;
+    float rp = (float)f->fl_w - dl; while (rp < 0.f) rp += 2048.f;
+    int i0 = (int)rp; float fr = rp - (float)i0;
+    float dv = f->fl_buf[i0 & 2047] + fr * (f->fl_buf[(i0 + 1) & 2047] - f->fl_buf[i0 & 2047]);
+    f->fl_buf[f->fl_w] = x + 0.55f * dv;
+    f->fl_w = (f->fl_w + 1) & 2047;
+    return 0.5f * (x + dv);
+}
+
+/* ------------------------------------------------------------------- master --- */
+typedef struct {
+    int comp, pump;
+    float thr, mk, att, rel, mix, out, pump_db, divs, fall;
+} mcoef_t;
+
+static void mcoefs(const fx_t *f, const fxp_t *p, mcoef_t *m)
+{
+    const float *k = f->ks, sr = f->sr;
+    m->comp = k[FX_COMP] > 0.002f;
+    m->thr = fx_db(3.1f) + fx_comp_db(k[FX_COMP]);
+    m->mk = -0.7f * fx_comp_db(k[FX_COMP]) * 0.75f;             /* 70 % of the 4:1 reduction at the loudest accent:
+                                                                    the 303's loudness about where it was */
+    m->att = 1.f - expf(-1.f / (fx_att_ms(k[FX_ATT]) * 0.001f * sr));
+    m->rel = 1.f - expf(-1.f / (fx_rel_ms(k[FX_REL]) * 0.001f * sr));
+    m->mix = k[FX_PMIX];
+    m->out = expf(fx_out_db(k[FX_OUT]) * 0.115129255f);
+    int ps = p->sel[FXS_PUMP];
+    m->pump = ps != PUMP_OFF && p->run && k[FX_PUMPAMT] > 0.002f;
+    m->pump_db = fx_pump_db(k[FX_PUMPAMT]);
+    m->divs = ps == PUMP_8 ? 2.f : ps == PUMP_2 ? 0.5f : 1.f;   /* ducks a beat */
+    m->fall = 0.003f * sr * p->beat_inc * m->divs;               /* 3 ms down, as a part of the duck's cycle */
+}
+
+/* the compressor: a peak detector in dB with attack and release, 4:1 above the threshold with a 6 dB soft knee */
+static float compress(fx_t *f, const mcoef_t *m, float x, float *gr_max)
+{
+    float a = x < 0.f ? -x : x, l = fx_db(a + 1e-6f);
+    f->comp_env += (l > f->comp_env ? m->att : m->rel) * (l - f->comp_env);
+    float o = f->comp_env - m->thr, gr;
+    if (o <= -3.f) gr = 0.f;
+    else if (o < 3.f) { float u = o + 3.f; gr = 0.75f * u * u / 12.f; }
+    else gr = 0.75f * o;
+    if (gr > *gr_max) *gr_max = gr;
+    float y = x * expf((m->mk - gr) * 0.115129255f);
+    return x + m->mix * (y - x);
+}
+
 /* --------------------------------------------------------------- the whole strip --- */
 void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
 {
@@ -194,7 +292,10 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
     for (int i = 0; i < NFX; i++) f->ks[i] += (p->k[i] - f->ks[i]) * sm;
     coef_t c;
     coefs(f, p, &c);
-    float pk_rat = 0.f, pk_bx = 0.f, g_min = 1.f;
+    float pk_rat = 0.f, pk_bx = 0.f, g_min = 1.f, gr_c = 0.f, duck = 0.f;
+    dcoef_t dc; dcoefs(f, p, &dc);
+    mcoef_t mc; mcoefs(f, p, &mc);
+    float beat = p->beat;
     float rel = 1.f - expf(-1.f / (LIM_REL_S * f->sr));
     for (int i = 0; i < n; i++) {
         /* up to 4x: the newest input first in the doubled ring */
@@ -216,6 +317,18 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
                 for (int j = 0; j < FX_FIR; j++) out += f->h[j] * d[j];
             }
         }
+        out = digital(f, &dc, out);
+        if (mc.comp) out = compress(f, &mc, out, &gr_c); else f->comp_env = -120.f;
+        if (mc.pump) {                                           /* the pump: down in 3 ms, back up over the rest */
+            float ph = beat * mc.divs; ph -= floorf(ph);
+            float sh = ph < mc.fall ? ph / mc.fall : (1.f - ph) / (1.f - mc.fall);
+            if (ph >= mc.fall) sh *= sh;
+            float dd = mc.pump_db * sh;
+            if (dd > duck) duck = dd;
+            out *= expf(-dd * 0.115129255f);
+        }
+        beat += p->beat_inc;
+        out *= mc.out;
         /* the limiter: down at once to the ceiling, back up over ~80 ms */
         float a = out < 0.f ? -out : out, tg = a > LIM_CEIL ? LIM_CEIL / a : 1.f;
         if (tg < f->lim_g) f->lim_g = tg; else f->lim_g += (tg - f->lim_g) * rel;
@@ -236,4 +349,6 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
     p->m_bx = pk_bx > p->m_bx * fall ? pk_bx : p->m_bx * fall;
     float gr = -fx_db(g_min);
     p->m_gr = gr > p->m_gr * fall ? gr : p->m_gr * fall;
+    p->m_comp = gr_c > p->m_comp * fall ? gr_c : p->m_comp * fall;
+    p->m_pump = duck > p->m_pump * fall ? duck : p->m_pump * fall;
 }

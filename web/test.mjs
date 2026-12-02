@@ -62,7 +62,7 @@ T = 7800; check(e.screen() !== null, 'back to the meters after 1.5 s');
   T = 7000; e.handle({ t: 'btn', l: 2, d: 1 }); e.handle({ t: 'btn', l: 2, d: 0 });
   e.handle({ t: 'enc', r: 0, c: 1 }); T = 7100; e.handle({ t: 'enc', r: 3, c: 8 });
   let s = e.status();
-  check(s.page === 1 && s.pedal === 1 && s.fk[2] > 0.5 && Math.abs(s.k[3] - 0.477) < 1e-6, 'Strip: its page, the RAT on, Drive moved, Cutoff untouched');
+  check(s.page === 1 && s.fsel[0] === 1 && s.fk[2] > 0.5 && Math.abs(s.k[3] - 0.477) < 1e-6, 'Strip: its page, the RAT on, Drive moved, Cutoff untouched');
   e.handle({ t: 'fxk', i: 0, v: 0.8 });
   const o = new Float32Array(48000 * 2); e.render(o);
   let p2 = 0; for (const v of o) p2 = Math.max(p2, Math.abs(v));
@@ -71,6 +71,18 @@ T = 7800; check(e.screen() !== null, 'back to the meters after 1.5 s');
   check(sc && sc.some(v => v !== 0), 'the strip page draws');
   T = 8000; e.handle({ t: 'btn', l: 2, d: 1 }); e.handle({ t: 'btn', l: 2, d: 0 });
   check(e.status().page === 0, 'Strip again: back to the 303');
+  // the digital page (EDIT, 4) and the master page (ARP, 8)
+  T = 9000; e.handle({ t: 'btn', l: 4, d: 1 }); e.handle({ t: 'btn', l: 4, d: 0 });
+  e.handle({ t: 'enc', r: 0, c: 1 }); e.handle({ t: 'fxk', i: 6, v: 0.7 }); e.handle({ t: 'fxk', i: 8, v: 0.2 });
+  s = e.status();
+  check(s.page === 2 && s.fsel[1] === 1 && s.fk.length === 18, 'Digital: its page, the phaser on, 18 effect knobs');
+  T = 9100; e.handle({ t: 'btn', l: 8, d: 1 }); e.handle({ t: 'btn', l: 8, d: 0 });
+  e.handle({ t: 'enc', r: 0, c: 1 }); e.handle({ t: 'fxk', i: 12, v: 0.8 }); e.handle({ t: 'fxk', i: 13, v: 0.8 });
+  s = e.status();
+  check(s.page === 3 && s.fsel[2] === 1, 'Master: its page, the pump on every beat');
+  const o2 = new Float32Array(48000 * 2); e.render(o2);
+  let p3 = 0; for (const v of o2) p3 = Math.max(p3, Math.abs(v));
+  check(o2.every(Number.isFinite) && p3 > 0.1 && p3 <= 3.41, `everything on at once: finite, peak ${p3.toFixed(2)}`);
 }
 const again = (await demo(48000, 4)).out;
 check(again.every((v, i) => v === out[i]), 'two renders of the demo are identical');

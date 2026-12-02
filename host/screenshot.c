@@ -8,7 +8,7 @@
 static const int PN[16] = { 33, 33, 33, 45, -1, 36, 40, 33, 33, 45, 43, -1, 40, 36, 33, 33 };
 static const int PA[16] = { 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1 };
 static const int PS[16] = { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 };
-#define NSHOT 13
+#define NSHOT 17
 static uint16_t img[NSHOT][SCR_H * SCR_W];
 
 static void strip_cb(void *st, fxp_t *p, float *buf, int n) { fx_process((fx_t *)st, p, buf, n); }
@@ -64,7 +64,18 @@ int main(int argc, char **argv)
     acid1_button(&A, BTN_STRIP, 1, t + 25000); acid1_button(&A, BTN_STRIP, 0, t + 25020);
     acid1_midi_msg(&A, 0x90, 45, 120, t + 25100);
     acid1_button(&A, BTN_MIDI, 1, t + 25200); shoot(&A, t + 25300, 12);         /* GLO held: the MIDI channel */
-    acid1_button(&A, BTN_MIDI, 0, t + 25400);
+    acid1_button(&A, BTN_MIDI, 0, t + 25400); acid1_midi_msg(&A, 0x80, 45, 0, t + 25500);
+    /* the digital page, then the master page */
+    acid1_button(&A, BTN_DIGI, 1, t + 26000); acid1_button(&A, BTN_DIGI, 0, t + 26020);
+    A.fx.k[FX_BITS] = .6f; A.fx.k[FX_RATE] = .3f; A.fx.k[FX_DJF] = .3f; A.fx.sel[FXS_MOD] = MOD_PHASER;
+    for (int i = 0; i < 2 * 120; i++) acid1_render(&A, buf, 64);
+    shoot(&A, t + 27000, 13);
+    acid1_encoder(&A, EN_K1, -1, t + 27500); shoot(&A, t + 27600, 14);           /* DJ filter turned */
+    acid1_button(&A, BTN_MASTER, 1, t + 28000); acid1_button(&A, BTN_MASTER, 0, t + 28020);
+    A.fx.k[FX_COMP] = .6f; A.fx.sel[FXS_PUMP] = PUMP_4; A.fx.k[FX_PUMPAMT] = .7f;
+    for (int i = 0; i < 2 * 120; i++) acid1_render(&A, buf, 64);
+    shoot(&A, t + 29000, 15);
+    acid1_encoder(&A, EN_SELECT, 1, t + 29500); shoot(&A, t + 29600, 16);       /* the pump's beat */
     FILE *f = fopen(argc > 1 ? argv[1] : "screens.ppm", "wb");
     if (!f) return 1;
     fprintf(f, "P6\n%d %d\n255\n", SCR_W * NSHOT + 8 * (NSHOT - 1), SCR_H);
