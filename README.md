@@ -49,12 +49,28 @@ clock at 120.
 ### Settings (GLO tapped; every host, the FM-1 too)
 
 A tap on GLO opens the settings page and another goes back; GLO held with a key still sets the MIDI
-channel. Knob 1 is Character: at 0 the approved sound, bit for bit; turning it up makes each ladder
+channel. Select picks the new-line scale, Tuning and K2-K3 their share of notes, slides and accents, K4
+is Vary. Knob 1 is Character: at 0 the approved sound, bit for bit; turning it up makes each ladder
 stage's pair a little unequal (tanh(v) + a (1 - tanh(v)^2), in the Newton solve with its slope) and lets
 the cutoff's control leak into the output (a soft thump), growing as the square of the knob: half way is
 the listening test's B (December 2026: a touch more presence, about +0.7 dB at 1.3-2.5 kHz and +1.5 dB
 above 5 kHz), fully up four times that. It costs nothing measurable. Accent there steps the MIDI channel.
 The other knobs are free for settings to come. Both save with the project.
+
+### New lines, undo, vary, transpose (every host)
+
+Hold SEQ and press the first black key: a new line in the current pattern, its length kept, step 1 on the
+pattern's first note (A1 if it has none), the rest drawn from a scale (minor, phrygian, dorian,
+pentatonic, blues) leaning the way acid lines do (the root most, then the fifth, the minor seventh and
+third; the root often an octave up, the fifth and above sometimes under it), with the settings page's
+share of notes, slides and accents. The second black key undoes (16 steps back: new lines, variations,
+copies, and edits, which within 2 s of each other make one step); the third keeps a variation (about 30 %
+of the steps changed: another scale tone, a slide or accent turned over, a note dropped or a rest filled).
+Vary on the settings page (K4) plays each loop as a fresh variation of up to 30 % of the steps, the
+pattern itself untouched; the top line shows a ~ by the pattern number. In step mode the black keys
+transpose live from the next step, left to right -12, -7, -5, -3, -2, 0, +2, +3, +5, +7, +12; the lit
+key is the one in use. The browser can also show all 16 patterns as text (`P1: A1! A1 . C2/ ...`: !
+accent, / slide into the next, . rest) to copy, and load such lines back.
 
 ### MIDI in (the FM-1; USB or the 3.5 mm jack)
 

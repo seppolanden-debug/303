@@ -13,6 +13,107 @@ int acid1_step_of_key(int key)
 }
 
 #define DEFAULT_PITCH 36          /* a new step's note: C2 */
+
+/* ------------------------------------------------------------ pattern tools --- */
+const char *const acid1_scale_name[NGEN] = { "MINOR", "PHRYGIAN", "DORIAN", "PENTATONIC", "BLUES" };
+static const int8_t SCALE[NGEN][8] = { { 0, 2, 3, 5, 7, 8, 10, -1 }, { 0, 1, 3, 5, 7, 8, 10, -1 }, { 0, 2, 3, 5, 7, 9, 10, -1 },
+                                       { 0, 3, 5, 7, 10, -1 }, { 0, 3, 5, 6, 7, 10, -1 } };
+/* the black keys, left to right (the panel's keys run from F: F# G# A# C# D# F# G# A# C# D# F#): what each
+ * transposes by, the middle one none */
+static const int8_t BLACK_KEY[11] = { 1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25 };
+const int8_t acid1_transpose_of[11] = { -12, -7, -5, -3, -2, 0, 2, 3, 5, 7, 12 };
+int acid1_black_index(int key) { for (int i = 0; i < 11; i++) if (BLACK_KEY[i] == key) return i; return -1; }
+
+static uint32_t rnd_u(acid1_t *a) { uint32_t x = a->rnd ? a->rnd : 0x2545F491u; x ^= x << 13; x ^= x >> 17; x ^= x << 5; return a->rnd = x; }
+static float rnd_f(acid1_t *a) { return (float)(rnd_u(a) >> 8) * (1.f / 16777216.f); }
+
+/* undo: the pattern as it was before a tool or an edit. Edits to one pattern within 2 s make one undo step. */
+static void undo_push(acid1_t *a, int idx, int edit, uint32_t now)
+{
+    if (edit && a->undo_n) {
+        acid1_undo_t *t = &a->undo[a->undo_n - 1];
+        if (t->edit && t->idx == idx && now - t->at < 2000u) { t->at = now; return; }
+    }
+    if (a->undo_n == (int)(sizeof a->undo / sizeof a->undo[0])) {
+        for (int i = 1; i < a->undo_n; i++) a->undo[i - 1] = a->undo[i];
+        a->undo_n--;
+    }
+    a->undo[a->undo_n].p = a->pat[idx]; a->undo[a->undo_n].idx = (int8_t)idx;
+    a->undo[a->undo_n].edit = (uint8_t)edit; a->undo[a->undo_n].at = now;
+    a->undo_n++;
+}
+static void edited(acid1_t *a, uint32_t now) { undo_push(a, a->cur, 1, now); }
+
+static int undo_pop(acid1_t *a)
+{
+    if (!a->undo_n) return 0;
+    a->undo_n--;
+    a->pat[a->undo[a->undo_n].idx] = a->undo[a->undo_n].p;
+    return 1;
+}
+
+/* the pattern's root: its first note, else A1 */
+static int root_of(const acid1_t *a)
+{
+    for (int i = 0; i < a->pat[a->cur].len; i++) if (a->step[i].flags & ST_NOTE) return a->step[i].pitch;
+    return 33;
+}
+static int scale_n(int sc) { int n = 0; while (n < 8 && SCALE[sc][n] >= 0) n++; return n; }
+
+/* a scale tone, weighted the way acid lines lean: the root most, then the fifth, the minor seventh and third */
+static int pick_tone(acid1_t *a, int root)
+{
+    int sc = a->gen_scale, n = scale_n(sc);
+    float w[8], sum = 0.f;
+    for (int i = 0; i < n; i++) {
+        int d = SCALE[sc][i];
+        w[i] = d == 0 ? 6.f : d == 7 ? 2.f : (d == 10 || d == 3) ? 1.5f : d == 5 ? 1.f : 0.8f;
+        sum += w[i];
+    }
+    float r = rnd_f(a) * sum; int i = 0;
+    while (i < n - 1 && r >= w[i]) { r -= w[i]; i++; }
+    /* the octave: the root often up one, the low degrees (to the third) sometimes up, the fifth and above
+     * sometimes down below the root: a line from a fourth under the root to a tenth over it */
+    float o = rnd_f(a);
+    int d = SCALE[sc][i], oct = d == 0 ? (o < 0.25f ? 12 : 0) : d <= 3 ? (o < 0.15f ? 12 : 0) : d >= 7 ? (o < 0.2f ? -12 : 0) : 0;
+    int pch = root + d + oct;
+    while (pch > 72) pch -= 12;
+    while (pch < 24) pch += 12;
+    return pch;
+}
+
+/* a new line into the current pattern, its length kept: step 1 always the root */
+static void gen_line(acid1_t *a)
+{
+    int root = root_of(a), len = a->pat[a->cur].len;
+    for (int i = 0; i < len; i++) {
+        step_t *st = &a->step[i];
+        int note = i == 0 || rnd_f(a) < a->gen_notes;
+        st->pitch = (uint8_t)(i == 0 ? root : pick_tone(a, root));
+        st->flags = !note ? 0 : (uint8_t)(ST_NOTE | (rnd_f(a) < 0.6f * a->gen_accents ? ST_ACC : 0)
+                                                   | (rnd_f(a) < 0.5f * a->gen_slides ? ST_SLIDE : 0));
+    }
+}
+
+/* a variation of steps src into dst: about amount x 30 % of the steps change, each in one way: another scale
+ * tone, its slide or accent turned over, now and then a note dropped or a rest filled */
+static void vary_into(acid1_t *a, const step_t *src, step_t *dst, float amount)
+{
+    int root = root_of(a), len = a->pat[a->cur].len;
+    for (int i = 0; i < SEQ_STEPS; i++) dst[i] = src[i];
+    for (int i = 0; i < len; i++) {
+        if (rnd_f(a) >= 0.3f * amount) continue;
+        step_t *st = &dst[i];
+        float r = rnd_f(a);
+        if (!(st->flags & ST_NOTE)) { if (r < 0.5f) { st->flags = ST_NOTE; st->pitch = (uint8_t)pick_tone(a, root); } continue; }
+        if (r < 0.5f) st->pitch = (uint8_t)pick_tone(a, root);
+        else if (r < 0.7f) st->flags ^= ST_SLIDE;
+        else if (r < 0.9f) st->flags ^= ST_ACC;
+        else if (i > 0) st->flags = 0;
+    }
+}
+
+static void tool(acid1_t *a, int t, uint32_t now) { a->tool = t; a->tool_at = now; }
 #define KEY_BASE 29               /* play-in mode: the lowest key (F3 on the panel) plays F1 */
 
 static float clampf(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
@@ -62,6 +163,7 @@ void acid1_init(acid1_t *a, float sr, const v303_quality_t *q)
     }
     a->step = a->pat[0].step;
     a->next = -1; a->pat_src = -1;
+    a->gen_scale = GEN_MINOR; a->gen_notes = 0.75f; a->gen_slides = 0.4f; a->gen_accents = 0.4f;
     a->tick_at = INT64_MAX;
     set_tempo(a, 138.f);
     a->held_step = -1;
@@ -105,6 +207,7 @@ void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now)
         return;
     }
     if (role == KN_TUNING && a->held_step >= 0) {        /* a held step: its pitch, a semitone a click */
+        edited(a, now);
         step_t *s = &a->step[a->held_step];
         int pch = (int)s->pitch + clicks;
         s->pitch = (uint8_t)(pch < 24 ? 24 : pch > 72 ? 72 : pch);
@@ -116,8 +219,14 @@ void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now)
     }
     a->focus = role; a->focus_ms = now;
     if (a->page == PAGE_SETTINGS) {                       /* the settings page */
-        if (role == EN_K1) a->character = clampf(a->character + (float)clicks * click_size(a, role, clicks, now), 0.f, 1.f);
+        float d = (float)clicks * click_size(a, role, clicks, now);
+        if (role == EN_K1) a->character = clampf(a->character + d, 0.f, 1.f);
         else if (role == EN_ALGO) { int ch = a->mchan + (clicks > 0 ? 1 : -1); a->mchan = ch < 0 ? 0 : ch > 15 ? 15 : ch; }
+        else if (role == EN_SELECT) { int sc = a->gen_scale + (clicks > 0 ? 1 : -1); a->gen_scale = sc < 0 ? 0 : sc >= NGEN ? NGEN - 1 : sc; }
+        else if (role == EN_PRESET) a->gen_notes = clampf(a->gen_notes + d, 0.f, 1.f);
+        else if (role == EN_K2) a->gen_slides = clampf(a->gen_slides + d, 0.f, 1.f);
+        else if (role == EN_K3) a->gen_accents = clampf(a->gen_accents + d, 0.f, 1.f);
+        else if (role == EN_K4) a->vary = clampf(a->vary + d, 0.f, 1.f);
         return;
     }
     if (a->page) {                                        /* the strip's pages */
@@ -175,10 +284,25 @@ void acid1_key(acid1_t *a, int key, int down, uint32_t now)
         return;
     }
     if (a->pat_down) {                                    /* BTN_PAT held: the white keys are the patterns */
-        int p = acid1_step_of_key(key);
+        int p = acid1_step_of_key(key), bi = acid1_black_index(key);
+        if (bi >= 0) {                                    /* ... and the first black keys the tools */
+            if (!down) return;
+            a->rnd ^= now * 2654435761u;                  /* each press its own line */
+            if (bi == 0) { undo_push(a, a->cur, 0, now); gen_line(a); tool(a, TOOL_NEW, now); }
+            else if (bi == 1) tool(a, undo_pop(a) ? TOOL_UNDO : TOOL_NOUNDO, now);
+            else if (bi == 2) {
+                step_t v[SEQ_STEPS];
+                undo_push(a, a->cur, 0, now);
+                vary_into(a, a->step, v, 1.f);
+                for (int i = 0; i < SEQ_STEPS; i++) a->step[i] = v[i];
+                tool(a, TOOL_VARY, now);
+            }
+            a->pat_src_used = 1; a->var_on = 0;
+            return;
+        }
         if (down && p >= 0) {
             if (a->pat_src < 0) { a->pat_src = p; a->pat_src_used = 0; }
-            else if (p != a->pat_src) { a->pat[p] = a->pat[a->pat_src]; a->pat_src_used = 1; }   /* a copy */
+            else if (p != a->pat_src) { undo_push(a, p, 0, now); a->pat[p] = a->pat[a->pat_src]; a->pat_src_used = 1; }   /* a copy */
         } else if (!down) {
             if (p >= 0 && p == a->pat_src) { if (!a->pat_src_used) acid1_select(a, p); a->pat_src = -1; }
             else if (!a->playin && p >= 0 && p == a->held_step) a->held_step = -1;   /* held before BTN_PAT */
@@ -189,6 +313,7 @@ void acid1_key(acid1_t *a, int key, int down, uint32_t now)
     if (a->playin) {                                      /* play-in: every key writes the next note */
         int pitch = KEY_BASE + key + 12 * a->entry_oct;
         if (down) {
+            edited(a, now);
             if (a->write_pos >= pat_len(a)) a->write_pos = 0;
             step_t *s = &a->step[a->write_pos];
             s->pitch = (uint8_t)pitch;
@@ -201,8 +326,13 @@ void acid1_key(acid1_t *a, int key, int down, uint32_t now)
         return;
     }
     int st = acid1_step_of_key(key);
-    if (st < 0) return;                                   /* step mode: black keys do nothing yet */
+    if (st < 0) {                                         /* step mode: a black key transposes from the next step */
+        int bi = acid1_black_index(key);
+        if (down && bi >= 0) { a->transpose = acid1_transpose_of[bi]; tool(a, TOOL_TRANSPOSE, now); }
+        return;
+    }
     if (down && (a->acc_down || a->slide_down)) {          /* Accent / Slide held: mark the step, no tap */
+        edited(a, now);
         a->step[st].flags = mark(a->step[st].flags, a->acc_down, a->slide_down);
         marks_used(a);
         a->held_step = st; a->held_used = 1; a->held_since = now;
@@ -211,7 +341,7 @@ void acid1_key(acid1_t *a, int key, int down, uint32_t now)
         a->held_step = st; a->held_used = 0; a->held_since = now;
         if (a->step[st].flags & ST_NOTE) preview(a, a->step[st].pitch, 1);
     } else if (st == a->held_step) {
-        if (!a->held_used && now - a->held_since < TAP_MS) a->step[st].flags = next_state(a->step[st].flags);
+        if (!a->held_used && now - a->held_since < TAP_MS) { edited(a, now); a->step[st].flags = next_state(a->step[st].flags); }
         a->held_step = -1;
         preview(a, 0, 0);
     }
@@ -274,11 +404,12 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
         if (!down) return;
         if (a->pat_down) {                                /* SEQ held: the pattern a step shorter / longer */
             int len = a->pat[a->cur].len + (label == B_OCTUP ? 1 : -1);
-            if (len >= 1 && len <= SEQ_STEPS) a->pat[a->cur].len = (uint8_t)len;
+            if (len >= 1 && len <= SEQ_STEPS) { edited(a, now); a->pat[a->cur].len = (uint8_t)len; }
             a->pat_src = -1;
             return;
         }
         if (!a->playin && a->held_step >= 0) {            /* a held step: an octave down / up */
+            edited(a, now);
             step_t *s = &a->step[a->held_step];
             int pch = (int)s->pitch + (label == B_OCTUP ? 12 : -12);
             if (pch >= 24 && pch <= 72) s->pitch = (uint8_t)pch;
@@ -297,6 +428,7 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
         if (down) {
             *held = 1; *used = 0;
             if (!a->playin && a->held_step >= 0) {        /* a step held: mark it now */
+                edited(a, now);
                 a->step[a->held_step].flags = mark(a->step[a->held_step].flags, acc, !acc);
                 a->held_used = 1; *used = 1;
             }
@@ -409,8 +541,10 @@ static void midi_pattern(acid1_t *a, int p)
         a->cur = p; a->step = a->pat[p].step; a->next = -1;
         if (a->mn) return;
         const step_t *s = &a->step[0];
+        a->var_on = 0;
         if (s->flags & ST_NOTE) {
-            v303_note_on(&a->voice, s->pitch, (s->flags & ST_ACC) ? 1.f : 0.f, a->slid);
+            int pch = (int)s->pitch + a->transpose;
+            v303_note_on(&a->voice, pch < 12 ? 12 : pch > 108 ? 108 : pch, (s->flags & ST_ACC) ? 1.f : 0.f, a->slid);
             a->gate_off_at = a->last_step_at + (int32_t)((s->flags & ST_SLIDE) ? a->step_len * 1.125f : a->step_len * 0.5f);
         } else { v303_gate_off(&a->voice); v303_set_step_accent(&a->voice, 0.f); a->gate_off_at = -1; }
         a->played = s->flags;
@@ -487,14 +621,19 @@ static void step_event(acid1_t *a)
         midi_put(a, 0xF8);                                /* the clock out: this step's first tick ... */
         a->tick_k = 1; a->tick_at = a->t + (int32_t)(a->step_len / 6.f + 0.5f);
     }
+    if (a->pos == 0) {                                    /* a loop starts: this time round, a variation? */
+        a->var_on = a->vary > 0.005f;
+        if (a->var_on) vary_into(a, a->step, a->var, a->vary);
+    }
     if (a->mn) { a->played = 0; a->slid = 0; a->fresh = 0; return; }   /* MIDI notes have the voice */
-    const step_t *s = &a->step[a->pos];
+    const step_t *s = a->var_on ? &a->var[a->pos] : &a->step[a->pos];
     /* a slide on the step that sounded last carries into this one (round from the last step to the first, and
      * across a change of pattern), but not into the very first step after PLAY */
     if (s->flags & ST_NOTE) {
         int slide_in = !a->fresh && (a->played & ST_NOTE) && (a->played & ST_SLIDE);
         a->slid = slide_in;
-        v303_note_on(&a->voice, s->pitch, (s->flags & ST_ACC) ? 1.f : 0.f, slide_in);
+        int pch = (int)s->pitch + a->transpose;
+        v303_note_on(&a->voice, pch < 12 ? 12 : pch > 108 ? 108 : pch, (s->flags & ST_ACC) ? 1.f : 0.f, slide_in);
         /* the 303's gate: half a step; a slid step holds into the next (an eighth of a step past it) */
         a->gate_off_at = a->t + (int32_t)((s->flags & ST_SLIDE) ? a->step_len * 1.125f : a->step_len * 0.5f);
     } else {
@@ -558,7 +697,14 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
 {
     int blink_on = (now / 250u) % 2u == 0u;
     memset(key_led, LED_OFF, 27);
-    for (int k = 0; k < 27; k++) if (acid1_step_of_key(k) < 0 && a->playin) key_led[k] = LED_BACK;
+    for (int k = 0; k < 27; k++) {                        /* the black keys */
+        int bi = acid1_black_index(k);
+        if (bi < 0) continue;
+        if (a->playin) key_led[k] = LED_BACK;             /* notes */
+        else if (a->mdown) key_led[k] = LED_OFF;
+        else if (a->pat_down) key_led[k] = bi < 3 ? LED_GLOW : LED_OFF;          /* the tools */
+        else key_led[k] = acid1_transpose_of[bi] == a->transpose ? (a->transpose ? LED_FULL : LED_GLOW) : LED_OFF;
+    }
     /* Accent and/or Slide held in step mode: the lights show that layer only (lit: has it, backlight: a note without) */
     int layer = !a->playin && (a->acc_down || a->slide_down);
     uint8_t m = (uint8_t)((a->acc_down ? ST_ACC : 0) | (a->slide_down ? ST_SLIDE : 0));

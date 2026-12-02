@@ -135,10 +135,24 @@ static void put_midi(char *b, const acid1_t *a)
     }
 }
 
-static void draw_top(cv_t *c, const acid1_t *a)
+static int tool_on(const acid1_t *a, uint32_t now) { return a->tool != TOOL_NONE && now - a->tool_at < 1200u; }
+
+static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
 {
     char b[40];
     rect(c, 0, 39, SCR_W, 1, C_N1);
+    if (tool_on(a, now)) {                                /* a pattern tool or a transpose just used */
+        const char *t = a->tool == TOOL_NEW ? "NEW LINE" : a->tool == TOOL_UNDO ? "UNDONE" : a->tool == TOOL_NOUNDO ? "NOTHING TO UNDO"
+                      : a->tool == TOOL_VARY ? "VARIED" : "TRANSPOSE";
+        int x = text(c, 10, 6, &FONT_M, t, a->tool == TOOL_NOUNDO ? C_N3 : C_WHITE);
+        if (a->tool == TOOL_TRANSPOSE) {
+            if (a->transpose) put_i(b, a->transpose); else put_s(b, "off");
+            if (a->transpose > 0) { b[0] = '+'; put_i(b + 1, a->transpose); }
+            text(c, x + 10, 6, &FONT_M, b, a->transpose ? C_NOTE : C_N3);
+        } else if (a->tool == TOOL_NEW) text_r(c, 230, 13, &FONT_S, acid1_scale_name[a->gen_scale], C_N3);
+        else if (a->tool != TOOL_NOUNDO) text_r(c, 230, 13, &FONT_S, "undo: SEQ + 2nd black key", C_N3);
+        return;
+    }
     if (a->mdown) {                                       /* BTN_MIDI held: the channel, and what arrives */
         put_i(put_s(b, "MIDI CH "), a->mchan + 1);
         text(c, 10, 6, &FONT_M, b, C_WHITE);
@@ -195,6 +209,8 @@ static void draw_top(cv_t *c, const acid1_t *a)
     put_i(b, (int)(a->bpm + 0.5f));
     char pb[12];
     char *e = put_i(put_s(pb, "P"), a->cur + 1);
+    if (a->vary > 0.005f) e = put_s(e, "~");                /* varying each loop */
+    if (a->transpose) { e = put_s(e, a->transpose > 0 ? "+" : ""); e = put_i(e, a->transpose); }
     if (a->next >= 0) put_i(put_s(e, ">"), a->next + 1);    /* a pattern queued */
     const char *unit = a->ext ? "EXT" : "BPM";             /* EXT: on a MIDI clock */
     const char *mode = a->playin ? "PLAY-IN" : "STEP", *wave = a->p.square ? "SQUARE" : "SAW";
@@ -213,6 +229,14 @@ static void draw_top(cv_t *c, const acid1_t *a)
     text_r(c, 230, 13, &FONT_S, mode, a->playin ? C_NOTE : C_N3);
     int xp = text(c, x + 10, 6, &FONT_M, pb, a->next >= 0 ? C_ACC : C_WHITE);
     if (*wave) text_c(c, (xp + 230 - mw) / 2, 13, &FONT_S, wave, a->p.square ? C_WHITE : C_N3);
+}
+
+static void seq_hint(cv_t *c, const acid1_t *a)
+{
+    if (a->pat_down && a->pat_src < 0) {                  /* SEQ held: the black keys' tools */
+        rect(c, 0, 146, SCR_W, 17, C_BG);
+        text_c(c, SCR_W / 2, 146, &FONT_XS, "black keys: NEW LINE  UNDO  VARY", C_N3);
+    }
 }
 
 static void draw_roll(cv_t *c, const acid1_t *a, uint32_t now)
@@ -514,42 +538,60 @@ static const char *char_note(float v)
     return v < 0.005f ? "off: the approved sound" : v < 0.45f ? "a little" : v < 0.55f ? "the listening test's B"
          : v < 0.95f ? "more than B" : "4 times B";
 }
+/* the settings page: one row a setting, the knob that sets it in grey */
+static void set_row(cv_t *c, int y, const char *name, const char *val, float bar, const char *knob, int on)
+{
+    (void)bar;                                            /* the knob zone below shows each as a bar */
+    text(c, 10, y, &FONT_XS, name, C_WHITE);
+    text_r(c, 196, y, &FONT_XS, val, on ? C_NOTE : C_N3);
+    text_r(c, 232, y, &FONT_XS, knob, C_N2);
+}
 static void draw_settings(cv_t *c, const acid1_t *a)
 {
     char b[24];
-    text(c, 10, 48, &FONT_S, "CHARACTER", C_WHITE);
     put_pct(b, a->character);
-    text_r(c, 230, 48, &FONT_S, b, a->character > 0.005f ? C_NOTE : C_N3);
-    text(c, 10, 72, &FONT_XS, char_note(a->character), C_N3);
-    text_r(c, 230, 72, &FONT_XS, "knob 1", C_N2);
-    rect(c, 10, 92, 220, 6, C_N1); rect(c, 10, 92, (int)(a->character * 220.f + 0.5f), 6, C_NOTE);
-    rect(c, 120, 89, 1, 12, C_N3);                           /* B */
-    text(c, 10, 112, &FONT_S, "MIDI CHANNEL", C_WHITE);
+    set_row(c, 43, "CHARACTER", b, a->character, "K1", a->character > 0.005f);
     put_i(b, a->mchan + 1);
-    text_r(c, 230, 112, &FONT_S, b, C_WHITE);
-    text(c, 10, 136, &FONT_XS, "or hold GLO and press a key", C_N3);
-    text_r(c, 230, 136, &FONT_XS, "Accent", C_N2);
+    set_row(c, 57, "MIDI CHANNEL", b, -1.f, "ACC", 1);
+    if (a->vary > 0.005f) put_pct(b, 0.3f * a->vary); else put_s(b, "off");
+    set_row(c, 71, "VARY EACH LOOP", b, a->vary, "K4", a->vary > 0.005f);
+    rect(c, 10, 88, 222, 1, C_N1);
+    text(c, 10, 90, &FONT_XS, "NEW LINES: SEQ + 1st black key", C_N3);
+    set_row(c, 105, "SCALE", acid1_scale_name[a->gen_scale], -1.f, "SEL", 1);
+    put_pct(b, a->gen_notes);   set_row(c, 119, "NOTES", b, a->gen_notes, "TUNE", 1);
+    put_pct(b, a->gen_slides);  set_row(c, 133, "SLIDES", b, a->gen_slides, "K2", 1);
+    put_pct(b, a->gen_accents); set_row(c, 147, "ACCENTS", b, a->gen_accents, "K3", 1);
 }
 static void draw_settings_knobs(cv_t *c, const acid1_t *a, uint32_t now)
 {
     char b[24];
-    if (focus_on(a, now) && (a->focus == EN_K1 || a->focus == EN_ALGO)) {
-        int ch = a->focus == EN_K1;
-        text(c, 10, 174, &FONT_S, ch ? "CHARACTER" : "MIDI CHANNEL", C_WHITE);
-        text(c, 10, 196, &FONT_XS, ch ? char_note(a->character) : "1-16", C_N3);
-        if (ch) put_i(b, (int)(a->character * 100.f + 0.5f)); else put_i(b, a->mchan + 1);
-        text_r(c, 232, 166, &FONT_L, b, C_WHITE);
+    static const char *const LB[NE] = { "SCALE", "MIDI", "NOTES", "CHAR", "SLIDE", "ACC", "VARY" };
+    static const char *const NM[NE] = { "SCALE", "MIDI CHANNEL", "NOTES", "CHARACTER", "SLIDES", "ACCENTS", "VARY" };
+    float v[NE] = { (float)a->gen_scale / (float)(NGEN - 1), (float)a->mchan / 15.f, a->gen_notes, a->character,
+                    a->gen_slides, a->gen_accents, a->vary };
+    if (focus_on(a, now) && a->focus >= 0 && a->focus < NE) {
+        int r = a->focus;
+        const char *unit = r == EN_K1 ? char_note(a->character) : r == EN_ALGO ? "1-16" : r == EN_SELECT ? "for new lines"
+                         : r == EN_K4 ? "of the steps change, each loop" : "% of a new line";
+        text(c, 10, 174, &FONT_S, NM[r], C_WHITE);
+        text(c, 10, 196, &FONT_XS, unit, C_N3);
+        if (r == EN_SELECT) text_r(c, 232, 176, &FONT_M, acid1_scale_name[a->gen_scale], C_NOTE);
+        else {
+            if (r == EN_ALGO) put_i(b, a->mchan + 1);
+            else if (r == EN_K4) put_i(b, (int)(30.f * a->vary + 0.5f));
+            else put_i(b, (int)(v[r] * 100.f + 0.5f));
+            text_r(c, 232, 166, &FONT_L, b, C_WHITE);
+        }
         rect(c, 10, 222, 220, 8, C_N1);
-        rect(c, 10, 222, (int)((ch ? a->character : (float)a->mchan / 15.f) * 220.f + 0.5f), 8, C_NOTE);
+        rect(c, 10, 222, (int)(v[r] * 220.f + 0.5f), 8, C_NOTE);
         return;
     }
     rect(c, 80, 172, 1, 62, C_N1);
-    for (int i = 0; i < 6; i++) {                             /* the knobs in their places; the free ones dark */
-        int x = i * 40, role = METER[i].role;
+    for (int i = 0; i < 6; i++) {
+        int x = i * 40, role = METER[i].role, h = (int)(v[role] * 42.f + 0.5f);
         rect(c, x + 14, 172, 12, 42, C_N1);
-        float v = role == EN_K1 ? a->character : role == EN_ALGO ? (float)a->mchan / 15.f : -1.f;
-        if (v >= 0.f) { int h = (int)(v * 42.f + 0.5f); rect(c, x + 14, 214 - h, 12, h, C_NOTE); }
-        text_c(c, x + 20, 219, &FONT_XS, role == EN_K1 ? "CHAR" : role == EN_ALGO ? "MIDI" : "-", v >= 0.f ? C_N3 : C_N2);
+        rect(c, x + 14, 214 - h, 12, h, role == EN_K4 && a->vary <= 0.005f ? C_N2 : C_NOTE);
+        text_c(c, x + 20, 219, &FONT_XS, LB[role], C_N3);
     }
 }
 
@@ -627,8 +669,13 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
     n = mix32(n, (uint32_t)a->page); n = mix32(n, (uint32_t)a->mdown);
     if (a->page == PAGE_SETTINGS) {
         uint32_t st = (uint32_t)(a->character * 1000.f) * 16u + (uint32_t)a->mchan;
+        st = mix32(st, (uint32_t)(a->gen_notes * 1000.f)); st = mix32(st, (uint32_t)(a->gen_slides * 1000.f));
+        st = mix32(st, (uint32_t)(a->gen_accents * 1000.f)); st = mix32(st, (uint32_t)(a->vary * 1000.f));
+        st = mix32(st, (uint32_t)a->gen_scale);
         r = mix32(r, st); n = mix32(n, st);
     }
+    t = mix32(t, tool_on(a, now) ? 0x7700u + (uint32_t)a->tool : 0u); t = mix32(t, (uint32_t)(a->transpose + 64));
+    t = mix32(t, a->vary > 0.005f); r = mix32(r, (uint32_t)a->pat_down);
     if (a->page) {                                        /* the strip: the scope moves all the time */
         r = mix32(r, 0x55u + (uint32_t)a->fx.scope_w); r = mix32(r, (uint32_t)a->fx.pedal);
         r = mix32(r, (uint32_t)(a->fx.sel[FXS_MOD] * 8 + a->fx.sel[FXS_PUMP])); r = mix32(r, (uint32_t)(a->fx.m_comp * 10.f));
@@ -662,7 +709,7 @@ void screen_render(const acid1_t *a, uint32_t now, int y0, int h, uint16_t *px)
 {
     cv_t c = { px, y0, y0 + h };
     rect(&c, 0, y0, SCR_W, h, C_BG);
-    if (y0 < SCR_ZONE_Y[Z_TOP + 1]) draw_top(&c, a);
-    if (y0 < SCR_ZONE_Y[Z_ROLL + 1] && y0 + h > SCR_ZONE_Y[Z_ROLL]) { if (a->page == PAGE_SETTINGS) draw_settings(&c, a); else if (a->page) draw_strip(&c, a); else draw_roll(&c, a, now); }
+    if (y0 < SCR_ZONE_Y[Z_TOP + 1]) draw_top(&c, a, now);
+    if (y0 < SCR_ZONE_Y[Z_ROLL + 1] && y0 + h > SCR_ZONE_Y[Z_ROLL]) { if (a->page == PAGE_SETTINGS) draw_settings(&c, a); else if (a->page) draw_strip(&c, a); else { draw_roll(&c, a, now); seq_hint(&c, a); } }
     if (y0 + h > SCR_ZONE_Y[Z_KNOBS]) draw_knobs(&c, a, now);
 }

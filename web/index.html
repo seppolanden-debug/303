@@ -84,6 +84,8 @@ h1{font:700 clamp(34px,4.4vw,48px)/1.05 "Barlow Semi Condensed",sans-serif;lette
 .seg button:last-child{border-radius:0 10px 10px 0;margin-left:-1px}
 .seg button[aria-pressed=true]{background:#3a1512;border-color:#a3261a}
 .tools .note{color:var(--mute);font-size:15px}
+.ptext{margin-top:14px}.ptext .note{color:var(--mute);font-size:15px;margin:0 0 8px}
+.ptext textarea{width:100%;box-sizing:border-box;background:#111214;color:var(--ink);border:1px solid #3a3d41;border-radius:10px;padding:10px;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace}
 .guide{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px 48px;border-top:1px solid var(--line)}
 .guide h2{font:700 24px/1.15 "Barlow Semi Condensed",sans-serif;margin:0 0 4px}
 .guide h3{font:600 19px/1.2 "Barlow Semi Condensed",sans-serif;margin:18px 0 2px}
@@ -124,11 +126,17 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
     <button id="demo" type="button">Demo into this pattern</button>
     <button id="clear" type="button">Clear this pattern</button>
     <span class="seg" role="group" aria-label="Oversampling"><button id="os4" type="button" aria-pressed="true">4x quality</button><button id="os2" type="button" aria-pressed="false">2x, lighter</button></span>
+    <button id="ptext" type="button" aria-expanded="false">Patterns as text</button>
     <button id="midi" type="button">MIDI clock</button>
     <span id="midiBox" hidden><label>In <select id="midiIn"></select></label> <label>Out <select id="midiOut"></select></label></span>
     <span class="note" id="midiNote"></span>
   </div>
-  <p class="tools note">All 16 patterns, the knobs, the strip and the tempo are remembered in this browser.</p>
+  <div id="ptextBox" class="ptext" hidden>
+    <p class="note">One line a pattern: notes like A1 or C#2, ! an accent, / a slide into the next, . a rest. Copy it to keep or share; paste lines (P1: ... or just the notes) and press Load to write them into those patterns.</p>
+    <textarea id="ptextArea" rows="8" spellcheck="false" aria-label="The 16 patterns as text"></textarea>
+    <div class="tools"><button id="ptextCopy" type="button">Copy</button><button id="ptextLoad" type="button">Load this text</button><span class="note" id="ptextNote"></span></div>
+  </div>
+  <p class="tools note">All 16 patterns, the knobs, the effects, the settings and the tempo are remembered in this browser.</p>
 </main>
 
 <section class="band wrap guide">
@@ -160,12 +168,15 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
         <p>Hold Play or the space bar and turn any knob, a BPM a click. Scrolling over Play does the same.</p>
         <h3>MIDI clock</h3>
         <p>Press MIDI clock under the panel and pick an input: ACID-1 follows that clock, starts and stops with it, and the screen shows EXT by the tempo. Pick an output to send ACID-1's own clock; from a browser it wobbles by a few milliseconds, on the FM-1 it will be tight.</p>
+        <h3>New lines, undo, transpose</h3>
+        <p>Hold Pattern and press the first black key: a new line in this pattern, in the scale the settings page says, starting on its first note. The second black key undoes: a new line, a variation, a copy, or your last edits (edits within 2 seconds count as one). The third keeps a variation: a few steps changed. Undo goes back up to 16 steps.</p>
+        <p>In step mode the black keys transpose the pattern live, from the next step: left to right down an octave, a fifth, a fourth, a minor third, a tone, none (the middle one), then up a tone, a minor third, a fourth, a fifth, an octave. The key lit is the one in use; the top line shows it by the pattern number, and a ~ when Vary is on.</p>
         <h3>The channel strip</h3>
         <p>Three buttons turn the knobs into effects: Drive (ENV on the FM-1, E on the computer), Digital (EDIT, D) and Master (ARP, C). The same button again goes back to the 303. Play, the keys and the patterns work on every page, and the effects are saved with everything else. The order is fixed: the 303, the pedal and the mixer channel, the crusher, the DJ filter, the phaser or flanger, the compressor, the pump, the limiter.</p>
         <p><b>Drive.</b> Knob speed becomes Pedal: off or RAT. The RAT is the original circuit with its LM308 op-amp, worked out part by part, so Drive, Filter and Level behave like its knobs: Drive shows the gain it gives the top end, Filter the corner of its tone control. Blend mixes the dry 303 back in, which the original cannot do.</p>
         <p>Accent becomes BX gain: one channel of a Boss BX mixer, pushed into its rails, the way acid gets driven on those mixers. Its fader comes down as you turn it up, so you get more drive and only a little more volume. Tuning becomes EQ tilt: the BX's shelves at 100 Hz and 10 kHz, one up while the other goes down. The screen shows the output as a scope, how hard the RAT and the BX are pushed, and any limiting.</p>
         <p><b>Digital.</b> Accent and Tuning are a crusher: Bits takes the resolution down to 2 bits, Rate holds the sound at a lower sample rate, down to 800 Hz. Knob 1 is a DJ filter: off in the middle, a low-pass as you turn left, a high-pass as you turn right; knob 2 is its resonance. Knob speed picks a phaser or a flanger, and knobs 3 and 4 set its speed and depth.</p>
-        <p><b>Settings.</b> Tap Settings (GLO on the FM-1, G on the computer). Knob 1 is Character: at 0 the 303 as it was approved; turning it up makes the filter's pairs a little unequal and lets its control leak through, the B of the listening test at half way. Settings saves with everything else.</p>
+        <p><b>Settings.</b> Tap Settings (GLO on the FM-1, G on the computer). Knob 1 is Character: at 0 the 303 as it was approved; turning it up makes the filter's pairs a little unequal and lets its control leak through, the B of the listening test at half way. Knob 4 is Vary: each time round the pattern plays with a few steps changed (up to 30 % of them), the pattern itself left as it is; at 0 it plays as written. Knob speed, Tuning and knobs 2 and 3 set what a new line gets: its scale, how many notes, slides and accents. Settings save with everything else.</p>
         <p><b>Master.</b> Accent is compression: one knob lowers the threshold and makes up the level, 4:1 with a soft knee; knobs 1 to 3 are attack, release and how much of the compressed sound is mixed in. Knob speed picks the pump's beat (every 1/4, 1/8 or 1/2 note, locked to the sequencer) and Tuning how deep it ducks, a sidechain with no kick. Knob 4 is the output level, before the limiter. The screen draws the whole chain, lit where something is on.</p>
       </div>
     </div>
@@ -204,7 +215,9 @@ const FX_NAMES = [null,
   ['Pedal', 'BX gain', 'EQ tilt', 'Drive', 'Filter', 'Blend', 'Level', 'Volume'],
   ['Modulation', 'Bits', 'Rate', 'DJ filter', 'Resonance', 'Mod speed', 'Mod depth', 'Volume'],
   ['Pump', 'Compression', 'Pump amount', 'Attack', 'Release', 'Mix', 'Output', 'Volume'],
-  ['-', 'MIDI channel', '-', 'Character', '-', '-', '-', 'Volume']];   /* 4: settings */
+  ['Scale', 'MIDI channel', 'Notes', 'Character', 'Slides', 'Accents', 'Vary', 'Volume']];   /* 4: settings */
+const SCALES = ['minor', 'phrygian', 'dorian', 'pentatonic', 'blues'];
+const SET_DEF = [0, .75, .4, .4, 0];            /* scale, notes, slides, accents, vary (acid1.c) */
 const FX_DEF = [0, .5, .5, .35, 1, .7, 0, 0, .5, .3, .3, .5, 0, .5, .3, .4, 1, .5];   /* fx.h's fx_defaults */
 const SELS = [['off', 'RAT'], ['off', 'phaser', 'flanger'], ['off', '1/4', '1/8', '1/2']];
 const PEDALS = SELS[0];
@@ -232,7 +245,7 @@ const now = () => Math.round(performance.now()) >>> 0;
 
 /* the model: before the sound starts it is the saved session (or the demo); after, the core's own status */
 let S = { k: [.5, .85, .5, .477, .97, .52, .75], bpm: 138, sq: 0, vol: .7, os: 4, pats: firstPats(), cur: 0, next: -1, ext: 0,
-          fk: FX_DEF.slice(), fsel: [0, 0, 0], page: 0, sr: 48000, character: 0,
+          fk: FX_DEF.slice(), fsel: [0, 0, 0], page: 0, sr: 48000, character: 0, sets: SET_DEF.slice(), mchan: 0,
           leds: new Array(41).fill(1), pos: -1, run: 0, pin: 0, fine: 0, held: -1, wp: 0, eo: 0 };
 try {
   const s2 = JSON.parse(localStorage.getItem('acid1.v2') || 'null'), s1 = JSON.parse(localStorage.getItem('acid1.v1') || 'null');
@@ -241,6 +254,7 @@ try {
     if (Array.isArray(s.fk) && s.fk.length <= FX_DEF.length) S.fk = s.fk.concat(FX_DEF.slice(s.fk.length));   /* older saves: the drive page only */
     if (s.pedal >= 0 && s.pedal < PEDALS.length) S.fsel[0] = s.pedal;
     if (s.character >= 0 && s.character <= 1) S.character = s.character;
+    if (Array.isArray(s.sets) && s.sets.length === 5) S.sets = s.sets;
     if (Array.isArray(s.fsel) && s.fsel.length === 3) S.fsel = s.fsel.map((v, i) => v >= 0 && v < SELS[i].length ? v : 0);
   };
   if (s2 && Array.isArray(s2.pats) && s2.pats.length === 16 && s2.pats.every(okPat)) { keep(s2); S.pats = s2.pats; S.cur = s2.cur >= 0 && s2.cur < 16 ? s2.cur : 0; }
@@ -249,14 +263,14 @@ try {
 Object.assign(S, { f: S.pats[S.cur].f.slice(), p: S.pats[S.cur].p.slice(), len: S.pats[S.cur].len });
 const saved = () => {
   S.pats[S.cur] = { f: S.f.slice(), p: S.p.slice(), len: S.len };   /* the pattern playing is always fresh */
-  return JSON.stringify({ k: S.k, bpm: S.bpm, sq: S.sq, vol: S.vol, os: S.os, pats: S.pats, cur: S.cur, fk: S.fk, fsel: S.fsel, character: S.character });
+  return JSON.stringify({ k: S.k, bpm: S.bpm, sq: S.sq, vol: S.vol, os: S.os, pats: S.pats, cur: S.cur, fk: S.fk, fsel: S.fsel, character: S.character, sets: S.sets });
 };
 let lastSaved = saved();
 setInterval(() => { const s = saved(); if (s !== lastSaved) { lastSaved = s; try { localStorage.setItem('acid1.v2', s); } catch (e) {} } }, 1000);
 const stateMsgs = () => [
   ...S.k.map((v, r) => ({ t: 'knob', r, v })), { t: 'bpm', v: S.bpm }, { t: 'sq', v: S.sq },
   ...S.pats.flatMap((q, pi) => [{ t: 'plen', pi, len: q.len }, ...q.f.map((f, i) => ({ t: 'pstep', pi, i, f, p: q.p[i] }))]),
-  { t: 'sel', pi: S.cur }, ...S.fk.map((v, i) => ({ t: 'fxk', i, v })), ...S.fsel.map((v, i) => ({ t: 'fxs', i, v })), { t: 'char', v: S.character }];
+  { t: 'sel', pi: S.cur }, ...S.fk.map((v, i) => ({ t: 'fxk', i, v })), ...S.fsel.map((v, i) => ({ t: 'fxs', i, v })), { t: 'char', v: S.character }, ...S.sets.map((v, i) => ({ t: 'set', i, v }))];
 
 /* ---- the panel ---- */
 const knobHTML = k => `<div class="knob${k.r === 7 ? ' vol' : ''}" role="slider" tabindex="0" aria-label="${k.n}" aria-valuemin="0" aria-valuemax="100" data-r="${k.r}">
@@ -361,7 +375,8 @@ function drawLCD(px) {
 const hzs = hz => hz >= 1000 ? (hz / 1000).toFixed(hz < 9950 ? 1 : 0) + ' kHz' : Math.round(hz) + ' Hz';
 const expMap = (v, lo, hi) => lo * Math.exp(v * Math.log(hi / lo));
 const fval = r => {                             /* an effect page: what each knob means, as the screen says it */
-  if (S.page === 4) return r === 3 ? Math.round(S.character * 100) + ' %' : r === 1 ? 'ch ' + (S.mchan + 1) : '';
+  if (S.page === 4) return r === 0 ? SCALES[S.sets[0]] : r === 1 ? 'ch ' + (S.mchan + 1) : r === 3 ? Math.round(S.character * 100) + ' %'
+    : r === 6 ? (S.sets[4] > .005 ? Math.round(30 * S.sets[4]) + ' % steps' : 'off') : Math.round(S.sets[r === 2 ? 1 : r - 2] * 100) + ' %';
   if (r === 0) return SELS[S.page - 1][S.fsel[S.page - 1]];
   const i = (S.page - 1) * 6 + r - 1, v = S.fk[i];
   switch (i) {
@@ -489,6 +504,55 @@ function setOS(os) {
   $('os4').setAttribute('aria-pressed', os === 4); $('os2').setAttribute('aria-pressed', os === 2);
   if (started) { send({ t: 'init', os }); stateMsgs().forEach(send); }
 }
+/* patterns as text: "P1: A1! A1 . C2/ ..." */
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const noteName = p => NOTE_NAMES[p % 12] + (Math.floor(p / 12) - 1);
+const patText = (q, i) => 'P' + (i + 1) + ': ' + Array.from({ length: q.len }, (_, k) =>
+  (q.f[k] & 1) ? noteName(q.p[k]) + ((q.f[k] & 2) ? '!' : '') + ((q.f[k] & 4) ? '/' : '') : '.').join(' ');
+function parsePatterns(txt) {
+  const out = [], errs = [];
+  txt.split(/\n/).map(l => l.trim()).filter(l => l).forEach((line, li) => {
+    let idx = out.length ? out[out.length - 1].i + 1 : 0;
+    const m = /^P(\d+)\s*:\s*(.*)$/i.exec(line);
+    if (m) { idx = +m[1] - 1; line = m[2]; }
+    const toks = line.split(/\s+/).filter(t => t);
+    if (idx < 0 || idx > 15 || !toks.length || toks.length > 16) { errs.push(li + 1); return; }
+    const f = new Array(16).fill(0), p = new Array(16).fill(36);
+    for (let k = 0; k < toks.length; k++) {
+      const t = toks[k];
+      if (t === '.' || t === '-') continue;
+      const n = /^([A-Ga-g])([#b]?)(-?\d)([!\/]*)$/.exec(t);
+      if (!n) { errs.push(li + 1); return; }
+      let pc = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[n[1].toUpperCase()] + (n[2] === '#' ? 1 : n[2] === 'b' ? -1 : 0);
+      let pitch = (+n[3] + 1) * 12 + pc;
+      while (pitch < 24) pitch += 12; while (pitch > 72) pitch -= 12;
+      p[k] = pitch; f[k] = 1 | (n[4].includes('!') ? 2 : 0) | (n[4].includes('/') ? 4 : 0);
+    }
+    out.push({ i: idx, q: { f, p, len: toks.length } });
+  });
+  return { out, errs };
+}
+$('ptext').addEventListener('click', () => {
+  const box = $('ptextBox'), open = box.hidden;
+  box.hidden = !open; $('ptext').setAttribute('aria-expanded', open);
+  if (open) { $('ptextArea').value = S.pats.map(patText).join('\n'); $('ptextNote').textContent = ''; }
+});
+$('ptextCopy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('ptextArea').value); $('ptextNote').textContent = 'Copied.'; }
+  catch (e) { $('ptextArea').select(); $('ptextNote').textContent = 'Selected: copy it with your keyboard.'; }
+});
+$('ptextLoad').addEventListener('click', () => {
+  const { out, errs } = parsePatterns($('ptextArea').value);
+  out.forEach(({ i, q }) => {
+    S.pats[i] = q;
+    send({ t: 'plen', pi: i, len: q.len });
+    q.f.forEach((f, k) => send({ t: 'pstep', pi: i, i: k, f, p: q.p[k] }));
+    if (i === S.cur) Object.assign(S, { f: q.f.slice(), p: q.p.slice(), len: q.len });
+  });
+  $('ptextNote').textContent = (out.length ? 'Loaded ' + out.length + (out.length === 1 ? ' pattern' : ' patterns') + '.' : 'Nothing loaded.')
+    + (errs.length ? ' Could not read line ' + errs.join(', ') + '.' : '');
+});
+
 $('os4').addEventListener('click', () => setOS(4));
 $('os2').addEventListener('click', () => setOS(2));
 setOS(S.os);
@@ -525,7 +589,7 @@ function draw() {
   }
   for (const el of knobEls) {
     const r = +el.dataset.r, pg = S.page, v = r === 7 ? S.vol : !pg ? S.k[r]
-      : pg === 4 ? (r === 3 ? S.character : r === 1 ? S.mchan / 15 : 0)
+      : pg === 4 ? (r === 0 ? S.sets[0] / 4 : r === 1 ? S.mchan / 15 : r === 2 ? S.sets[1] : r === 3 ? S.character : S.sets[r - 2])
       : r === 0 ? S.fsel[pg - 1] / (SELS[pg - 1].length - 1) : S.fk[(pg - 1) * 6 + r - 1];
     const nm = pg ? FX_NAMES[pg][r] : KNOBS[r].n, be = el.querySelector('b');
     if (be.textContent !== nm) { be.textContent = nm; el.setAttribute('aria-label', nm); }

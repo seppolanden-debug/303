@@ -229,6 +229,73 @@ int main(void)
         check(A.page == 0, "GLO tapped again: back to the 303");
     }
 
+    /* --- pattern tools: transpose, new line, undo, vary --- */
+    {
+        acid1_init(&A, SR, &Q); A.no_preview = 1;
+        fill(&A, 0, 33);
+        pattern_t base = A.pat[0];
+        int bk_up5 = -1, bk_mid = -1;
+        for (int k = 0; k < 27; k++) { int bi = acid1_black_index(k); if (bi >= 0 && acid1_transpose_of[bi] == 5) bk_up5 = k; if (bi == 5) bk_mid = k; }
+        tap(&A, bk_up5, &ms);
+        check(A.transpose == 5 && !memcmp(&A.pat[0], &base, sizeof base), "a black key: transpose +5, the pattern itself untouched");
+        press(&A, B_PLAY, &ms);
+        run_steps(&A, 1, 64, NULL, NULL);
+        check(A.voice.target == (float)(base.step[0].pitch + 5), "the next step plays 5 semitones up");
+        tap(&A, bk_mid, &ms);
+        check(A.transpose == 0, "the middle black key: back to none");
+        press(&A, B_PLAY, &ms);
+
+        int bk0 = -1, bk1 = -1, bk2 = -1;
+        for (int k = 0; k < 27; k++) { int bi = acid1_black_index(k); if (bi == 0) bk0 = k; if (bi == 1) bk1 = k; if (bi == 2) bk2 = k; }
+        A.pat[0].len = 12; base = A.pat[0];
+        acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk0, &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+        int changed = memcmp(&A.pat[0], &base, sizeof base) != 0, in_scale = 1, root = base.step[0].pitch;
+        for (int i = 0; i < 12; i++) if (A.step[i].flags & ST_NOTE) {
+            int d = ((A.step[i].pitch - root) % 12 + 12) % 12;
+            if (!(d == 0 || d == 2 || d == 3 || d == 5 || d == 7 || d == 8 || d == 10)) in_scale = 0;
+        }
+        check(changed && A.pat[0].len == 12 && A.step[0].pitch == root && (A.step[0].flags & ST_NOTE) && in_scale && A.cur == 0,
+              "SEQ + 1st black key: a new line, 12 steps kept, step 1 the root, every note in A minor");
+        acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk1, &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+        check(!memcmp(&A.pat[0], &base, sizeof base) && A.tool == TOOL_UNDO, "SEQ + 2nd black key: undone, the pattern exactly as it was");
+        acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk1, &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+        check(A.tool == TOOL_NOUNDO, "  again: nothing left to undo");
+        int diff = 0;
+        acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk2, &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+        for (int i = 0; i < 12; i++) diff += memcmp(&A.step[i], &base.step[i], sizeof(step_t)) != 0;
+        printf("      (%d of 12 steps varied)\n", diff);
+        check(diff >= 1 && diff <= 9, "SEQ + 3rd black key: a variation kept");
+        acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk1, &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+        check(!memcmp(&A.pat[0], &base, sizeof base), "  undone");
+
+        /* edits: taps within 2 s are one undo step */
+        tap(&A, acid1_white_key(3), &ms); tap(&A, acid1_white_key(4), &ms);
+        check(memcmp(&A.pat[0], &base, sizeof base) != 0, "two taps change the pattern");
+        acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk1, &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+        check(!memcmp(&A.pat[0], &base, sizeof base), "  one undo takes both back");
+
+        /* copy onto pattern 2, undone */
+        pattern_t p2 = A.pat[1];
+        acid1_button(&A, BTN_PAT, 1, ms); acid1_key(&A, acid1_white_key(0), 1, ms); tap(&A, acid1_white_key(1), &ms);
+        acid1_key(&A, acid1_white_key(0), 0, ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+        int copied = !memcmp(&A.pat[1], &A.pat[0], sizeof p2);
+        acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk1, &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+        check(copied && !memcmp(&A.pat[1], &p2, sizeof p2), "a copy onto pattern 2, undone: pattern 2 back");
+
+        /* vary each loop: what plays changes, the pattern does not */
+        A.vary = 1.f;
+        press(&A, B_PLAY, &ms);
+        int heard_diff = 0;
+        for (int loop = 0; loop < 6; loop++) {
+            run_steps(&A, 12, 64, NULL, NULL);
+            for (int i = 0; i < 12; i++) heard_diff += memcmp(&A.var[i], &A.step[i], sizeof(step_t)) != 0;
+        }
+        printf("      (%d steps varied over 6 loops)\n", heard_diff);
+        check(A.var_on && heard_diff > 0 && !memcmp(&A.pat[0], &base, sizeof base),
+              "vary fully up: each loop plays a variation, the pattern itself unchanged");
+        press(&A, B_PLAY, &ms);
+    }
+
     printf(fails ? "%d failed\n" : "all passed\n", fails);
     return fails ? 1 : 0;
 }

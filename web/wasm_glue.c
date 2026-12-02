@@ -77,3 +77,13 @@ EXPORT(set_fx_knob) void w_set_fx_knob(int i, float v) { if (i >= 0 && i < NFX) 
 EXPORT(character) float w_character(void) { return A.character; }
 EXPORT(set_character) void w_set_character(float v) { A.character = v < 0.f ? 0.f : v > 1.f ? 1.f : v; }
 EXPORT(mchan) int w_mchan(void) { return A.mchan; }
+/* the settings page's new-line settings and vary: 0 scale (0..4), 1 notes, 2 slides, 3 accents, 4 vary */
+EXPORT(setting) float w_setting(int i)
+{ return i == 0 ? (float)A.gen_scale : i == 1 ? A.gen_notes : i == 2 ? A.gen_slides : i == 3 ? A.gen_accents : i == 4 ? A.vary : 0.f; }
+EXPORT(set_setting) void w_set_setting(int i, float v)
+{
+    float c = v < 0.f ? 0.f : v > 1.f ? 1.f : v;
+    if (i == 0) { int sc = (int)v; A.gen_scale = sc < 0 ? 0 : sc >= NGEN ? NGEN - 1 : sc; }
+    else if (i == 1) A.gen_notes = c; else if (i == 2) A.gen_slides = c; else if (i == 3) A.gen_accents = c; else if (i == 4) A.vary = c;
+}
+EXPORT(transpose) int w_transpose(void) { return A.transpose; }

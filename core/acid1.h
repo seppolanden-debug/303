@@ -54,6 +54,7 @@ enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
 enum { ST_NOTE = 1, ST_ACC = 2, ST_SLIDE = 4 };
 typedef struct { uint8_t flags; uint8_t pitch; } step_t;     /* pitch: MIDI note */
 typedef struct { step_t step[SEQ_STEPS]; uint8_t len; } pattern_t;  /* len: 1..16 steps */
+typedef struct { pattern_t p; int8_t idx; uint8_t edit; uint32_t at; } acid1_undo_t;   /* a pattern as it was */
 
 /* light levels for a key or button; LED_BLINK may be or-ed in */
 enum { LED_OFF = 0, LED_BACK = 1, LED_GLOW = 2, LED_FULL = 3, LED_BLINK = 0x80 };
@@ -120,6 +121,14 @@ typedef struct {
     int mdown, mused; uint32_t mdown_at; /* BTN_MIDI held; a key was used with it; since when */
     /* the settings page (BTN_MIDI tapped): K1 Character, Accent the MIDI channel; the other knobs are free for
      * whatever comes next */
+    /* the pattern tools: BTN_PAT held + the first three black keys: a new line, undo, a variation kept */
+    int gen_scale;                     /* GEN_MINOR .. (Select on the settings page) */
+    float gen_notes, gen_slides, gen_accents;   /* a new line's share of notes, slides, accents (Tuning, K2, K3) */
+    float vary;                        /* each loop plays a variation of the pattern, this much (K4; 0: none) */
+    step_t var[SEQ_STEPS]; int var_on; /* this loop's variation (the pattern itself stays as it is) */
+    int transpose;                     /* live transpose, semitones: the black keys in step mode */
+    uint32_t rnd, tool_at; int tool;   /* the random generator; the last tool or transpose, for the screen */
+    acid1_undo_t undo[16]; int undo_n;
     float character;                   /* 0..1: 0 the approved sound; 0.5 the ladder's pairs a little unequal and
                                           the cutoff's control leaking through (the listening test's B); 1 four
                                           times that */
@@ -127,6 +136,12 @@ typedef struct {
     float bend;                        /* semitones */
     uint8_t mlast[3]; uint32_t mlast_ms; int mlast_n;   /* the last channel message seen on any channel (screen) */
 } acid1_t;
+
+enum { GEN_MINOR, GEN_PHRYGIAN, GEN_DORIAN, GEN_PENTA, GEN_BLUES, NGEN };
+enum { TOOL_NONE, TOOL_NEW, TOOL_UNDO, TOOL_NOUNDO, TOOL_VARY, TOOL_TRANSPOSE };
+extern const char *const acid1_scale_name[NGEN];
+extern const int8_t acid1_transpose_of[11];   /* the black keys, left to right */
+int acid1_black_index(int key);              /* 0..10 for a black key, -1 for a white one */
 
 #define MIDI_ACC_VEL 100               /* a note's velocity above this: an accent (the 303's accent is on or off) */
 #define MIDI_BEND 2.f                  /* pitch bend range, semitones */

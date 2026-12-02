@@ -329,12 +329,14 @@ static void stats_frame(void)
  * Saved when it has changed and the sequencer is stopped (a flash erase stops the audio for a moment), or at once
  * on SAVE when stopped. The SAVE button lights while there are changes not yet saved. */
 #define PROJ_MAGIC 0x4A525031u                      /* "1PRJ" */
-#define PROJ_VERSION 1u
+#define PROJ_VERSION 2u                             /* 2: the settings page (Character, MIDI channel, new lines, vary) */
 typedef struct {
     uint32_t magic;
     uint16_t version, size;
     float kv[NE], bpm;
     uint8_t square, cur, mchan, character;        /* character: 0..255 for 0..1 */
+    uint8_t gen_scale, gen_notes, gen_slides, gen_accents, vary;   /* the settings page, 0..255 for 0..1 */
+    uint8_t res[11];                              /* room for settings to come (0: their default) */
     pattern_t pat[NPAT];
 } proj_t;
 static proj_t proj_saved, proj_now, proj_prev;
@@ -355,6 +357,11 @@ static void proj_take(proj_t *p)                    /* main loop: a snapshot of 
     p->cur = (uint8_t)A.cur;
     p->mchan = (uint8_t)A.mchan;
     p->character = (uint8_t)(A.character * 255.f + 0.5f);
+    p->gen_scale = (uint8_t)A.gen_scale;
+    p->gen_notes = (uint8_t)(A.gen_notes * 255.f + 0.5f);
+    p->gen_slides = (uint8_t)(A.gen_slides * 255.f + 0.5f);
+    p->gen_accents = (uint8_t)(A.gen_accents * 255.f + 0.5f);
+    p->vary = (uint8_t)(A.vary * 255.f + 0.5f);
     memcpy(p->pat, A.pat, sizeof A.pat);
 }
 
@@ -376,6 +383,11 @@ static void project_load(void)                      /* before the audio starts *
         A.p.square = proj_now.square;
         A.mchan = proj_now.mchan & 15u;
         A.character = (float)proj_now.character * (1.f / 255.f);
+        A.gen_scale = proj_now.gen_scale < NGEN ? proj_now.gen_scale : 0;
+        A.gen_notes = (float)proj_now.gen_notes * (1.f / 255.f);
+        A.gen_slides = (float)proj_now.gen_slides * (1.f / 255.f);
+        A.gen_accents = (float)proj_now.gen_accents * (1.f / 255.f);
+        A.vary = (float)proj_now.vary * (1.f / 255.f);
         memcpy(A.pat, proj_now.pat, sizeof A.pat);
         for (p = 0; p < NPAT; p++)
             if (A.pat[p].len < 1u || A.pat[p].len > SEQ_STEPS)
