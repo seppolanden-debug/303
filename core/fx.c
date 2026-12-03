@@ -51,6 +51,8 @@ void fx_init(fx_t *f, float sr)
 {
     memset(f, 0, sizeof *f);
     f->sr = sr; f->fs = 4.f * sr; f->T = 1.f / f->fs;
+    f->lim_rel = 1.f - expf(-1.f / (LIM_REL_S * sr));
+    f->out_k = -1.f;                                             /* out_lin is worked out on the first block */
     /* the 4x FIR: a windowed sinc cut at a quarter of its band (the 1x Nyquist), Kaiser beta 6 (~-60 dB) */
     const float beta = 6.f, i0b = bessel_i0(beta), M = (float)(FX_FIR - 1);
     float sum = 0.f;
@@ -215,19 +217,23 @@ typedef struct {
 static void dcoefs(const fx_t *f, const fxp_t *p, dcoef_t *d)
 {
     const float *k = f->ks, sr = f->sr;
+    /* the transcendentals only for what is on: idle, this runs every block on the FM-1 for nothing */
     d->crush_rate = k[FX_RATE] > 0.002f;
-    d->cr_inc = fx_rate_hz(k[FX_RATE], sr) / sr;
+    d->cr_inc = d->crush_rate ? fx_rate_hz(k[FX_RATE], sr) / sr : 0.f;
     d->crush_bits = k[FX_BITS] > 0.002f;
-    d->q_step = 7.f / exp2f(fx_bits(k[FX_BITS]));               /* 2^bits levels over +-3.5 */
+    d->q_step = d->crush_bits ? 7.f / exp2f(fx_bits(k[FX_BITS])) : 1.f;   /* 2^bits levels over +-3.5 */
     float off = k[FX_DJF] - 0.5f; off = off < 0.f ? -off : off;
     d->djf = off > 0.004f;
     d->djf_w = clampf(off / 0.06f, 0.f, 1.f);                    /* into the filter over the first 6 % either side */
     d->hp = k[FX_DJF] > 0.5f;
-    float fc = fx_djf_hz(k[FX_DJF]); if (fc > 0.45f * sr) fc = 0.45f * sr;
-    d->g = tanf(3.14159265f * fc / sr); d->kq = 1.f / fx_djq(k[FX_DJRES]);
-    d->a1 = 1.f / (1.f + d->g * (d->g + d->kq)); d->a2 = d->g * d->a1; d->a3 = d->g * d->a2;
+    d->g = d->kq = d->a1 = d->a2 = d->a3 = 0.f;
+    if (d->djf) {
+        float fc = fx_djf_hz(k[FX_DJF]); if (fc > 0.45f * sr) fc = 0.45f * sr;
+        d->g = tanf(3.14159265f * fc / sr); d->kq = 1.f / fx_djq(k[FX_DJRES]);
+        d->a1 = 1.f / (1.f + d->g * (d->g + d->kq)); d->a2 = d->g * d->a1; d->a3 = d->g * d->a2;
+    }
     d->mod = p->sel[FXS_MOD];
-    d->lfo_inc = fx_mrate_hz(k[FX_MRATE]) / sr;
+    d->lfo_inc = d->mod != MOD_OFF ? fx_mrate_hz(k[FX_MRATE]) / sr : 0.f;
     d->depth = k[FX_MDEPTH];
 }
 
@@ -273,13 +279,16 @@ static void mcoefs(const fx_t *f, const fxp_t *p, mcoef_t *m)
 {
     const float *k = f->ks, sr = f->sr;
     m->comp = k[FX_COMP] > 0.002f;
-    m->thr = fx_db(3.1f) + fx_comp_db(k[FX_COMP]);
-    m->mk = -0.7f * fx_comp_db(k[FX_COMP]) * 0.75f;             /* 70 % of the 4:1 reduction at the loudest accent:
+    m->thr = m->mk = m->att = m->rel = 0.f;
+    if (m->comp) {
+        m->thr = fx_db(3.1f) + fx_comp_db(k[FX_COMP]);
+        m->mk = -0.7f * fx_comp_db(k[FX_COMP]) * 0.75f;         /* 70 % of the 4:1 reduction at the loudest accent:
                                                                     the 303's loudness about where it was */
-    m->att = 1.f - expf(-1.f / (fx_att_ms(k[FX_ATT]) * 0.001f * sr));
-    m->rel = 1.f - expf(-1.f / (fx_rel_ms(k[FX_REL]) * 0.001f * sr));
+        m->att = 1.f - expf(-1.f / (fx_att_ms(k[FX_ATT]) * 0.001f * sr));
+        m->rel = 1.f - expf(-1.f / (fx_rel_ms(k[FX_REL]) * 0.001f * sr));
+    }
     m->mix = k[FX_PMIX];
-    m->out = expf(fx_out_db(k[FX_OUT]) * 0.115129255f);
+    m->out = f->out_lin;                                         /* fx_process keeps it for the knob's value */
     int ps = p->sel[FXS_PUMP];
     m->pump = ps != PUMP_OFF && p->run && k[FX_PUMPAMT] > 0.002f;
     m->pump_db = fx_pump_db(k[FX_PUMPAMT]);
@@ -305,20 +314,26 @@ static float compress(fx_t *f, const mcoef_t *m, float x, float *gr_max)
 void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
 {
     if (n <= 0) return;
-    float sm = 1.f - expf(-(float)n / (0.010f * f->sr));        /* the knobs glide (~10 ms), a block at a time */
+    if (n != f->blk_n) {                                         /* the block's constants, kept for its length */
+        f->blk_n = n;
+        f->blk_sm = 1.f - expf(-(float)n / (0.010f * f->sr));   /* the knobs glide (~10 ms), a block at a time */
+        f->blk_fall = expf(-(float)n / (0.3f * f->sr));
+    }
+    float sm = f->blk_sm;
     for (int i = 0; i < NFX; i++) f->ks[i] += (p->k[i] - f->ks[i]) * sm;
+    if (f->ks[FX_OUT] != f->out_k) { f->out_k = f->ks[FX_OUT]; f->out_lin = expf(fx_out_db(f->out_k) * 0.115129255f); }
     coef_t c;
-    coefs(f, p, &c);
+    int os_on = p->pedal == PEDAL_RAT || f->ks[FX_GAIN] > 0.002f || f->ks[FX_TILT] > 0.502f || f->ks[FX_TILT] < 0.498f;
+    if (os_on) coefs(f, p, &c); else c.rat = 0;
     float pk_rat = 0.f, pk_bx = 0.f, g_min = 1.f, gr_c = 0.f, duck = 0.f;
     dcoef_t dc; dcoefs(f, p, &dc);
     mcoef_t mc; mcoefs(f, p, &mc);
     float beat = p->beat;
-    float rel = 1.f - expf(-1.f / (LIM_REL_S * f->sr));
+    float rel = f->lim_rel;
     /* the 4x part (the RAT, the mixer channel and the FIRs around them) only while it does something: the pedal
      * on, or the trim or the tilt off their neutral (where the channel is transparent). Off, the 303 goes straight
      * to the digital page's effects, 24 samples (0.5 ms) sooner; back on, the 4x part starts from silence, a
      * fade-in of those 24 samples. On the FM-1 that part is most of the strip's cost. */
-    int os_on = c.rat || f->ks[FX_GAIN] > 0.002f || f->ks[FX_TILT] > 0.502f || f->ks[FX_TILT] < 0.498f;
     if (os_on && !f->os_on) {
         for (int j = 0; j < 2 * FX_UPN; j++) f->up[j] = 0.f;
         for (int j = 0; j < 2 * FX_FIR; j++) f->dn[j] = 0.f;
@@ -373,11 +388,11 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
         }
     }
     /* meters: up at once, down over ~0.3 s */
-    float fall = expf(-(float)n / (0.3f * f->sr));
+    float fall = f->blk_fall;
     pk_rat /= RAIL;
     p->m_rat = c.rat ? (pk_rat > p->m_rat * fall ? pk_rat : p->m_rat * fall) : 0.f;
     p->m_bx = pk_bx > p->m_bx * fall ? pk_bx : p->m_bx * fall;
-    float gr = -fx_db(g_min);
+    float gr = g_min < 1.f ? -fx_db(g_min) : 0.f;
     p->m_gr = gr > p->m_gr * fall ? gr : p->m_gr * fall;
     p->m_comp = gr_c > p->m_comp * fall ? gr_c : p->m_comp * fall;
     p->m_pump = duck > p->m_pump * fall ? duck : p->m_pump * fall;

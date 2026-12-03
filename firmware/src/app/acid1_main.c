@@ -12,8 +12,14 @@ extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[], 
 /* ------------------------------------------------------------ the instrument --- */
 static acid1_t A X0X_POOL;
 static fx_t FX X0X_POOL;                            /* the channel strip: the effect pages (ENV, EDIT, ARP) */
-static void strip_cb(void *st, fxp_t *p, float *buf, int n) { fx_process((fx_t *)st, p, buf, n); }
-static volatile uint32_t fx_guard_trips;
+static uint32_t fx_ticks;                           /* the strip's own time in the current block */
+static void strip_cb(void *st, fxp_t *p, float *buf, int n)
+{
+    uint32_t t = fm1_ticks();
+    fx_process((fx_t *)st, p, buf, n);
+    fx_ticks += fm1_ticks() - t;
+}
+static volatile uint32_t fx_guard_trips, audio_fx_pct;
 static const v303_quality_t Q = { 2, 1, 1, 1, 8, 1 };   /* 2x oversampling, the lean filter (as the browser's "2x") */
 static screen_t scr;
 
@@ -107,6 +113,13 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
     for (i = 0; i < (uint32_t)n; i++)
         plat_midi_out(0x0Fu | (uint32_t)mb[i] << 8);
     us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
+    {   /* FX on the SAVE line: the strip's share of the slot, smoothed as CPU is */
+        static uint32_t f8;
+        uint32_t fus = fx_ticks / FM1_TICKS_PER_US;
+        fx_ticks = 0;
+        f8 = (f8 * 15u + (fus * 256u) / budget) / 16u;
+        audio_fx_pct = (f8 * 100u) >> 8;
+    }
     /* the guard: the render runs in this interrupt, so a block past 92 % of its slot would starve the screen and
      * the buttons. It turns the strip's 4x part off (the pedal, the trim, the tilt: nearly all of its cost) and
      * counts it; SAVE held shows the count as G. */
@@ -115,6 +128,8 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
         A.fx.pedal = PEDAL_OFF;
         A.fx.k[FX_GAIN] = 0.0f;
         A.fx.k[FX_TILT] = 0.5f;
+        FX.ks[FX_GAIN] = 0.0f;                      /* and the strip's glide with them: gliding back over ~50 ms */
+        FX.ks[FX_TILT] = 0.5f;                      /* kept the 4x part running, ~10 late blocks a trip */
         fx_guard_trips++;
     }
     {
@@ -307,43 +322,33 @@ static uint32_t stats_shown;
 static void stats_frame(void)
 {
     static uint32_t last;
-    char b[40], *p = b;
-    uint32_t v[3], i, k;
-    static const char *const L[3] = { "CPU ", "%  PEAK ", "%  XRUN " };
+    char b[48], *p = b;
+    uint32_t v[5], i, k, n;
+    /* CPU, PK (the worst block since the last look), FX (the effects' own share), XR (late blocks since boot),
+     * G (the guard's trips, when there are any) */
+    static const char *const L[5] = { "CPU ", "% PK ", "% FX ", "% XR ", " G " };
     if (stats_shown && fm1_ms - last < 250u)
         return;
     last = fm1_ms;
     v[0] = audio_cpu_pct;
     v[1] = audio_peak_pct;
-    v[2] = audio_xruns;
+    v[2] = audio_fx_pct;
+    v[3] = audio_xruns;
+    v[4] = fx_guard_trips;
     audio_peak_pct = 0;
-    for (i = 0; i < 3u; i++) {
+    n = v[4] ? 5u : 4u;
+    for (i = 0; i < n; i++) {
         char t[12];
-        int n = 0;
+        int m = 0;
         for (k = 0; L[i][k]; k++)
             *p++ = L[i][k];
         k = v[i];
         do {
-            t[n++] = (char)('0' + k % 10u);
+            t[m++] = (char)('0' + k % 10u);
             k /= 10u;
-        } while (k && n < 10);
-        while (n)
-            *p++ = t[--n];
-    }
-    if (fx_guard_trips) {                           /* the strip's guard has turned the pedal off this often */
-        char t[12];
-        int n = 0;
-        *p++ = ' ';
-        *p++ = ' ';
-        *p++ = 'G';
-        *p++ = ' ';
-        k = fx_guard_trips;
-        do {
-            t[n++] = (char)('0' + k % 10u);
-            k /= 10u;
-        } while (k && n < 10);
-        while (n)
-            *p++ = t[--n];
+        } while (k && m < 10);
+        while (m)
+            *p++ = t[--m];
     }
     *p = 0;
     lcd_fill(0, 0, 240, 39, C_BLACK);
