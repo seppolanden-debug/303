@@ -41,10 +41,15 @@ typedef struct {
                                        resonance pot's second gang, its wiper into the cutoff through R72 100k */
 #define V303_M_TOP   2048u        /*   the filter as the 303's circuit: the top pair (Q22) drains the last stage, the
                                        loop's coupling capacitors (13 and 16 Hz) in place of a 150 Hz high-pass */
-#define V303_M_ALL    4095u
-/* the default: every measured behaviour. The circuit accent went in on 3 Dec 2026, checked against a real
- * TB-303 (a recording from a comparison site): its accented notes' resonant peak tops out about 26 ms after the
- * note (24-30), the circuit accent's at 23-32 ms at high resonance, the earlier one tuned by ear's at 16-20 ms. */
+#define V303_M_RING  4096u        /*   full resonance as a real TB-303 rings (with M_TOP): the loop falls short of singing
+                                       on its own by less the higher it rings, so above ~700 Hz the ringing dies in 4-5 ms
+                                       at any cutoff (before: a fixed 0.55 of where it would sing, fitted on a Bassline) */
+#define V303_M_ALL    8191u
+/* the default: every measured behaviour. M_RING went in on 3 Dec 2026: a real TB-303's recordings cross zero
+ * 6 to 7 times a cycle where ACID-1 did 2 to 3 at full resonance. The circuit accent went in the same day,
+ * checked against a real TB-303 (a recording from a comparison site): its accented notes' resonant peak tops
+ * out about 26 ms after the note (24-30), the circuit accent's at 23-32 ms at high resonance, the earlier one
+ * tuned by ear's at 16-20 ms. */
 #define V303_M_DEFAULT V303_M_ALL
 } v303_params_t;
 
@@ -62,7 +67,7 @@ typedef struct {
     v303_quality_t q;
     float sr, fso;                /* host rate, oversampled rate */
     /* derived from the knobs */
-    float k_fb, r_eff, gh, nd, ad, osc_norm, makeup, res_gain, out_gain, top_drive;
+    float k_fb, k_base, r_eff, gh, nd, ad, osc_norm, makeup, res_gain, out_gain, top_drive;
     float slide_c, sw_ch, sw_dc, att, rel, a_osc, top, top2, sw_rate, sw_amt, inv_m44;
     float rc1, rc2, ampd_c, em_scaler, em_offset;          /* measured-behaviour coefficients */
     float sq_dc, sq_h2;                                     /* the measured square's mean and edge */
@@ -83,6 +88,7 @@ typedef struct {
     float s[5], fp[5];
     float g_prev, acc_prev;       /* for interpolation across the oversampled samples */
     float g_cur, g_step, f_cur, f_step; int ctl_left, snap;   /* control-rate ramps */
+    float k_kf, k_kstep;          /* with M_RING: the feedback's fraction of critical, ramped with the cutoff */
     /* decimator */
     float fir[V303_FIRLEN];
     int   firlen;

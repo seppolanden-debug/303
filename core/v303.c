@@ -19,6 +19,20 @@ static inline float tanh_fast(float x)        /* Lambert's continued fraction, 7
 }
 static inline float th(const v303_t *v, float x) { return v->q.fast_tanh ? tanh_fast(x) : tanhf(x); }
 static inline float softplus(float x) { return x > 20.f ? x : log1pf(expf(x)); }
+/* V303_M_RING: full resonance's fraction of critical feedback, for a peak at hz. A real TB-303's ringing dies
+ * at much the same rate whatever its pitch (3 patterns of a recorded 303, the decay a second by the ringing's
+ * frequency: 51 at 200-400 Hz, 132 at 400-700, 202 at 700-1200, 242 at 1.2-2 kHz, 257 at 2-3.5 kHz, 271 above),
+ * where a fixed fraction (0.85: 92, 131, 229, 334, 504, 739) lets it die faster the higher it rings. So the loop
+ * falls short of singing by RING_HZ / hz (this: 40, 158, 206, 238, 264, 295), never by more than the Bassline
+ * fit's 0.45 (which this law reaches near 290 Hz, and which keeps the Bassline's low peaks) nor less than 0.03. */
+#define RING_HZ 130.f
+#define RING_MIN 0.55f
+#define RING_MAX 0.97f
+static inline float ring_kf(float hz)
+{
+    float k = 1.f - RING_HZ / hz;
+    return k < RING_MIN ? RING_MIN : k > RING_MAX ? RING_MAX : k;
+}
 
 #define CURVE 0.6f                                 /* the capacitor curve of the saw (acid303.py CURVE) */
 static float curve_den, curve_mean;
@@ -42,6 +56,7 @@ void v303_init(v303_t *v, float sr, const v303_quality_t *q)
     curve_den = 1.f - expf(-CURVE);
     curve_mean = 2.f * (1.f - curve_den / CURVE) / curve_den - 1.f;   /* mean of 2 curved(p) - 1 over 0..1 */
     v->osc_norm = 1.f; v->makeup = 1.f; v->res_gain = 1.f; v->out_gain = 1.f; v->top_drive = 1.f;
+    v->k_kf = 0.55f; v->k_kstep = 0.f;
     v->note = v->target = 33.f;
     /* decimator: windowed sinc (Blackman), 16 taps per oversampling step, cutoff 0.92 x Nyquist of sr */
     v->firlen = 16 * v->q.os;
@@ -85,11 +100,14 @@ void v303_set_params(v303_t *v, const v303_params_t *p)
      * (late in a long sweep the Bassline's peak is at 123 Hz, this one's 117; the 150 Hz one had lost it). Full
      * resonance at 0.55 of where the loop would start to sing on its own, fitted on the Bassline (cutoff at 12,
      * resonance full: harmonics 2-6 +4.7 +8.8 +6.4 -4.2 -12.0 dB against the fundamental; this +4.4 +9.0 +4.1 -3.4
-     * -8.5; the earlier ladder -0.9 0 +2.9 +4.1 -2.2). The ladder's own gain is a fifth now; its output stage is
+     * -8.5; the earlier ladder -0.9 0 +2.9 +4.1 -2.2); with V303_M_RING the fraction follows the peak's frequency
+     * instead (ring_kf: 0.55 up to about 290 Hz, then closer to singing the higher it rings, as a real 303's
+     * recordings show). The ladder's own gain is a fifth now; its output stage is
      * driven twice as hard as before per unit of the ladder's output, so it saturates less than it did (the
      * Bassline shows little such distortion; driven 5 times, as before overall, it adds a bump past the peak),
      * and 1.15 after it, which gives the previous voice's peak and rms on the strip test's demo (3.17, 0.40). */
-    v->k_fb = p->resonance * ((p->meas & V303_M_TOP) ? 0.55f * V303_KC_TOP : 1.05f * V303_KC);
+    v->k_base = p->resonance * ((p->meas & V303_M_TOP) ? V303_KC_TOP : 1.05f * V303_KC);
+    v->k_fb = v->k_base * (!(p->meas & V303_M_TOP) ? 1.f : (p->meas & V303_M_RING) ? v->k_kf : 0.55f);
     v->top_drive = (p->meas & V303_M_TOP) ? 2.f : 1.f;
     v->out_gain = (p->meas & V303_M_TOP) ? 1.15f : 1.f;
     /* The filter stays where the cutoff puts it whatever the resonance, as in the circuit (the resonance pot only
@@ -109,7 +127,11 @@ void v303_set_params(v303_t *v, const v303_params_t *p)
         /* with the 303's filter (V303_M_TOP) the loss is smaller: this table gives the Bassline's +1.2 dB
          * unweighted at resonance 0 against full, and -6.7 dB A-weighted (the Bassline -7.8) */
         static const float RGT[11] = { -5.67f, -4.70f, -3.76f, -2.95f, -2.28f, -1.71f, -1.26f, -0.84f, -0.50f, -0.23f, 0.f };
-        const float *rg = (p->meas & V303_M_TOP) ? RGT : RG;
+        /* with the ringing as a real 303's (V303_M_RING) the passband sinks further at high cutoffs: this table
+         * keeps the loudness at each resonance as the one above gives it (to 0.01 dB, averaged over cutoffs 0.3-0.6
+         * and two octaves of ACID-1's demo riff) */
+        static const float RGR[11] = { -5.67f, -3.14f, -1.44f, -0.18f, 0.79f, 1.59f, 2.21f, 2.74f, 3.07f, 2.99f, 1.62f };
+        const float *rg = !(p->meas & V303_M_TOP) ? RG : (p->meas & V303_M_RING) ? RGR : RGT;
         float r = p->resonance * 10.f; if (r < 0.f) r = 0.f; if (r > 10.f) r = 10.f;
         int i = (int)r; if (i > 9) i = 9;
         float db = rg[i] + (r - (float)i) * (rg[i + 1] - rg[i]);
@@ -296,6 +318,7 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
     const int os = v->q.os;
     const float slide_c = v->slide_c, sw_ch = v->sw_ch, sw_dc = v->sw_dc, att = v->att, rel = v->rel;
     const float a_osc = v->a_osc, top = v->top, top2 = v->top2, kn = 3.f, sw_rate = v->sw_rate, sw_amt = v->sw_amt;
+    const int ring = (p->meas & (V303_M_TOP | V303_M_RING)) == (V303_M_TOP | V303_M_RING);
     for (int i = 0; i < n; i++) {
         /* pitch: only slid notes glide */
         v->note = v->gliding ? slide_c * v->note + (1.f - slide_c) * v->target : v->target;
@@ -339,10 +362,11 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
             float wc = cut / v->r_eff; if (wc > 0.2f * fso) wc = 0.2f * fso;
             float g_end = tanf(3.14159265358979f * wc / fso);
             float f_end = 440.f * exp2f((note_n + p->tune - 69.f) / 12.f);
+            float kf_end = ring ? ring_kf(cut) : v->k_kf;
             if (v->snap || v->g_cur == 0.f || L == 1) {     /* jump: a note start, the first block, or no ramp */
                 float f_now = 440.f * exp2f((v->note + p->tune - 69.f) / 12.f);
                 v->f_cur = f_now; v->f_step = L > 1 ? (f_end - f_now) / (float)(L - 1) : 0.f;
-                if (L == 1 || v->g_cur == 0.f) { v->g_cur = g_end; v->g_step = 0.f; }
+                if (L == 1 || v->g_cur == 0.f) { v->g_cur = g_end; v->g_step = 0.f; v->k_kf = kf_end; v->k_kstep = 0.f; }
                 else {                                          /* the envelope jumped: start from its new value */
                     float env0 = (p->meas & V303_M_ENVMAP) ? v->em_scaler * (v->e1 - v->em_offset) : p->envmod * 4.f * v->e1;
                     float o0 = 5.906890596f + p->cutoff * 6.f + sweep_oct + env0
@@ -353,15 +377,18 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
                     float w0 = c0 / v->r_eff; if (w0 > 0.2f * fso) w0 = 0.2f * fso;
                     v->g_cur = tanf(3.14159265358979f * w0 / fso);
                     v->g_step = (g_end - v->g_cur) / (float)(L - 1);
+                    if (ring) { v->k_kf = ring_kf(c0); v->k_kstep = (kf_end - v->k_kf) / (float)(L - 1); }
                 }
             } else {
                 v->g_step = (g_end - v->g_cur) / (float)L;
                 v->f_step = (f_end - v->f_cur) / (float)L;
+                v->k_kstep = (kf_end - v->k_kf) / (float)L;
             }
             v->ctl_left = L; v->snap = 0;
         } else {
-            v->g_cur += v->g_step; v->f_cur += v->f_step;
+            v->g_cur += v->g_step; v->f_cur += v->f_step; v->k_kf += v->k_kstep;
         }
+        if (ring) v->k_fb = v->k_base * v->k_kf;
         v->ctl_left--;
         float g = v->g_cur, freq = v->f_cur;
         if (v->g_prev == 0.f) v->g_prev = g;

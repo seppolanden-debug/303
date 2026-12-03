@@ -28,8 +28,16 @@ float-only FPU:
   +6.4 -4.2 -12.0 -13.1 -12.8 dB, this +4.3 +8.9 +3.7 -4.6 -8.7 -9.9 -11.6, the ladder before it -1.1 -0.5 +1.9
   +5.3 +1.0 -4.9 -9.3. Late in a long sweep the Bassline's peak is at 123 Hz, this one's at 126 Hz; the earlier
   one had lost its peak;
+- full resonance rings as a real TB-303's: its ringing dies at much the same rate at any cutoff, so the loop
+  comes closer to singing the higher it rings (1 - 130 Hz / the peak, between 0.55 and 0.97 of critical). On
+  recordings of a real 303 the ringing decays 51, 132, 202, 242, 257 and 271 times a second for peaks at 200-400,
+  400-700, 700-1200 Hz, 1.2-2, 2-3.5 and 3.5-6 kHz; here 40, 157, 206, 239, 265 and 295 (with a fixed 0.85 of
+  critical: 92, 131, 229, 334, 504, 739). The 303 crosses zero 6 to 7 times a cycle in the middle of those
+  recordings, ACID-1 did 2 to 3 at full resonance before. That ringing is what a distortion pedal turns into
+  its fizz: through ACID-1's RAT it now lands on a real RAT's recording (2.4-6 kHz -2.0 dB against 150-600 Hz,
+  the RAT -1.3; 6-16 kHz -7.1, the RAT -7.8; before -11.8 and -19.2);
 - resonance keeps the level and the body as it does on the Bassline (+1.2 dB unweighted from full resonance to
-  none there, +1.3 here);
+  none there, +1.3 here before the ringing above; the level at each resonance is kept as it was);
 - the circuit accent: accents decay as DECAY fully left (68 ms,
   the 4066 shorts the pot), and the accent sweep is the circuit itself, C13 1 uF behind D24 and R46 47k on the
   resonance pot's second gang. Resonance up makes the accent's lift come later, last longer and stand lower
