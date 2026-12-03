@@ -23,10 +23,12 @@ float-only FPU:
   sound sits where it was: DECAY's default is 0.7463, the same 0.3875 s;
 - resonance keeps the level and the body as it does on the Bassline (it used to cost up to 10 dB and overdrive
   the output stage at low settings); resonance 0.97 is untouched;
-- the circuit accent, behind a switch while it is being listened to: accents decay as DECAY fully left (68 ms,
+- the circuit accent: accents decay as DECAY fully left (68 ms,
   the 4066 shorts the pot), and the accent sweep is the circuit itself, C13 1 uF behind D24 and R46 47k on the
   resonance pot's second gang. Resonance up makes the accent's lift come later, last longer and stand lower
-  (peaking at 0, 23 and 53 ms for resonance 0, 0.5 and 0.97);
+  (peaking at 0, 23 and 53 ms for resonance 0, 0.5 and 0.97). On a real TB-303's recording the accented
+  notes' resonant peak tops out about 26 ms after the note; measured the same way, this accent at 23-32 ms
+  (the one tuned by ear before it, 16-20 ms);
 - slides only on slid notes (an RC glide of about 60 ms), rock-stable pitch (the Bassline drifted 0.16 cents
   in 2.4 minutes);
 - tuned by ear: a soft 4 kHz ceiling on the resonance peak, slower sweeps, and barking accents.

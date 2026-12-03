@@ -40,9 +40,10 @@ typedef struct {
 #define V303_M_ACCSW 1024u        /*   the accent sweep as the circuit: C13 1 uF behind D24, R46 47k and the
                                        resonance pot's second gang, its wiper into the cutoff through R72 100k */
 #define V303_M_ALL    2047u
-/* the default: every measured behaviour but the circuit accent (its decay and its sweep), which wait for a
- * listening test */
-#define V303_M_DEFAULT (V303_M_ALL & ~(V303_M_ACCDEC | V303_M_ACCSW))
+/* the default: every measured behaviour. The circuit accent went in on 3 Dec 2026, checked against a real
+ * TB-303 (a recording from a comparison site): its accented notes' resonant peak tops out about 26 ms after the
+ * note (24-30), the circuit accent's at 23-32 ms at high resonance, the earlier one tuned by ear's at 16-20 ms. */
+#define V303_M_DEFAULT V303_M_ALL
 } v303_params_t;
 
 typedef struct {
