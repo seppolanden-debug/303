@@ -172,6 +172,13 @@ void v303_set_params(v303_t *v, const v303_params_t *p)
     v->sw_rate = 1.f + p->resonance * (1.f + 2.f * p->res_link);
     v->sw_amt = p->accent * (1.f + 1.5f * p->res_link * p->resonance);
     v->acc_dir = p->accent * 1.5f;
+    {   /* the bark and the grit (tuned by ear) follow the ACCENT knob as the 303's accent does: none at 0, as they
+         * were at the default 0.85 (x / x is exactly 1). Before they ignored the knob: at 0 an accent still jumped
+         * 0.8 octave and drove the filter harder. The short decay stays at every setting: on the 303 the accent
+         * line shorts the DECAY pot (IC12), whatever the ACCENT pot says. */
+        float ak = p->accent / 0.85f;
+        v->acc_ov = p->acc_over * ak; v->acc_gr = p->acc_grit * ak;
+    }
     if (p->meas & V303_M_ACCSW) {
         /* The 303's accent sweep (service notes, Feb 1982): on accents the MEG runs through IC12 to VR7, the
          * accent pot; its wiper drives D24 and R46 47k into one end of VR4b, the 50k second gang of the
@@ -357,7 +364,7 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
             float octs = 5.906890596f + p->cutoff * 6.f + sweep_oct + env_oct
                          + v->acc_dir * ae_n + sw_amt * sw_n;                    /* log2(60) = 5.9069 */
             octs = top - softplus(kn * (top - octs)) / kn;
-            if (p->acc_over > 0.f) { octs += p->acc_over * ae_n; octs = top2 - softplus(kn * (top2 - octs)) / kn; }
+            if (v->acc_ov > 0.f) { octs += v->acc_ov * ae_n; octs = top2 - softplus(kn * (top2 - octs)) / kn; }
             float cut = exp2f(octs); if (cut < 30.f) cut = 30.f; if (cut > 16000.f) cut = 16000.f;
             float wc = cut / v->r_eff; if (wc > 0.2f * fso) wc = 0.2f * fso;
             float g_end = tanf(3.14159265358979f * wc / fso);
@@ -372,7 +379,7 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
                     float o0 = 5.906890596f + p->cutoff * 6.f + sweep_oct + env0
                                + v->acc_dir * v->ae1 + sw_amt * v->sw;
                     o0 = top - softplus(kn * (top - o0)) / kn;
-                    if (p->acc_over > 0.f) { o0 += p->acc_over * v->ae1; o0 = top2 - softplus(kn * (top2 - o0)) / kn; }
+                    if (v->acc_ov > 0.f) { o0 += v->acc_ov * v->ae1; o0 = top2 - softplus(kn * (top2 - o0)) / kn; }
                     float c0 = exp2f(o0); if (c0 < 30.f) c0 = 30.f; if (c0 > 16000.f) c0 = 16000.f;
                     float w0 = c0 / v->r_eff; if (w0 > 0.2f * fso) w0 = 0.2f * fso;
                     v->g_cur = tanf(3.14159265358979f * w0 / fso);
@@ -417,15 +424,15 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
                 o = 0.5f * (sq - v->sq_dc);
             } else o = th(v, 6.f * (saw - 0.06f)) + 0.15f * saw;     /* the earlier, softer square */
             float hp = a_osc * (v->osc_y1 + o - v->osc_x1); v->osc_x1 = o; v->osc_y1 = hp;
-            float x = 0.5f * p->drive * hp * v->osc_norm * (1.f + p->acc_grit * acc_i);
+            float x = 0.5f * p->drive * hp * v->osc_norm * (1.f + v->acc_gr * acc_i);
             if (v->noise > 0.f) {                         /* white noise (uniform, RMS v->noise) into the filter */
                 v->rng ^= v->rng << 13; v->rng ^= v->rng >> 17; v->rng ^= v->rng << 5;
                 x += v->noise * 3.4641016f * ((float)(v->rng >> 8) * (1.f / 16777216.f) - 0.5f);
             }
             /* the diode ladder and the output stage, at the oversampled rate */
             float y4 = (diode_step(v, x, gi) + v->thump * gi) * v->makeup * v->res_gain * v->top_drive;
-            float gg = 1.f + p->acc_grit * acc_i;
-            float sig = th(v, 1.8f * y4 * gg) / (1.f + 0.5f * p->acc_grit * acc_i) * v->out_gain;
+            float gg = 1.f + v->acc_gr * acc_i;
+            float sig = th(v, 1.8f * y4 * gg) / (1.f + 0.5f * v->acc_gr * acc_i) * v->out_gain;
             if (os == 1) { y_dec = sig; continue; }
             v->hist[v->hpos] = sig; v->hist[v->hpos + v->firlen] = sig;
             v->hpos = (v->hpos + 1) % v->firlen;

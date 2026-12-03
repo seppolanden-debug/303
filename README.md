@@ -46,7 +46,11 @@ float-only FPU:
   (the one tuned by ear before it, 16-20 ms);
 - slides only on slid notes (an RC glide of about 60 ms), rock-stable pitch (the Bassline drifted 0.16 cents
   in 2.4 minutes);
-- tuned by ear: a soft 4 kHz ceiling on the resonance peak, slower sweeps, and barking accents.
+- tuned by ear: a soft 4 kHz ceiling on the resonance peak, slower sweeps, and barking accents. The bark and
+  the accents' extra drive follow the ACCENT knob, none at 0. What stays at every setting is the accent's
+  short decay: on the 303 the accent line shorts the DECAY pot (IC12) whatever the ACCENT pot says, so even at
+  0 an accented note closes faster, 4-5 dB less above 1 kHz on its step; a slid accent too, since the slide
+  keeps the envelope going and the accent only speeds its fall.
 
 Quality is a set of switches (oversampling 1/2/4, solver rounds, fast tanh, structured solve, control
 rate), so the same code can be full-weight on a computer and lean on the FM-1.

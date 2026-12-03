@@ -81,7 +81,7 @@ typedef struct {
     float cur_acc;                /* accent of the current step, 0..1 */
     /* envelopes */
     float e, ae, sw, vca;
-    float acv, acc_gx, acc_gb, acc_gm, acc_k, acc_dir;      /* the circuit accent sweep: C13's volts, conductances */
+    float acv, acc_gx, acc_gb, acc_gm, acc_k, acc_dir, acc_ov, acc_gr;      /* the circuit accent sweep: C13's volts, conductances */
     /* oscillator */
     float phase, osc_x1, osc_y1;
     /* filter: y1..y4, z (feedback high-pass state), and the previous step's (T/2)f */
