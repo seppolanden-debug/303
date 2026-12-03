@@ -164,11 +164,13 @@ Hold SAVE to see the load on the top line: CPU (the render's share of its time, 
 block since the last look), XRUN (late blocks since boot) and G (the strip's guard, below).
 
 The effect pages run on the FM-1 too (ENV, EDIT, ARP). The render runs in the audio interrupt, so a block past
-92 % of its slot would starve the screen and the buttons: the guard then turns the strip's 4x part off (the
-pedal, the trim, the tilt) and counts it as G. That part is skipped whenever it would do nothing, so the
-digital and master pages cost little (on a computer, against the voice at 2x: +1 to +8 %). The RAT is the
-heavy one: about 1.7 times the voice on a computer, so it may be more than the FM-1 has left. The effects
-start off at every boot. It runs the filter at 2x oversampling: against 4x, the octave
+92 % of its slot would starve the screen and the buttons: the guard then turns the strip's oversampled part off
+(the pedal, the trim, the tilt) and counts it as G. That part is skipped whenever it would do nothing, so the
+digital and master pages cost little (on a computer, against the voice at 2x: +1 to +8 %). At 4x the RAT and the
+mixer channel did not fit (the guard took them off at once, 3 Dec 2026), so the FM-1 builds them at 2x
+(-DFX_OS=2) with the RAT's diodes read from a table: on a computer about half the voice's cost instead of 1.7
+times, the same sound within -83 dB of the exact solve and 0.1 dB of 4x per octave up to 12 kHz. SAVE held
+shows the strip's own share as FX. The effects start off at every boot. It runs the filter at 2x oversampling: against 4x, the octave
 bands differ by under 0.02 dB below 2 kHz and at most 0.4 dB at 8-16 kHz, for about 1.7x the work.
 
 ## In the browser

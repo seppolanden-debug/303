@@ -104,15 +104,39 @@ static inline float fx_rel_ms(float k) { return 50.f * expf(k * logf(24.f)); }  
 static inline float fx_out_db(float k) { return 24.f * k - 12.f; }
 
 /* ------------------------------------------------------------------ fx.c --- */
-#define FX_FIR 97                     /* the 4x FIR: 97 taps, Kaiser (beta 6), cut at the 1x Nyquist */
-#define FX_UPN 25                     /* taps a phase, at most */
+/* the RAT and the mixer channel run oversampled: 4x on a computer; the FM-1 builds them at 2x (-DFX_OS=2, set for
+ * every unit, since it sizes fx_t), where 4x does not fit. The FIR keeps about the same transition band either way:
+ * 97 taps at 4x, 47 at 2x, Kaiser (beta 6), cut at the 1x Nyquist. */
+#ifndef FX_OS
+#define FX_OS 4
+#endif
+#if FX_OS == 4
+#define FX_FIR 97
+#elif FX_OS == 2
+#define FX_FIR 47
+#else
+#error "FX_OS: 2 or 4"
+#endif
+#define FX_UPN ((FX_FIR + FX_OS - 1) / FX_OS)   /* taps a phase, at most */
+/* the RAT's clipping diodes from a table instead of Newton (fx.c): on by default at 2x (the FM-1) */
+#ifndef FX_DIODE_TABLE
+#define FX_DIODE_TABLE (FX_OS == 2)
+#endif
+#define FX_DT_ROWS 9                  /* rows in ln gs over the FILTER knob */
+#define FX_DT_N 256                   /* points a row: FX_DT_FINE to the knee, the rest to FX_DT_MAX */
+#define FX_DT_FINE 192
+#define FX_DT_KNEE 1.5f
+#define FX_DT_MAX 12.f
 typedef struct {
-    float sr, fs, T;                  /* 1x rate; the 4x rate and its period */
+    float sr, fs, T;                  /* 1x rate; the oversampled rate (FX_OS) and its period */
     float h[FX_FIR];
     float up[2 * FX_UPN]; int up_w;   /* 1x input history (doubled ring) */
     float dn[2 * FX_FIR]; int dn_w;   /* 4x output history (doubled ring) */
     int os_on;                        /* the 4x part ran in the last block */
     int blk_n; float blk_sm, blk_fall, lim_rel, out_k, out_lin;   /* constants kept between blocks */
+#if FX_DIODE_TABLE
+    float dt[FX_DT_ROWS][FX_DT_N + 2], dt_l0, dt_lsc;
+#endif
     float ks[NFX];                    /* the knobs, smoothed */
     /* RAT */
     float hp_x, hp_y;                 /* the input's 7 Hz high-pass */

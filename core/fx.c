@@ -47,24 +47,32 @@ static float bessel_i0(float x)
     return s;
 }
 
+#if FX_DIODE_TABLE
+static void diode_table(fx_t *f);
+#endif
+
 void fx_init(fx_t *f, float sr)
 {
     memset(f, 0, sizeof *f);
-    f->sr = sr; f->fs = 4.f * sr; f->T = 1.f / f->fs;
+    f->sr = sr; f->fs = (float)FX_OS * sr; f->T = 1.f / f->fs;
     f->lim_rel = 1.f - expf(-1.f / (LIM_REL_S * sr));
     f->out_k = -1.f;                                             /* out_lin is worked out on the first block */
-    /* the 4x FIR: a windowed sinc cut at a quarter of its band (the 1x Nyquist), Kaiser beta 6 (~-60 dB) */
+    /* the FIR: a windowed sinc cut at 1 / FX_OS of its band (the 1x Nyquist), Kaiser beta 6 (~-60 dB) */
     const float beta = 6.f, i0b = bessel_i0(beta), M = (float)(FX_FIR - 1);
     float sum = 0.f;
     for (int n = 0; n < FX_FIR; n++) {
         float m = (float)n - M / 2.f, u = 2.f * (float)n / M - 1.f;
-        float s = m == 0.f ? 0.25f : sinf(0.25f * 3.14159265f * m) / (3.14159265f * m);   /* 2 fc sinc(2 fc m), fc = 1/8 */
+        const float w = 1.f / (float)FX_OS;                     /* 2 fc, fc = 1 / (2 FX_OS) */
+        float s = m == 0.f ? w : sinf(w * 3.14159265f * m) / (3.14159265f * m);           /* 2 fc sinc(2 fc m) */
         f->h[n] = s * bessel_i0(beta * sqrtf(1.f - u * u)) / i0b;
         sum += f->h[n];
     }
     for (int n = 0; n < FX_FIR; n++) f->h[n] /= sum;
     f->lim_g = 1.f;
     f->comp_env = -120.f;
+#if FX_DIODE_TABLE
+    diode_table(f);
+#endif
 }
 
 /* -------------------------------------------------------------------- per block --- */
@@ -74,6 +82,7 @@ typedef struct {
     float hp_a, hp_b;                 /* input high-pass: y = hp_b (x - x1) + hp_a y1 */
     float gR, G4, G5, G6, G7, G8, g1, g2, g7, gt, k;
     float iG5, iG6, iG7, iG8, a_fb, iD, ika, gs, igs;   /* per block, so a sample has no divisions but Newton's */
+    int dt_r; float dt_w;             /* FX_DIODE_TABLE: the rows around this FILTER, and the weight between them */
     float level, blend;
     float dc_a;                       /* output coupling, ~3 Hz */
     /* mixer */
@@ -105,6 +114,14 @@ static void coefs(const fx_t *f, const fxp_t *p, coef_t *c)
     c->a_fb = (c->gR + c->G4) * c->iD;
     c->ika = 1.f / (1.f + c->k * c->a_fb);
     c->gs = c->g7 + c->gt; c->igs = 1.f / c->gs;
+#if FX_DIODE_TABLE
+    {
+        float x = (logf(c->gs) - f->dt_l0) * f->dt_lsc;
+        if (x < 0.f) x = 0.f;
+        if (x > (float)(FX_DT_ROWS - 1) - 1e-4f) x = (float)(FX_DT_ROWS - 1) - 1e-4f;
+        c->dt_r = (int)x; c->dt_w = x - (float)c->dt_r;
+    }
+#endif
     c->level = fx_taper_a(k[FX_LEVEL]);
     c->blend = k[FX_BLEND];
     c->dc_a = 1.f - 6.2831853f * 3.f / fs;
@@ -118,6 +135,77 @@ static void coefs(const fx_t *f, const fxp_t *p, coef_t *c)
     shelf(1.f, wl * sl, wl / sl, wl, fs, &c->ls_b0, &c->ls_b1, &c->ls_a1);      /* DC gl, top 1, centred on wl */
     shelf(gh, wh * sh, wh * sh, wh, fs, &c->hs_b0, &c->hs_b1, &c->hs_a1);      /* DC 1, top gh, centred on wh */
 }
+
+/* the clipper's node: A0 - gs v = 2 Is sinh(v / nVt), solved to within 5e-7 V, from vstart */
+static float diode_exact(float A0, float gs, float vstart)
+{
+    float v0 = A0 / gs, lo = v0 < 0.f ? v0 : 0.f, hi = v0 < 0.f ? 0.f : v0;
+    float v = clampf(vstart, lo, hi);
+    for (int it = 0; it < 16; it++) {
+        /* near 0 (the diodes off) Newton on the equation itself; once they conduct, on v = nVt asinh((A0 - gs v) /
+         * 2 Is), which is close to a straight line there, so a far start does not creep back nVt a step. 2.3-2.7
+         * steps a solve, every one within 1e-7 V of the exact root. The convergence test comes before the bracket:
+         * a last step that small can land on the bracket's edge, and bisecting from there threw the answer away
+         * (before: 8 steps a solve, a quarter of them giving up at 16, 1 in 110 off by up to 1.6 V, a click). */
+        float d, G;
+        if (v < 6.f * NVT && v > -6.f * NVT) {
+            float e = expf(v * (1.f / NVT)), ie = 1.f / e;
+            float F = A0 - gs * v - IS * (e - ie);
+            G = -F; d = F / (-gs - (IS / NVT) * (e + ie));
+        } else {
+            float q = (A0 - gs * v) * (0.5f / IS), aq = q < 0.f ? -q : q, r = sqrtf(1.f + aq * aq);
+            float as = logf(aq + r);                            /* asinh(|q|) */
+            G = v - NVT * (q < 0.f ? -as : as);
+            d = G / (1.f + NVT * gs * (0.5f / IS) / r);
+        }
+        if (d < 5e-7f && d > -5e-7f) { v -= d; break; }
+        if (G < 0.f) lo = v; else hi = v;
+        float vn = v - d;
+        if (!(vn > lo && vn < hi)) vn = 0.5f * (lo + hi);
+        v = vn;
+    }
+    return v;
+}
+
+#if FX_DIODE_TABLE
+/* the same solve read from a table, for the FM-1. v depends on the no-diode voltage a = A0 / gs and on gs, which
+ * only the FILTER knob moves: FX_DT_ROWS rows evenly in ln gs over the knob's range, each v(a) on a fine grid to
+ * 1.5 V (the knee) and a coarse one to 12 V (the logarithm beyond), odd in a, linear between. No exp, log or
+ * division a sample. Against the exact solve, the RAT's output on the demo riff differs by -83 to -87 dB rms
+ * (peaks -75 dB) at drives 0.2-1 and filters 0-1; at 2x against 4x its octave bands agree within 0.1 dB up to
+ * 12 kHz and 0.6 dB above. */
+static float rat_gs(float fs, float kfilt)
+{
+    float g7 = 1.f / (R6 + 1.f / (2.f * C7 * fs)), gt = 1.f / (R7 + RFILT * fx_taper_a(kfilt) + 1.f / (2.f * C8 * fs));
+    return g7 + gt;
+}
+static float dt_a(int i)                                          /* the grid: a at index i */
+{
+    return i <= FX_DT_FINE ? (float)i * (FX_DT_KNEE / (float)FX_DT_FINE)
+                           : FX_DT_KNEE + (float)(i - FX_DT_FINE) * ((FX_DT_MAX - FX_DT_KNEE) / (float)(FX_DT_N - FX_DT_FINE));
+}
+static void diode_table(fx_t *f)
+{
+    float l0 = logf(rat_gs(f->fs, 1.f)), l1 = logf(rat_gs(f->fs, 0.f));   /* the knob's two ends */
+    f->dt_l0 = l0; f->dt_lsc = (float)(FX_DT_ROWS - 1) / (l1 - l0);
+    for (int r = 0; r < FX_DT_ROWS; r++) {
+        float gs = expf(l0 + (l1 - l0) * (float)r / (float)(FX_DT_ROWS - 1)), v = 0.f;
+        for (int i = 0; i <= FX_DT_N; i++) { v = diode_exact(dt_a(i) * gs, gs, v); f->dt[r][i] = v; }
+        f->dt[r][FX_DT_N + 1] = f->dt[r][FX_DT_N];                 /* past 12 V: held */
+    }
+}
+static inline float dt_row(const float *t, float a)
+{
+    float x; int i;
+    if (a < FX_DT_KNEE) { x = a * ((float)FX_DT_FINE / FX_DT_KNEE); i = (int)x; }
+    else {
+        x = (float)FX_DT_FINE + (a - FX_DT_KNEE) * ((float)(FX_DT_N - FX_DT_FINE) / (FX_DT_MAX - FX_DT_KNEE));
+        if (x >= (float)FX_DT_N) x = (float)FX_DT_N;
+        i = (int)x;
+    }
+    return t[i] + (x - (float)i) * (t[i + 1] - t[i]);
+}
+#endif
 
 /* ------------------------------------------------------------------ the RAT --- */
 static float rat(fx_t *f, const coef_t *c, float x, float *peak)
@@ -145,31 +233,15 @@ static float rat(fx_t *f, const coef_t *c, float x, float *peak)
      * node's voltage: g7 (Vo - V) - ... = 2 Is sinh(V / nVt) + gt (V - ...). Newton, kept inside the bracket
      * between 0 and the no-diode answer. */
     float A0 = c->g7 * (vo - f->ih7 * c->iG7) + c->gt * f->ih8 * c->iG8, gs = c->gs;
-    float v0 = A0 * c->igs, lo = v0 < 0.f ? v0 : 0.f, hi = v0 < 0.f ? 0.f : v0;
-    float v = clampf(f->v, lo, hi);
-    for (int it = 0; it < 16; it++) {
-        /* near 0 (the diodes off) Newton on the equation itself; once they conduct, on v = nVt asinh((A0 - gs v) /
-         * 2 Is), which is close to a straight line there, so a far start does not creep back nVt a step. 2.3-2.7
-         * steps a solve, every one within 1e-7 V of the exact root. The convergence test comes before the bracket:
-         * a last step that small can land on the bracket's edge, and bisecting from there threw the answer away
-         * (before: 8 steps a solve, a quarter of them giving up at 16, 1 in 110 off by up to 1.6 V, a click). */
-        float d, G;
-        if (v < 6.f * NVT && v > -6.f * NVT) {
-            float e = expf(v * (1.f / NVT)), ie = 1.f / e;
-            float F = A0 - gs * v - IS * (e - ie);
-            G = -F; d = F / (-gs - (IS / NVT) * (e + ie));
-        } else {
-            float q = (A0 - gs * v) * (0.5f / IS), aq = q < 0.f ? -q : q, r = sqrtf(1.f + aq * aq);
-            float as = logf(aq + r);                            /* asinh(|q|) */
-            G = v - NVT * (q < 0.f ? -as : as);
-            d = G / (1.f + NVT * gs * (0.5f / IS) / r);
-        }
-        if (d < 5e-7f && d > -5e-7f) { v -= d; break; }
-        if (G < 0.f) lo = v; else hi = v;
-        float vn = v - d;
-        if (!(vn > lo && vn < hi)) vn = 0.5f * (lo + hi);
-        v = vn;
-    }
+    (void)gs;
+#if FX_DIODE_TABLE
+    float aa = A0 * c->igs, sa = aa < 0.f ? -aa : aa;
+    float v = dt_row(f->dt[c->dt_r], sa), v1 = dt_row(f->dt[c->dt_r + 1], sa);
+    v += c->dt_w * (v1 - v);
+    if (aa < 0.f) v = -v;
+#else
+    float v = diode_exact(A0, gs, f->v);
+#endif
     f->v = v;
     float is = c->g7 * (vo - v - f->ih7 * c->iG7);
     f->ih7 = 2.f * (is + f->ih7) - f->ih7;
@@ -347,16 +419,16 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
         f->up_w = f->up_w ? f->up_w - 1 : FX_UPN - 1;
         f->up[f->up_w] = f->up[f->up_w + FX_UPN] = buf[i] * V_PER_UNIT;
         const float *x = f->up + f->up_w;
-        for (int ph = 0; ph < 4; ph++) {
+        for (int ph = 0; ph < FX_OS; ph++) {
             float u = 0.f;
-            for (int j = ph, q = 0; j < FX_FIR; j += 4, q++) u += f->h[j] * x[q];
-            u *= 4.f;
+            for (int j = ph, q = 0; j < FX_FIR; j += FX_OS, q++) u += f->h[j] * x[q];
+            u *= (float)FX_OS;
             float w = u;
             if (c.rat) { float r = rat(f, &c, u, &pk_rat) * c.level; w = u + c.blend * (r - u); }
             float y = channel(f, &c, w, &pk_bx) * (1.f / V_PER_UNIT);
             f->dn_w = f->dn_w ? f->dn_w - 1 : FX_FIR - 1;
             f->dn[f->dn_w] = f->dn[f->dn_w + FX_FIR] = y;
-            if (ph == 0) {                                       /* down to 1x: 24 samples behind, exactly */
+            if (ph == 0) {                     /* down to 1x: (FX_FIR - 1) / FX_OS samples behind (24 at 4x, 23 at 2x) */
                 const float *d = f->dn + f->dn_w;
                 for (int j = 0; j < FX_FIR; j++) out += f->h[j] * d[j];
             }

@@ -32,6 +32,11 @@ build/fxtest: host/fxtest.c $(CORE) core/*.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Icore -o $@ host/fxtest.c $(CORE) -lm
 
+# the strip as the FM-1 builds it: 2x, the RAT's diodes from the table
+build/fxtest2x: host/fxtest.c $(CORE) core/*.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -DFX_OS=2 -Icore -o $@ host/fxtest.c $(CORE) -lm
+
 build/seqtest: host/seqtest.c $(CORE) core/*.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Icore -o $@ host/seqtest.c $(CORE) -lm
@@ -39,10 +44,11 @@ build/seqtest: host/seqtest.c $(CORE) core/*.h
 screens: build/screenshot
 	./build/screenshot build/screens.ppm
 
-test: build/sim build/seqtest build/fxtest
+test: build/sim build/seqtest build/fxtest build/fxtest2x
 	./build/sim verify
 	./build/seqtest
 	./build/fxtest
+	./build/fxtest2x
 
 demo: build/sim
 	./build/sim demo build/acid1_demo.wav
