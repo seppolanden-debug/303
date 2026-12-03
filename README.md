@@ -21,8 +21,15 @@ float-only FPU:
   1 Mohm A-taper pot, 68 ms to 1.07 s with most of the knob in the short times; the amp envelope is R123 1.5M
   against C42 1 uF, 1.5 s (Open303 had 1.23). An Acidlab Bassline measured 0.105-0.92 s and 1.44 s. The approved
   sound sits where it was: DECAY's default is 0.7463, the same 0.3875 s;
-- resonance keeps the level and the body as it does on the Bassline (it used to cost up to 10 dB and overdrive
-  the output stage at low settings); resonance 0.97 is untouched;
+- the filter as the 303's circuit: the ladder's top pair (Q22) drains its last stage too, which puts the
+  resonant peak 5 times above the passband's corner instead of 11.7, and the resonance loop's coupling
+  capacitors (13 and 16 Hz) replace Open303's 150 Hz high-pass, so the resonance keeps ringing at low cutoffs.
+  Against an Acidlab Bassline at full resonance (harmonics 2-8 against the fundamental): the Bassline +4.7 +8.8
+  +6.4 -4.2 -12.0 -13.1 -12.8 dB, this +4.3 +8.9 +3.7 -4.6 -8.7 -9.9 -11.6, the ladder before it -1.1 -0.5 +1.9
+  +5.3 +1.0 -4.9 -9.3. Late in a long sweep the Bassline's peak is at 123 Hz, this one's at 126 Hz; the earlier
+  one had lost its peak;
+- resonance keeps the level and the body as it does on the Bassline (+1.2 dB unweighted from full resonance to
+  none there, +1.3 here);
 - the circuit accent: accents decay as DECAY fully left (68 ms,
   the 4066 shorts the pot), and the accent sweep is the circuit itself, C13 1 uF behind D24 and R46 47k on the
   resonance pot's second gang. Resonance up makes the accent's lift come later, last longer and stand lower

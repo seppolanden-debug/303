@@ -41,7 +41,7 @@ void v303_init(v303_t *v, float sr, const v303_quality_t *q)
     v->sr = sr; v->fso = sr * (float)v->q.os;
     curve_den = 1.f - expf(-CURVE);
     curve_mean = 2.f * (1.f - curve_den / CURVE) / curve_den - 1.f;   /* mean of 2 curved(p) - 1 over 0..1 */
-    v->osc_norm = 1.f; v->makeup = 1.f; v->res_gain = 1.f;
+    v->osc_norm = 1.f; v->makeup = 1.f; v->res_gain = 1.f; v->out_gain = 1.f; v->top_drive = 1.f;
     v->note = v->target = 33.f;
     /* decimator: windowed sinc (Blackman), 16 taps per oversampling step, cutoff 0.92 x Nyquist of sr */
     v->firlen = 16 * v->q.os;
@@ -77,13 +77,27 @@ void v303_set_params(v303_t *v, const v303_params_t *p)
     v->nd = expf(-1.f / (dec_tau * sr));
     /* accents: the 4066 (IC12) shorts the decay pot, so C62 drains through R138 alone: 68 ms, DECAY fully left */
     v->ad = expf(-1.f / (((p->meas & V303_M_ACCDEC) ? 0.068f : 0.05f) * sr));
-    v->k_fb = p->resonance * 1.05f * V303_KC;
+    /* The filter as the 303's circuit (V303_M_TOP, from the service notes, Feb 1982): the ladder's top pair Q22
+     * has its bases on a fixed, decoupled voltage, so it drains the last stage too. That puts the resonant peak
+     * 5 times above the passband's corner instead of 11.7, closer to the body, as an Acidlab Bassline shows. The
+     * resonance loop's coupling capacitors (C27/C25 into 100k, 16 Hz; C23 into R97 + R98, 13 Hz) take the place
+     * of Open303's 150 Hz high-pass, one pole at their sum, 29 Hz: the resonance keeps ringing at low cutoffs
+     * (late in a long sweep the Bassline's peak is at 123 Hz, this one's 117; the 150 Hz one had lost it). Full
+     * resonance at 0.55 of where the loop would start to sing on its own, fitted on the Bassline (cutoff at 12,
+     * resonance full: harmonics 2-6 +4.7 +8.8 +6.4 -4.2 -12.0 dB against the fundamental; this +4.4 +9.0 +4.1 -3.4
+     * -8.5; the earlier ladder -0.9 0 +2.9 +4.1 -2.2). The ladder's own gain is a fifth now; its output stage is
+     * driven twice as hard as before per unit of the ladder's output, so it saturates less than it did (the
+     * Bassline shows little such distortion; driven 5 times, as before overall, it adds a bump past the peak),
+     * and 1.15 after it, which gives the previous voice's peak and rms on the strip test's demo (3.17, 0.40). */
+    v->k_fb = p->resonance * ((p->meas & V303_M_TOP) ? 0.55f * V303_KC_TOP : 1.05f * V303_KC);
+    v->top_drive = (p->meas & V303_M_TOP) ? 2.f : 1.f;
+    v->out_gain = (p->meas & V303_M_TOP) ? 1.15f : 1.f;
     /* The filter stays where the cutoff puts it whatever the resonance, as in the circuit (the resonance pot only
      * sets the feedback): the peak grows out of it, up to R_OSC (1.42) times above. Calibrated on an Acidlab
      * Bassline: resonance up at a fixed cutoff, the fundamental drops ~6.6 dB, the loudness only ~1.7 dB, and the
      * sound gets brighter. (Earlier the base slid down with resonance, by up to 4.7x, to hold the peak at the knob's
      * frequency: at low cutoffs that cost 12-15 dB and made it darker.) R_OSC keeps resonance 0.97 as it was. */
-    v->r_eff = V303_R_OSC;
+    v->r_eff = (p->meas & V303_M_TOP) ? V303_R_OSC_TOP : V303_R_OSC;
     /* Resonance and level. On the Bassline (cutoff at 12, env mod at 0) resonance from 0 to full costs 1.2 dB of
      * level and gains 7.8 dB A-weighted: the peak adds, the body stays. Here the ladder's passband sinks with the
      * feedback, about 10 dB on average, and at low resonance the output stage was driven up to 10 times harder
@@ -92,16 +106,20 @@ void v303_set_params(v303_t *v, const v303_params_t *p)
      * A-weighted and +0.9 dB unweighted against full, the Bassline -7.8 and +1.2). In 0.1 steps of the knob. */
     {
         static const float RG[11] = { -10.58f, -7.59f, -5.63f, -4.22f, -3.10f, -2.20f, -1.48f, -0.86f, -0.38f, 0.f, 0.f };
+        /* with the 303's filter (V303_M_TOP) the loss is smaller: this table gives the Bassline's +1.2 dB
+         * unweighted at resonance 0 against full, and -6.7 dB A-weighted (the Bassline -7.8) */
+        static const float RGT[11] = { -5.67f, -4.70f, -3.76f, -2.95f, -2.28f, -1.71f, -1.26f, -0.84f, -0.50f, -0.23f, 0.f };
+        const float *rg = (p->meas & V303_M_TOP) ? RGT : RG;
         float r = p->resonance * 10.f; if (r < 0.f) r = 0.f; if (r > 10.f) r = 10.f;
         int i = (int)r; if (i > 9) i = 9;
-        float db = RG[i] + (r - (float)i) * (RG[i + 1] - RG[i]);
+        float db = rg[i] + (r - (float)i) * (rg[i + 1] - rg[i]);
         v->res_gain = (p->meas & V303_M_RESLVL) ? exp2f(db * 0.16609640f) : 1.f;   /* 10^(dB/20) */
     }
     v->slide_c = expf(-1.f / (0.022f * sr));
     v->sw_ch = 1.f - expf(-1.f / (0.04f * sr)); v->sw_dc = expf(-1.f / (0.35f * sr));
     v->att = expf(-1.f / (0.002f * sr)); v->rel = expf(-1.f / (0.008f * sr));
     v->a_osc = expf(-2.f * PI_F * ((p->meas & V303_M_OUT) ? 44.486f : 20.f) / v->fso);
-    v->gh = tanf(PI_F * ((p->meas & V303_M_FBHP) ? 150.f : 120.f) / v->fso);
+    v->gh = tanf(PI_F * ((p->meas & V303_M_TOP) ? 29.f : (p->meas & V303_M_FBHP) ? 150.f : 120.f) / v->fso);
     v->inv_m44 = 1.f / (1.f + v->gh);
     /* Open303's measured behaviours (rosic Open303.cpp, as ported in X0X's bass303.c) */
     v->rc1 = expf(-1.f / (0.003f * sr));           /* normalAttack: the envelope's 3 ms RC follower */
@@ -170,7 +188,7 @@ void v303_set_step_accent(v303_t *v, float accent) { v->cur_acc = accent; }
 
 /* ---------------------------------------------------------------- filter --- */
 /* (T/2) f(s, x) of the diode ladder (see diode303.c), and optionally the Jacobian's terms */
-typedef struct { float d0, d1, d2, d3; } dterm_t;
+typedef struct { float d0, d1, d2, d3, d4; } dterm_t;
 /* one stage's pair: tanh, or with the pair unequal (a != 0) tanh(x) + a (1 - tanh(x)^2); d its slope */
 static inline float stage(const v303_t *v, float x, float a, float *d)
 {
@@ -185,12 +203,13 @@ static inline void fhat(const v303_t *v, const float s[5], float x, float g, flo
     float u = x - k * (s[3] - s[4]);
     float t0 = stage(v, u - s[0], v->asym[0], &d0), t1 = stage(v, s[0] - s[1], v->asym[1], &d1);
     float t2 = stage(v, s[1] - s[2], v->asym[2], &d2), t3 = stage(v, s[2] - s[3], v->asym[3], &d3);
+    float d4 = 0.f, t4 = (v->p.meas & V303_M_TOP) ? stage(v, s[3], 0.f, &d4) : 0.f;   /* the top pair, Q22 */
     f[0] = g * a1 * (t0 - t1);
     f[1] = g * (t1 - t2);
     f[2] = g * (t2 - t3);
-    f[3] = g * t3;
+    f[3] = g * (t3 - t4);
     f[4] = v->gh * (s[3] - s[4]);
-    if (dt) { dt->d0 = d0; dt->d1 = d1; dt->d2 = d2; dt->d3 = d3; }
+    if (dt) { dt->d0 = d0; dt->d1 = d1; dt->d2 = d2; dt->d3 = d3; dt->d4 = d4; }
 }
 
 /* M d = r with M = I - J: the general way (Gaussian elimination with partial pivoting) */
@@ -240,7 +259,7 @@ static inline float diode_step(v303_t *v, float x, float g)
         float M03 = g * a1 * k * dt.d0, M04 = -g * a1 * k * dt.d0;
         float M10 = -g * dt.d1, M11 = 1.f + g * (dt.d1 + dt.d2), M12 = -g * dt.d2;
         float M21 = -g * dt.d2, M22 = 1.f + g * (dt.d2 + dt.d3), M23 = -g * dt.d3;
-        float M32 = -g * dt.d3, M33 = 1.f + g * dt.d3;
+        float M32 = -g * dt.d3, M33 = 1.f + g * (dt.d3 + dt.d4);
         float M43 = -gh, M44 = 1.f + gh;
         if (v->q.fast_solve) {
             const float bb[4] = { M00, M11, M22, M33 }, aa[4] = { 0.f, M10, M21, M32 }, cc[4] = { M01, M12, M23, 0.f };
@@ -377,9 +396,9 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
                 x += v->noise * 3.4641016f * ((float)(v->rng >> 8) * (1.f / 16777216.f) - 0.5f);
             }
             /* the diode ladder and the output stage, at the oversampled rate */
-            float y4 = (diode_step(v, x, gi) + v->thump * gi) * v->makeup * v->res_gain;
+            float y4 = (diode_step(v, x, gi) + v->thump * gi) * v->makeup * v->res_gain * v->top_drive;
             float gg = 1.f + p->acc_grit * acc_i;
-            float sig = th(v, 1.8f * y4 * gg) / (1.f + 0.5f * p->acc_grit * acc_i);
+            float sig = th(v, 1.8f * y4 * gg) / (1.f + 0.5f * p->acc_grit * acc_i) * v->out_gain;
             if (os == 1) { y_dec = sig; continue; }
             v->hist[v->hpos] = sig; v->hist[v->hpos + v->firlen] = sig;
             v->hpos = (v->hpos + 1) % v->firlen;

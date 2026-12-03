@@ -3,6 +3,9 @@
 #define V303_A1 1.833333333f
 #define V303_R_OSC 1.421019377f
 #define V303_KC 21.558148161f
+/* with the 303's top pair draining the last stage (V303_M_TOP) */
+#define V303_R_OSC_TOP 1.856949101f
+#define V303_KC_TOP 45.253824820f
 /* closed-loop resonance peak / base filter frequency for the resonance knob 0..1 (64 steps);
  * 0.3 where the response has no peak (as acid303.py: to be calibrated with the knobs) */
 static const float v303_reff[65] = {

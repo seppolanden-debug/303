@@ -39,7 +39,9 @@ typedef struct {
 #define V303_M_ACCDEC 512u        /*   accents decay as DECAY fully left, 68 ms (R138 x C62), not 50 ms */
 #define V303_M_ACCSW 1024u        /*   the accent sweep as the circuit: C13 1 uF behind D24, R46 47k and the
                                        resonance pot's second gang, its wiper into the cutoff through R72 100k */
-#define V303_M_ALL    2047u
+#define V303_M_TOP   2048u        /*   the filter as the 303's circuit: the top pair (Q22) drains the last stage, the
+                                       loop's coupling capacitors (13 and 16 Hz) in place of a 150 Hz high-pass */
+#define V303_M_ALL    4095u
 /* the default: every measured behaviour. The circuit accent went in on 3 Dec 2026, checked against a real
  * TB-303 (a recording from a comparison site): its accented notes' resonant peak tops out about 26 ms after the
  * note (24-30), the circuit accent's at 23-32 ms at high resonance, the earlier one tuned by ear's at 16-20 ms. */
@@ -60,7 +62,7 @@ typedef struct {
     v303_quality_t q;
     float sr, fso;                /* host rate, oversampled rate */
     /* derived from the knobs */
-    float k_fb, r_eff, gh, nd, ad, osc_norm, makeup, res_gain;
+    float k_fb, r_eff, gh, nd, ad, osc_norm, makeup, res_gain, out_gain, top_drive;
     float slide_c, sw_ch, sw_dc, att, rel, a_osc, top, top2, sw_rate, sw_amt, inv_m44;
     float rc1, rc2, ampd_c, em_scaler, em_offset;          /* measured-behaviour coefficients */
     float sq_dc, sq_h2;                                     /* the measured square's mean and edge */
