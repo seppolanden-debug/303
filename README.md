@@ -159,9 +159,16 @@ make demo     # 16 bars with knob moves: build/acid1_demo.wav
 `firmware/` builds ACID-1 for the FM-1 on X0X's hardware layer (see `firmware/BUILDING.md`). Every push
 to main builds the package on GitHub and puts it on the web installer:
 https://seppolanden-debug.github.io/303/ (Chrome or Edge, the FM-1 on USB). The page can also put
-M-VAVE's stock firmware back. This first version has not run on a real FM-1 yet. Hold SAVE to see the
-load on the top line: CPU (the render's share of its time, smoothed), PEAK (the worst block since the last
-look) and XRUN (late blocks since boot). It runs the filter at 2x oversampling: against 4x, the octave
+M-VAVE's stock firmware back. It runs on a real FM-1 (3 Dec 2026: CPU 54 %, PEAK 57 % with the 303 alone).
+Hold SAVE to see the load on the top line: CPU (the render's share of its time, smoothed), PEAK (the worst
+block since the last look), XRUN (late blocks since boot) and G (the strip's guard, below).
+
+The effect pages run on the FM-1 too (ENV, EDIT, ARP). The render runs in the audio interrupt, so a block past
+92 % of its slot would starve the screen and the buttons: the guard then turns the strip's 4x part off (the
+pedal, the trim, the tilt) and counts it as G. That part is skipped whenever it would do nothing, so the
+digital and master pages cost little (on a computer, against the voice at 2x: +1 to +8 %). The RAT is the
+heavy one: about 1.7 times the voice on a computer, so it may be more than the FM-1 has left. The effects
+start off at every boot. It runs the filter at 2x oversampling: against 4x, the octave
 bands differ by under 0.02 dB below 2 kHz and at most 0.4 dB at 8-16 kHz, for about 1.7x the work.
 
 ## In the browser
@@ -179,7 +186,7 @@ cd web && python3 -m http.server 8000   # then open http://localhost:8000
 about 0.25: an accent at resonance 0.97 peaks near 3 at the core's output, and the firmware will
 need the same headroom.
 
-### The effect pages (browser only for now)
+### The effect pages
 
 `core/fx.c` is what a 303 goes through, in patch order: a pedal and a mixer channel (the drive page), a
 crusher, a DJ filter and a phaser or flanger (the digital page), a compressor, a pump and the output

@@ -98,15 +98,15 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    /* 1. off, the trim at 0 dB, flat: the 303 through unchanged, 24 samples late */
+    /* 1. off, the trim at 0 dB, flat: the 303 straight through (the 4x part skipped), no delay */
     setup(&A, &F, 0); setup(&B, &F, 1);
     acid1_button(&A, B_PLAY, 1, 0); acid1_button(&A, B_PLAY, 0, 1);
     acid1_button(&B, B_PLAY, 1, 0); acid1_button(&B, B_PLAY, 0, 1);
     render(&A, dry, n); render(&B, wet, n);
     double e = 0, s = 0;
-    for (int i = SR; i < n; i++) { double d = wet[i] - dry[i - 24]; e += d * d; s += (double)dry[i - 24] * dry[i - 24]; }
+    for (int i = SR; i < n; i++) { double d = wet[i] - dry[i]; e += d * d; s += (double)dry[i] * dry[i]; }
     double err_db = 10 * log10(e / s);
-    CHECK(err_db < -30, "off: the 303 through the strip differs by %.1f dB (the FIR's top-end roll-off), peak %.2f vs %.2f",
+    CHECK(err_db < -90, "off: the 303 through the strip differs by %.1f dB (the 4x part skipped), peak %.2f vs %.2f",
           err_db, peak(wet, n), peak(dry, n));
     CHECK(B.fx.m_gr < 0.01f, "off: the limiter stays out (%.3f dB)", B.fx.m_gr);
 

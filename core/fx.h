@@ -111,6 +111,7 @@ typedef struct {
     float h[FX_FIR];
     float up[2 * FX_UPN]; int up_w;   /* 1x input history (doubled ring) */
     float dn[2 * FX_FIR]; int dn_w;   /* 4x output history (doubled ring) */
+    int os_on;                        /* the 4x part ran in the last block */
     float ks[NFX];                    /* the knobs, smoothed */
     /* RAT */
     float hp_x, hp_y;                 /* the input's 7 Hz high-pass */

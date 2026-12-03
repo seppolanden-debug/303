@@ -11,6 +11,9 @@ extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[], 
 
 /* ------------------------------------------------------------ the instrument --- */
 static acid1_t A X0X_POOL;
+static fx_t FX X0X_POOL;                            /* the channel strip: the effect pages (ENV, EDIT, ARP) */
+static void strip_cb(void *st, fxp_t *p, float *buf, int n) { fx_process((fx_t *)st, p, buf, n); }
+static volatile uint32_t fx_guard_trips;
 static const v303_quality_t Q = { 2, 1, 1, 1, 8, 1 };   /* 2x oversampling, the lean filter (as the browser's "2x") */
 static screen_t scr;
 
@@ -104,6 +107,16 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
     for (i = 0; i < (uint32_t)n; i++)
         plat_midi_out(0x0Fu | (uint32_t)mb[i] << 8);
     us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
+    /* the guard: the render runs in this interrupt, so a block past 92 % of its slot would starve the screen and
+     * the buttons. It turns the strip's 4x part off (the pedal, the trim, the tilt: nearly all of its cost) and
+     * counts it; SAVE held shows the count as G. */
+    if (us * 100u > budget * 92u && (A.fx.pedal != PEDAL_OFF || A.fx.k[FX_GAIN] > 0.002f ||
+                                     A.fx.k[FX_TILT] > 0.502f || A.fx.k[FX_TILT] < 0.498f)) {
+        A.fx.pedal = PEDAL_OFF;
+        A.fx.k[FX_GAIN] = 0.0f;
+        A.fx.k[FX_TILT] = 0.5f;
+        fx_guard_trips++;
+    }
     {
         static uint32_t q8;
         q8 = (q8 * 15u + (us * 256u) / budget) / 16u;
@@ -310,6 +323,21 @@ static void stats_frame(void)
         for (k = 0; L[i][k]; k++)
             *p++ = L[i][k];
         k = v[i];
+        do {
+            t[n++] = (char)('0' + k % 10u);
+            k /= 10u;
+        } while (k && n < 10);
+        while (n)
+            *p++ = t[--n];
+    }
+    if (fx_guard_trips) {                           /* the strip's guard has turned the pedal off this often */
+        char t[12];
+        int n = 0;
+        *p++ = ' ';
+        *p++ = ' ';
+        *p++ = 'G';
+        *p++ = ' ';
+        k = fx_guard_trips;
         do {
             t[n++] = (char)('0' + k % 10u);
             k /= 10u;
@@ -549,6 +577,9 @@ static void fm1_main(void)
     led_pos_init();
     plat_perf_init();
     acid1_init(&A, (float)FS, &Q);
+    fx_init(&FX, (float)FS);                        /* the effects start off at every boot (not saved) */
+    A.strip = strip_cb;
+    A.strip_state = &FX;
     project_load();
     audio_init();
     usb_start();

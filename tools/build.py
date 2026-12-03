@@ -43,7 +43,7 @@ CFLAGS = ["-Os", "-ffunction-sections", "-fno-builtin", "-Wall", "-Wno-unused-fu
 FPU = ["-mcpu=r3", "-mfprev1", "-ffp-contract=off"]
 # ACID-1's core (the same files the desktop tests and the browser build): separate units at -O2, their maths
 # through firmware/include/math.h (X0X's fastmath)
-O2_UNITS = ["acid1.c", "v303.c", "screen.c"]
+O2_UNITS = ["acid1.c", "v303.c", "screen.c", "fx.c"]
 LINE = re.compile(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2} )+)\s*\t(.*)$")
 
 # SDK files of AC79NN_SDK_V1.2.1_2023-12-13 (the tested version)

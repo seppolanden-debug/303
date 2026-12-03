@@ -71,6 +71,7 @@ typedef struct {
     /* RAT */
     float hp_a, hp_b;                 /* input high-pass: y = hp_b (x - x1) + hp_a y1 */
     float gR, G4, G5, G6, G7, G8, g1, g2, g7, gt, k;
+    float iG5, iG6, iG7, iG8, a_fb, iD, ika, gs, igs;   /* per block, so a sample has no divisions but Newton's */
     float level, blend;
     float dc_a;                       /* output coupling, ~3 Hz */
     /* mixer */
@@ -97,6 +98,11 @@ static void coefs(const fx_t *f, const fxp_t *p, coef_t *c)
     c->g7 = 1.f / (R6 + 1.f / c->G7);
     c->gt = 1.f / (R7 + RFILT * fx_taper_a(k[FX_FILTER]) + 1.f / c->G8);
     c->k = 6.2831853f * GBW / fs;
+    c->iG5 = 1.f / c->G5; c->iG6 = 1.f / c->G6; c->iG7 = 1.f / c->G7; c->iG8 = 1.f / c->G8;
+    c->iD = 1.f / (c->gR + c->G4 + c->g1 + c->g2);
+    c->a_fb = (c->gR + c->G4) * c->iD;
+    c->ika = 1.f / (1.f + c->k * c->a_fb);
+    c->gs = c->g7 + c->gt; c->igs = 1.f / c->gs;
     c->level = fx_taper_a(k[FX_LEVEL]);
     c->blend = k[FX_BLEND];
     c->dc_a = 1.f - 6.2831853f * 3.f / fs;
@@ -121,15 +127,14 @@ static float rat(fx_t *f, const coef_t *c, float x, float *peak)
      * (DISTORTION pot || C4 from the output, the two R-C legs to ground; capacitors as trapezoidal companions).
      * The op-amp is an integrator, dVo/dt = 2 pi GBW (Vp - Vm), stepped implicitly, then held to its slew rate
      * and its rails. */
-    float S = c->g1 * f->ih5 / c->G5 + c->g2 * f->ih6 / c->G6;
-    float D = c->gR + c->G4 + c->g1 + c->g2;
-    float a = (c->gR + c->G4) / D, b = (S - f->ih4) / D;
-    float vo = (f->vo + c->k * (vp - b)) / (1.f + c->k * a);
+    float S = c->g1 * f->ih5 * c->iG5 + c->g2 * f->ih6 * c->iG6;
+    float a = c->a_fb, b = (S - f->ih4) * c->iD;
+    float vo = (f->vo + c->k * (vp - b)) * c->ika;
     float dv = clampf(vo - f->vo, -SLEW * f->T, SLEW * f->T);
     vo = clampf(f->vo + dv, -RAIL, RAIL);
     float vm = a * vo + b;
     f->ih4 = 2.f * c->G4 * (vo - vm) - f->ih4;
-    float i1 = c->g1 * (vm - f->ih5 / c->G5), i2 = c->g2 * (vm - f->ih6 / c->G6);
+    float i1 = c->g1 * (vm - f->ih5 * c->iG5), i2 = c->g2 * (vm - f->ih6 * c->iG6);
     f->ih5 = 2.f * (i1 + f->ih5) - f->ih5;                      /* 2 G vc - ih, with vc = (i + ih) / G */
     f->ih6 = 2.f * (i2 + f->ih6) - f->ih6;
     f->vo = vo;
@@ -137,25 +142,37 @@ static float rat(fx_t *f, const coef_t *c, float x, float *peak)
     /* the clipper: through C7 and R6 into the diode pair, loaded by the FILTER network into C8. One unknown, the
      * node's voltage: g7 (Vo - V) - ... = 2 Is sinh(V / nVt) + gt (V - ...). Newton, kept inside the bracket
      * between 0 and the no-diode answer. */
-    float A0 = c->g7 * (vo - f->ih7 / c->G7) + c->gt * f->ih8 / c->G8, gs = c->g7 + c->gt;
-    float v0 = A0 / gs, lo = v0 < 0.f ? v0 : 0.f, hi = v0 < 0.f ? 0.f : v0;
+    float A0 = c->g7 * (vo - f->ih7 * c->iG7) + c->gt * f->ih8 * c->iG8, gs = c->gs;
+    float v0 = A0 * c->igs, lo = v0 < 0.f ? v0 : 0.f, hi = v0 < 0.f ? 0.f : v0;
     float v = clampf(f->v, lo, hi);
     for (int it = 0; it < 16; it++) {
-        float e = expf(v * (1.f / NVT)), ie = 1.f / e;
-        float F = A0 - gs * v - IS * (e - ie);
-        float dF = -gs - (IS / NVT) * (e + ie);
-        if (F > 0.f) lo = v; else hi = v;
-        float vn = v - F / dF;
+        /* near 0 (the diodes off) Newton on the equation itself; once they conduct, on v = nVt asinh((A0 - gs v) /
+         * 2 Is), which is close to a straight line there, so a far start does not creep back nVt a step. 2.3-2.7
+         * steps a solve, every one within 1e-7 V of the exact root. The convergence test comes before the bracket:
+         * a last step that small can land on the bracket's edge, and bisecting from there threw the answer away
+         * (before: 8 steps a solve, a quarter of them giving up at 16, 1 in 110 off by up to 1.6 V, a click). */
+        float d, G;
+        if (v < 6.f * NVT && v > -6.f * NVT) {
+            float e = expf(v * (1.f / NVT)), ie = 1.f / e;
+            float F = A0 - gs * v - IS * (e - ie);
+            G = -F; d = F / (-gs - (IS / NVT) * (e + ie));
+        } else {
+            float q = (A0 - gs * v) * (0.5f / IS), aq = q < 0.f ? -q : q, r = sqrtf(1.f + aq * aq);
+            float as = logf(aq + r);                            /* asinh(|q|) */
+            G = v - NVT * (q < 0.f ? -as : as);
+            d = G / (1.f + NVT * gs * (0.5f / IS) / r);
+        }
+        if (d < 5e-7f && d > -5e-7f) { v -= d; break; }
+        if (G < 0.f) lo = v; else hi = v;
+        float vn = v - d;
         if (!(vn > lo && vn < hi)) vn = 0.5f * (lo + hi);
-        float d = vn - v;
         v = vn;
-        if (d < 1e-7f && d > -1e-7f) break;
     }
     f->v = v;
-    float is = c->g7 * (vo - v - f->ih7 / c->G7);
+    float is = c->g7 * (vo - v - f->ih7 * c->iG7);
     f->ih7 = 2.f * (is + f->ih7) - f->ih7;
-    float it = c->gt * (v - f->ih8 / c->G8);
-    float vc8 = (it + f->ih8) / c->G8;
+    float it = c->gt * (v - f->ih8 * c->iG8);
+    float vc8 = (it + f->ih8) * c->iG8;
     f->ih8 = 2.f * c->G8 * vc8 - f->ih8;
     /* the JFET buffer (a follower) and its output coupling */
     float y = vc8 - f->dc_x + c->dc_a * f->dc_y;
@@ -297,12 +314,24 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
     mcoef_t mc; mcoefs(f, p, &mc);
     float beat = p->beat;
     float rel = 1.f - expf(-1.f / (LIM_REL_S * f->sr));
+    /* the 4x part (the RAT, the mixer channel and the FIRs around them) only while it does something: the pedal
+     * on, or the trim or the tilt off their neutral (where the channel is transparent). Off, the 303 goes straight
+     * to the digital page's effects, 24 samples (0.5 ms) sooner; back on, the 4x part starts from silence, a
+     * fade-in of those 24 samples. On the FM-1 that part is most of the strip's cost. */
+    int os_on = c.rat || f->ks[FX_GAIN] > 0.002f || f->ks[FX_TILT] > 0.502f || f->ks[FX_TILT] < 0.498f;
+    if (os_on && !f->os_on) {
+        for (int j = 0; j < 2 * FX_UPN; j++) f->up[j] = 0.f;
+        for (int j = 0; j < 2 * FX_FIR; j++) f->dn[j] = 0.f;
+    }
+    f->os_on = os_on;
     for (int i = 0; i < n; i++) {
+      float out = 0.f;
+      if (!os_on) out = buf[i];
+      else {
         /* up to 4x: the newest input first in the doubled ring */
         f->up_w = f->up_w ? f->up_w - 1 : FX_UPN - 1;
         f->up[f->up_w] = f->up[f->up_w + FX_UPN] = buf[i] * V_PER_UNIT;
         const float *x = f->up + f->up_w;
-        float out = 0.f;
         for (int ph = 0; ph < 4; ph++) {
             float u = 0.f;
             for (int j = ph, q = 0; j < FX_FIR; j += 4, q++) u += f->h[j] * x[q];
@@ -317,6 +346,7 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
                 for (int j = 0; j < FX_FIR; j++) out += f->h[j] * d[j];
             }
         }
+      }
         out = digital(f, &dc, out);
         if (mc.comp) out = compress(f, &mc, out, &gr_c); else f->comp_env = -120.f;
         if (mc.pump) {                                           /* the pump: down in 3 ms, back up over the rest */
