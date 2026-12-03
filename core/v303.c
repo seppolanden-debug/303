@@ -61,21 +61,22 @@ void v303_init(v303_t *v, float sr, const v303_quality_t *q)
 void v303_default_params(v303_params_t *p)
 {
     memset(p, 0, sizeof *p);
-    p->cutoff = 0.477f; p->resonance = 0.97f; p->envmod = 0.52f; p->decay = 0.3466f; p->accent = 0.85f;
+    p->cutoff = 0.477f; p->resonance = 0.97f; p->envmod = 0.52f; p->decay = 0.7463f; p->accent = 0.85f;
     p->drive = 1.f; p->peak_max = 4000.f; p->acc_over = 0.8f; p->acc_grit = 1.5f; p->res_link = 0.5f;
-    p->square = 0; p->meas = V303_M_ALL;
+    p->square = 0; p->meas = V303_M_DEFAULT;
 }
 
 void v303_set_params(v303_t *v, const v303_params_t *p)
 {
     v->p = *p;
     float sr = v->sr;
-    /* the filter envelope's time constant. Measured on an Acidlab Bassline (2 Dec 2026, one note held with slides,
-     * the resonant peak tracked through each bar): 0.105 s fully left to about 0.92 s fully right. The earlier law
-     * (acid303.py) gave 0.05-0.5 s; its approved default, 0.3875 s, is now at DECAY 0.3466. */
-    float dec_tau = (p->meas & V303_M_DECAY) ? 0.105f + p->decay * 0.815f : (0.2f + p->decay * 1.8f) * 0.25f;
+    /* the filter envelope's time constant, from the 303's circuit (v303_decay_tau): 68 ms fully left to 1.07 s
+     * fully right, most of the knob in the short times as on its A-taper pot. An Acidlab Bassline measured
+     * 0.105-0.92 s (2 Dec 2026), the first law (acid303.py) 0.05-0.5 s; the approved 0.3875 s is DECAY 0.7463. */
+    float dec_tau = (p->meas & V303_M_DECAY) ? v303_decay_tau(p->decay) : (0.2f + p->decay * 1.8f) * 0.25f;
     v->nd = expf(-1.f / (dec_tau * sr));
-    v->ad = expf(-1.f / (0.2f * sr * 0.25f));
+    /* accents: the 4066 (IC12) shorts the decay pot, so C62 drains through R138 alone: 68 ms, DECAY fully left */
+    v->ad = expf(-1.f / (((p->meas & V303_M_ACCDEC) ? 0.068f : 0.05f) * sr));
     v->k_fb = p->resonance * 1.05f * V303_KC;
     /* The filter stays where the cutoff puts it whatever the resonance, as in the circuit (the resonance pot only
      * sets the feedback): the peak grows out of it, up to R_OSC (1.42) times above. Calibrated on an Acidlab
@@ -105,7 +106,8 @@ void v303_set_params(v303_t *v, const v303_params_t *p)
     /* Open303's measured behaviours (rosic Open303.cpp, as ported in X0X's bass303.c) */
     v->rc1 = expf(-1.f / (0.003f * sr));           /* normalAttack: the envelope's 3 ms RC follower */
     v->rc2 = expf(-1.f / (0.015f * sr));           /* the accent path's 15 ms follower */
-    v->ampd_c = expf(-1.f / (1.23f * sr));         /* the amp envelope's 1230 ms decay */
+    v->ampd_c = expf(-1.f / (((p->meas & V303_M_VEG) ? 1.5f : 1.23f) * sr));   /* the amp envelope: R123 1.5M x
+                                                   C42 1 uF in the circuit (the Bassline 1.44 s), Open303 1230 ms */
     {   /* the measured square's mean over a cycle and the height of its jump at the reset */
         const float F = 69.98419960f, O = 4.37f;
         v->sq_dc = -(logf(coshf(F + O)) - logf(coshf(F - O))) / (2.f * F);
@@ -129,6 +131,24 @@ void v303_set_params(v303_t *v, const v303_params_t *p)
     v->top = log2f(p->peak_max); v->top2 = v->top + p->acc_over;
     v->sw_rate = 1.f + p->resonance * (1.f + 2.f * p->res_link);
     v->sw_amt = p->accent * (1.f + 1.5f * p->res_link * p->resonance);
+    v->acc_dir = p->accent * 1.5f;
+    if (p->meas & V303_M_ACCSW) {
+        /* The 303's accent sweep (service notes, Feb 1982): on accents the MEG runs through IC12 to VR7, the
+         * accent pot; its wiper drives D24 and R46 47k into one end of VR4b, the 50k second gang of the
+         * resonance pot, whose other end carries C13, 1 uF to ground. VR4b's wiper feeds the cutoff's summing
+         * node through R72 100k. Resonance up moves that wiper from the drive to the capacitor: the accent's
+         * lift comes later, lasts longer and stands lower (peak at 0, 23 and 53 ms for resonance 0, 0.5, 0.97).
+         * R46 and the pot's upper part in series (gx), the part to C13 (gb), R72 (gm); the summing node taken
+         * as ground. 1.01 octaves a volt at the wiper: R72 against R63 220k, through which ENV MOD's full
+         * 9.8 V swing gives Open303's measured 4.5 octaves. This replaces the lift tuned by ear (both terms). */
+        float r = p->resonance < 0.f ? 0.f : p->resonance > 1.f ? 1.f : p->resonance;
+        float ra = r * 50e3f, rb = (1.f - r) * 50e3f;
+        if (ra < 100.f) ra = 100.f;
+        if (rb < 100.f) rb = 100.f;
+        v->acc_gx = 1.f / (47e3f + ra); v->acc_gb = 1.f / rb; v->acc_gm = 1.f / 100e3f;
+        v->acc_k = 1.f / (sr * 1e-6f);               /* dt / C13 */
+        v->acc_dir = 0.f; v->sw_amt = 1.01f;
+    }
 }
 
 void v303_note_on(v303_t *v, int midi_note, float accent, int slide)
@@ -267,7 +287,15 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
             v->e1 = v->rc1 * v->e1 + (1.f - v->rc1) * v->e;
             v->ae1 = v->rc2 * v->ae1 + (1.f - v->rc2) * v->ae;
         } else { v->e1 = v->e; v->ae1 = v->ae; }
-        v->sw = v->sw * sw_dc + sw_ch * (v->ae1 - v->sw) * sw_rate;
+        if (p->meas & V303_M_ACCSW) {                      /* the circuit: sw is VR4b's wiper, in volts */
+            float vs = p->accent * 9.8f * v->ae - 0.6f;        /* VR7's wiper less D24's drop */
+            float gx = v->acc_gx, gb = v->acc_gb, gm = v->acc_gm;
+            float w = (gx * vs + gb * v->acv) / (gx + gb + gm);
+            if (vs <= w) w = gb * v->acv / (gb + gm);          /* D24 off: C13 drains through R72 */
+            v->acv += v->acc_k * gb * (w - v->acv);
+            v->sw = w;
+        } else
+            v->sw = v->sw * sw_dc + sw_ch * (v->ae1 - v->sw) * sw_rate;
         float tgt = (float)v->gate * (1.f + 1.8f * p->accent * v->cur_acc * (0.5f + 0.5f * v->ae1));
         if (p->meas & V303_M_AMPDEC) { v->ampd *= v->ampd_c; tgt *= v->ampd; }
         float co = tgt > v->vca ? att : rel;
@@ -285,7 +313,7 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
             }
             float env_oct = (p->meas & V303_M_ENVMAP) ? v->em_scaler * (e_n - v->em_offset) : p->envmod * 4.f * e_n;
             float octs = 5.906890596f + p->cutoff * 6.f + sweep_oct + env_oct
-                         + p->accent * 1.5f * ae_n + sw_amt * sw_n;              /* log2(60) = 5.9069 */
+                         + v->acc_dir * ae_n + sw_amt * sw_n;                    /* log2(60) = 5.9069 */
             octs = top - softplus(kn * (top - octs)) / kn;
             if (p->acc_over > 0.f) { octs += p->acc_over * ae_n; octs = top2 - softplus(kn * (top2 - octs)) / kn; }
             float cut = exp2f(octs); if (cut < 30.f) cut = 30.f; if (cut > 16000.f) cut = 16000.f;
@@ -299,7 +327,7 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
                 else {                                          /* the envelope jumped: start from its new value */
                     float env0 = (p->meas & V303_M_ENVMAP) ? v->em_scaler * (v->e1 - v->em_offset) : p->envmod * 4.f * v->e1;
                     float o0 = 5.906890596f + p->cutoff * 6.f + sweep_oct + env0
-                               + p->accent * 1.5f * v->ae1 + sw_amt * v->sw;
+                               + v->acc_dir * v->ae1 + sw_amt * v->sw;
                     o0 = top - softplus(kn * (top - o0)) / kn;
                     if (p->acc_over > 0.f) { o0 += p->acc_over * v->ae1; o0 = top2 - softplus(kn * (top2 - o0)) / kn; }
                     float c0 = exp2f(o0); if (c0 < 30.f) c0 = 30.f; if (c0 > 16000.f) c0 = 16000.f;

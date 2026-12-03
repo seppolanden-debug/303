@@ -244,15 +244,19 @@ const $ = id => document.getElementById(id);
 const now = () => Math.round(performance.now()) >>> 0;
 
 /* the model: before the sound starts it is the saved session (or the demo); after, the core's own status */
-let S = { k: [.5, .85, .5, .477, .97, .52, .3466], bpm: 138, sq: 0, vol: .7, os: 4, pats: firstPats(), cur: 0, next: -1, ext: 0,
+let S = { k: [.5, .85, .5, .477, .97, .52, .7463], bpm: 138, sq: 0, vol: .7, os: 4, pats: firstPats(), cur: 0, next: -1, ext: 0,
           fk: FX_DEF.slice(), fsel: [0, 0, 0], page: 0, sr: 48000, character: 0, sets: SET_DEF.slice(), mchan: 0,
           leds: new Array(41).fill(1), pos: -1, run: 0, pin: 0, fine: 0, held: -1, wp: 0, eo: 0 };
 try {
   const s2 = JSON.parse(localStorage.getItem('acid1.v2') || 'null'), s1 = JSON.parse(localStorage.getItem('acid1.v1') || 'null');
   const keep = s => {
     for (const n of ['k', 'bpm', 'sq', 'vol', 'os']) if (s[n] !== undefined) S[n] = s[n];
-    /* saved before the Bassline calibration: DECAY moved to where it sounds the same (v303_decay_from_old) */
-    if (!s.cal && Array.isArray(S.k) && S.k.length > 6) S.k[6] = Math.min(1, Math.max(0, (0.05 + 0.45 * S.k[6] - 0.105) / 0.815));
+    /* DECAY saved under an earlier law (no cal: the first, cal 1: the Bassline's) moved to where it sounds the same
+       under the 303's circuit (v303_decay_from_law in core/v303.h) */
+    if (s.cal !== 2 && Array.isArray(S.k) && S.k.length > 6) {
+      const tau = s.cal === 1 ? 0.105 + 0.815 * S.k[6] : 0.05 + 0.45 * S.k[6], a = (tau - 0.068) * 80 + 1;
+      S.k[6] = a > 1 ? Math.min(1, Math.log2(a) / 6.33985) : 0;
+    }
     if (Array.isArray(s.fk) && s.fk.length <= FX_DEF.length) S.fk = s.fk.concat(FX_DEF.slice(s.fk.length));   /* older saves: the drive page only */
     if (s.pedal >= 0 && s.pedal < PEDALS.length) S.fsel[0] = s.pedal;
     if (s.character >= 0 && s.character <= 1) S.character = s.character;
@@ -265,7 +269,7 @@ try {
 Object.assign(S, { f: S.pats[S.cur].f.slice(), p: S.pats[S.cur].p.slice(), len: S.pats[S.cur].len });
 const saved = () => {
   S.pats[S.cur] = { f: S.f.slice(), p: S.p.slice(), len: S.len };   /* the pattern playing is always fresh */
-  return JSON.stringify({ cal: 1, k: S.k, bpm: S.bpm, sq: S.sq, vol: S.vol, os: S.os, pats: S.pats, cur: S.cur, fk: S.fk, fsel: S.fsel, character: S.character, sets: S.sets });
+  return JSON.stringify({ cal: 2, k: S.k, bpm: S.bpm, sq: S.sq, vol: S.vol, os: S.os, pats: S.pats, cur: S.cur, fk: S.fk, fsel: S.fsel, character: S.character, sets: S.sets });
 };
 let lastSaved = saved();
 setInterval(() => { const s = saved(); if (s !== lastSaved) { lastSaved = s; try { localStorage.setItem('acid1.v2', s); } catch (e) {} } }, 1000);

@@ -16,12 +16,17 @@ float-only FPU:
   0.18 µF against 0.33 µF (x0xb0x documentation), a high-pass in the resonance loop, solved exactly every
   sample (zero-delay feedback, Newton's method), oversampled 4x;
 - the 303's envelopes and accent: a short fixed decay for accents, the accent-sweep capacitor, the
-  measured env-mod law, the amp envelope's 1.23 s decay, the output stage's filters (after Open303);
-- calibrated on an Acidlab Bassline (one held note, each knob through 5 positions, the resonant peak tracked
-  through every bar): DECAY's envelope runs 0.105 s to 0.92 s (it was 0.05 to 0.5), and resonance keeps the
-  level and the body as it does there (it used to cost up to 10 dB and overdrive the output stage at low
-  settings). The approved sound sits where it was: resonance 0.97 is untouched and DECAY's default moved to
-  0.35 to keep its envelope;
+  measured env-mod law, the output stage's filters (after Open303);
+- the envelopes from the TB-303 service notes (Feb 1982): DECAY drains C62 (1 uF) through R138 68k and a
+  1 Mohm A-taper pot, 68 ms to 1.07 s with most of the knob in the short times; the amp envelope is R123 1.5M
+  against C42 1 uF, 1.5 s (Open303 had 1.23). An Acidlab Bassline measured 0.105-0.92 s and 1.44 s. The approved
+  sound sits where it was: DECAY's default is 0.7463, the same 0.3875 s;
+- resonance keeps the level and the body as it does on the Bassline (it used to cost up to 10 dB and overdrive
+  the output stage at low settings); resonance 0.97 is untouched;
+- the circuit accent, behind a switch while it is being listened to: accents decay as DECAY fully left (68 ms,
+  the 4066 shorts the pot), and the accent sweep is the circuit itself, C13 1 uF behind D24 and R46 47k on the
+  resonance pot's second gang. Resonance up makes the accent's lift come later, last longer and stand lower
+  (peaking at 0, 23 and 53 ms for resonance 0, 0.5 and 0.97);
 - slides only on slid notes (an RC glide of about 60 ms), rock-stable pitch (the Bassline drifted 0.16 cents
   in 2.4 minutes);
 - tuned by ear: a soft 4 kHz ceiling on the resonance peak, slower sweeps, and barking accents.

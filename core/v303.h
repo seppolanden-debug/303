@@ -11,6 +11,7 @@
 #ifndef V303_H
 #define V303_H
 #include <stdint.h>
+#include <math.h>
 
 #define V303_MAXOS 4
 #define V303_FIRLEN 64            /* decimator taps at the highest oversampling */
@@ -26,15 +27,22 @@ typedef struct {
     float tune;                   /* semitones, the TUNING knob (-12..+12) */
     int   square;                 /* 0 saw, 1 square */
     unsigned meas;                /* the measured 303 behaviours (after Open303), a bit each: */
-#define V303_M_AMPDEC  1u         /*   the amp envelope decays while a note is held (1.23 s) */
+#define V303_M_AMPDEC  1u         /*   the amp envelope decays while a note is held (1.23 s, or 1.5 s with M_VEG) */
 #define V303_M_ENVRC   2u         /*   the filter envelope's rounded start (3 ms, accent path 15 ms) */
 #define V303_M_ENVMAP  4u         /*   ENV MOD also lowers the sweep's base (the measured mapping) */
 #define V303_M_FBHP    8u         /*   the resonance-loop high-pass at 150 Hz (was an estimate, 120 Hz) */
 #define V303_M_OUT    16u         /*   the input high-pass at 44.5 Hz and the output stage's filters */
 #define V303_M_SQUARE 32u         /*   the square as measured (Open303: hard, 47/53, half level) */
-#define V303_M_DECAY  64u         /*   DECAY's range as on an Acidlab Bassline: 0.105-0.92 s (was 0.05-0.5 s) */
+#define V303_M_DECAY  64u         /*   DECAY as the 303's circuit: 68 ms-1.07 s on a 1 Mohm A-taper pot (was 0.05-0.5 s) */
 #define V303_M_RESLVL 128u        /*   resonance keeps the level, as on the Bassline (was up to 10 dB down) */
-#define V303_M_ALL    255u
+#define V303_M_VEG    256u        /*   the amp envelope's 1.5 s, the circuit's R123 x C42 (Open303: 1.23 s) */
+#define V303_M_ACCDEC 512u        /*   accents decay as DECAY fully left, 68 ms (R138 x C62), not 50 ms */
+#define V303_M_ACCSW 1024u        /*   the accent sweep as the circuit: C13 1 uF behind D24, R46 47k and the
+                                       resonance pot's second gang, its wiper into the cutoff through R72 100k */
+#define V303_M_ALL    2047u
+/* the default: every measured behaviour but the circuit accent (its decay and its sweep), which wait for a
+ * listening test */
+#define V303_M_DEFAULT (V303_M_ALL & ~(V303_M_ACCDEC | V303_M_ACCSW))
 } v303_params_t;
 
 typedef struct {
@@ -65,6 +73,7 @@ typedef struct {
     float cur_acc;                /* accent of the current step, 0..1 */
     /* envelopes */
     float e, ae, sw, vca;
+    float acv, acc_gx, acc_gb, acc_gm, acc_k, acc_dir;      /* the circuit accent sweep: C13's volts, conductances */
     /* oscillator */
     float phase, osc_x1, osc_y1;
     /* filter: y1..y4, z (feedback high-pass state), and the previous step's (T/2)f */
@@ -87,12 +96,25 @@ typedef struct {
 /* the sound approved by ear (30 Nov 2026), the knobs as last heard, with every measured behaviour on (DECAY's
  * default moved to keep that sound under the Bassline's range) */
 void v303_default_params(v303_params_t *p);
-/* a DECAY saved before the Bassline calibration (2 Dec 2026), moved to where it sounds the same now:
- * the old law gave 0.05 + 0.45 d seconds, the new 0.105 + 0.815 d (the old below 0.105 s lands on 0) */
-static inline float v303_decay_from_old(float d)
+/* DECAY's filter-envelope time constant in seconds: the TB-303 service notes (Feb 1982), C62 1 uF draining
+ * through R138 68k and VR6, a 1 Mohm A-taper pot wired as a variable resistor, the taper taken as 10% of its
+ * resistance at half turn (81^d) */
+static inline float v303_decay_tau(float d)
 {
-    float n = (0.05f + 0.45f * d - 0.105f) / 0.815f;
-    return n < 0.f ? 0.f : n > 1.f ? 1.f : n;
+    return 0.068f + 1.0f * (exp2f(d * 6.3398500f) - 1.f) * (1.f / 80.f);
+}
+/* the knob that gives a time constant (the inverse, clamped to the knob's range) */
+static inline float v303_decay_knob(float tau)
+{
+    float a = (tau - 0.068f) * 80.f + 1.f;
+    float d = a > 1.f ? log2f(a) * (1.f / 6.3398500f) : 0.f;
+    return d > 1.f ? 1.f : d;
+}
+/* a DECAY saved under an earlier law, moved to where it sounds the same: law 0 is the first (0.05 + 0.45 d
+ * seconds), law 1 the Bassline calibration of 2 Dec 2026 (0.105 + 0.815 d) */
+static inline float v303_decay_from_law(float d, int law)
+{
+    return v303_decay_knob(law == 1 ? 0.105f + 0.815f * d : 0.05f + 0.45f * d);
 }
 void v303_init(v303_t *v, float sr, const v303_quality_t *q);
 void v303_set_params(v303_t *v, const v303_params_t *p);

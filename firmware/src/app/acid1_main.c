@@ -336,7 +336,7 @@ typedef struct {
     float kv[NE], bpm;
     uint8_t square, cur, mchan, character;        /* character: 0..255 for 0..1 */
     uint8_t gen_scale, gen_notes, gen_slides, gen_accents, vary;   /* the settings page, 0..255 for 0..1 */
-    uint8_t cal;                                  /* 1: DECAY saved under the Bassline calibration (0: older, moved on load) */
+    uint8_t cal;                                  /* DECAY's law when saved: 2 the 303's circuit; 1 the Bassline's, 0 the first (moved on load) */
     uint8_t res[10];                              /* room for settings to come (0: their default) */
     pattern_t pat[NPAT];
 } proj_t;
@@ -363,7 +363,7 @@ static void proj_take(proj_t *p)                    /* main loop: a snapshot of 
     p->gen_slides = (uint8_t)(A.gen_slides * 255.f + 0.5f);
     p->gen_accents = (uint8_t)(A.gen_accents * 255.f + 0.5f);
     p->vary = (uint8_t)(A.vary * 255.f + 0.5f);
-    p->cal = 1u;
+    p->cal = 2u;
     memcpy(p->pat, A.pat, sizeof A.pat);
 }
 
@@ -380,7 +380,7 @@ static void project_load(void)                      /* before the audio starts *
     if (n == (int)sizeof proj_now && proj_now.magic == PROJ_MAGIC && proj_now.version == PROJ_VERSION &&
         proj_now.size == sizeof proj_now) {
         for (r = 0; r < NE; r++)
-            acid1_set_knob(&A, (int)r, (r == KN_DECAY && !proj_now.cal) ? v303_decay_from_old(proj_now.kv[r]) : proj_now.kv[r]);
+            acid1_set_knob(&A, (int)r, (r == KN_DECAY && proj_now.cal < 2u) ? v303_decay_from_law(proj_now.kv[r], proj_now.cal) : proj_now.kv[r]);
         acid1_set_tempo(&A, proj_now.bpm);
         A.p.square = proj_now.square;
         A.mchan = proj_now.mchan & 15u;
