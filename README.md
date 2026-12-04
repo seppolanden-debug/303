@@ -138,7 +138,8 @@ The screen (`core/screen.c`, the FM-1's 240 x 240 colour panel) has three fixed 
 only when what it shows changes: a top line (play state, tempo, wave, mode; a held step's note; the
 Accent or Slide layer being edited), the pattern as a piano roll (red notes, amber accents, blue slide
 joins, the playing step lit, the play-in cursor), and the six sound knobs as meters, with the one just
-turned shown big for 1.5 s. It renders in strips, so the device needs no full frame buffer. Text is
+turned shown big for 1.5 s. Past half resonance an acid face of our own (spiral eyes, a wavy grin) glows in
+behind the roll, and it flashes on accented steps past 85 %. It renders in strips, so the device needs no full frame buffer. Text is
 Barlow Semi Condensed (SIL OFL 1.1, `assets/fonts/`), rendered by `tools/gen_font.py` into
 `core/scr_font.h`. `make screens` draws six states to `build/screens.ppm`.
 

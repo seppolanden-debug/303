@@ -239,6 +239,61 @@ static void seq_hint(cv_t *c, const acid1_t *a)
     }
 }
 
+/* ------------------------------------------------------------------ the acid face --- */
+/* An Easter egg behind the piano roll: our own acid face (spiral eyes, a wavy grin), not the classic logo. Hidden
+ * below half resonance, it glows in as RESO comes up (at most 4 of 15 over black, so the notes stay readable),
+ * and flashes while an accented step plays with RESO past 85 %. Its eyes and grin are a 1-bit mask, drawn once. */
+#define FACE_R 50
+#define FACE_D (2 * FACE_R + 1)
+static uint8_t face_hole[FACE_D][(FACE_D + 7) / 8];
+static int face_made;
+static void face_dot(float x, float y, int w, int h)                /* marks a w x h hole at (x, y) */
+{
+    int x0 = (int)floorf(x) + FACE_R, y0 = (int)floorf(y) + FACE_R;
+    for (int j = 0; j < h; j++)
+        for (int i = 0; i < w; i++) {
+            int xx = x0 + i, yy = y0 + j;
+            if (xx >= 0 && xx < FACE_D && yy >= 0 && yy < FACE_D) face_hole[yy][xx >> 3] |= (uint8_t)(1u << (xx & 7));
+        }
+}
+static void face_make(void)
+{
+    const float PI = 3.14159265f, B = 12.f / (5.f * PI);            /* the spirals: 2.5 turns out to 12 px */
+    for (int e = -1; e <= 1; e += 2)                                 /* the eyes wind opposite ways */
+        for (float t = 0.f; t < 5.f * PI; t += 0.02f) {
+            float r = B * t;
+            face_dot(17.f * (float)e + r * sinf(t + 0.5f * PI) * (float)e - 1.f, -13.f + r * sinf(t) - 1.f, 2, 2);
+        }
+    for (float x = -31.f; x <= 31.f; x += 0.25f) {                   /* the grin: a smile with a wobble */
+        float u = x / 31.f;
+        face_dot(x, 9.f + 10.f * (1.f - u * u) + 2.5f * sinf(x * 0.42f) - 1.5f, 1, 3);
+    }
+    face_made = 1;
+}
+static int face_level(const acid1_t *a)                              /* 0 .. 15 */
+{
+    float r = a->kv[KN_RESO];
+    if (r < 0.5f) return 0;
+    if (r > 0.85f && a->running && a->pos >= 0 && (a->step[a->pos].flags & (ST_NOTE | ST_ACC)) == (ST_NOTE | ST_ACC))
+        return 10;
+    return 1 + (int)((r - 0.5f) * 6.f + 0.5f);                       /* 1 at half, 4 at full */
+}
+static void draw_face(cv_t *c, const acid1_t *a)
+{
+    const int cx = SCR_W / 2, cy = (SCR_ZONE_Y[Z_ROLL] + SCR_ZONE_Y[Z_ROLL + 1]) / 2;
+    int lv = face_level(a);
+    if (!lv) return;
+    if (!face_made) face_make();
+    int ya = cy - FACE_R < c->y0 ? c->y0 : cy - FACE_R, yb = cy + FACE_R + 1 > c->y1 ? c->y1 : cy + FACE_R + 1;
+    for (int y = ya; y < yb; y++)
+        for (int x = cx - FACE_R; x <= cx + FACE_R; x++) {
+            int dx = x - cx, dy = y - cy, hx = dx + FACE_R, hy = dy + FACE_R;
+            if (dx * dx + dy * dy > FACE_R * FACE_R) continue;
+            if (face_hole[hy][hx >> 3] & (1u << (hx & 7))) continue;
+            blend(c, x, y, RGB(255, 210, 0), lv);
+        }
+}
+
 static void draw_roll(cv_t *c, const acid1_t *a, uint32_t now)
 {
     const int CW = 15, TOP = 48, BOT = 152, MID = (TOP + BOT) / 2;
@@ -253,6 +308,7 @@ static void draw_roll(cv_t *c, const acid1_t *a, uint32_t now)
     int layer = layer_on(a), len = a->pat[a->cur].len;
     uint8_t m = (uint8_t)((a->acc_down ? ST_ACC : 0) | (a->slide_down ? ST_SLIDE : 0));
     if (a->running && a->pos >= 0) rect(c, a->pos * CW, 41, CW, 122, C_PLAY);
+    draw_face(c, a);                                              /* behind everything else in the roll */
     if (len < SEQ_STEPS) rect(c, len * CW - 1, 41, 2, 122, C_N3);                     /* the pattern's end */
     for (int p = lo; p <= hi; p++) if (p % 12 == 0) rect(c, 0, YP(p), SCR_W, 1, C_N1);      /* each C */
     if (held_on(a)) {                                                                     /* the held step */
@@ -663,6 +719,7 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
     if (held >= 0) { t = mix32(t, a->step[held].flags); t = mix32(t, a->step[held].pitch); t = mix32(t, (uint32_t)slid_into(a, held)); }
     for (int s = 0; s < SEQ_STEPS; s++) { r = mix32(r, a->step[s].flags); r = mix32(r, a->step[s].pitch); }
     r = mix32(r, (uint32_t)(a->running ? a->pos + 1 : 0)); r = mix32(r, (uint32_t)(held + 1));
+    r = mix32(r, (uint32_t)face_level(a));
     r = mix32(r, (uint32_t)a->cur); r = mix32(r, a->pat[a->cur].len);
     r = mix32(r, (uint32_t)(layer ? a->acc_down + 2 * a->slide_down + 1 : 0));
     if (a->playin) { r = mix32(r, 0x100u + (uint32_t)a->write_pos); r = mix32(r, (uint32_t)(a->entry_oct + 8)); r = mix32(r, (uint32_t)blink_on(now)); }
