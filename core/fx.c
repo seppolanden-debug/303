@@ -68,6 +68,12 @@ void fx_init(fx_t *f, float sr)
         sum += f->h[n];
     }
     for (int n = 0; n < FX_FIR; n++) f->h[n] /= sum;
+#if FX_OS == 2
+    /* a half-band FIR: every other tap but the centre is zero (sinf leaves ~1e-9), and it is symmetric; the
+     * 2x loops below use only the nonzero ones, 25 multiplies a sample instead of 94 */
+    for (int n = 1; n < FX_FIR; n += 2) if (n != 23) f->h[n] = 0.f;
+    for (int n = 0; n < 23; n++) f->h[FX_FIR - 1 - n] = f->h[n];
+#endif
     f->lim_g = 1.f;
     f->comp_env = -120.f;
 #if FX_DIODE_TABLE
@@ -421,7 +427,13 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
         const float *x = f->up + f->up_w;
         for (int ph = 0; ph < FX_OS; ph++) {
             float u = 0.f;
+#if FX_OS == 2
+            /* the 2x FIR is half-band and symmetric: phase 0 takes 12 pairs, phase 1 the centre tap alone */
+            if (ph == 0) for (int q = 0; q < 12; q++) u += f->h[2 * q] * (x[q] + x[23 - q]);
+            else u = f->h[23] * x[11];
+#else
             for (int j = ph, q = 0; j < FX_FIR; j += FX_OS, q++) u += f->h[j] * x[q];
+#endif
             u *= (float)FX_OS;
             float w = u;
             if (c.rat) { float r = rat(f, &c, u, &pk_rat) * c.level; w = u + c.blend * (r - u); }
@@ -430,7 +442,12 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
             f->dn[f->dn_w] = f->dn[f->dn_w + FX_FIR] = y;
             if (ph == 0) {                     /* down to 1x: (FX_FIR - 1) / FX_OS samples behind (24 at 4x, 23 at 2x) */
                 const float *d = f->dn + f->dn_w;
+#if FX_OS == 2
+                out = f->h[23] * d[23];                          /* the centre and 12 symmetric pairs: 13 multiplies */
+                for (int k = 0; k < 12; k++) out += f->h[2 * k] * (d[2 * k] + d[46 - 2 * k]);
+#else
                 for (int j = 0; j < FX_FIR; j++) out += f->h[j] * d[j];
+#endif
             }
         }
       }
