@@ -130,6 +130,7 @@ typedef struct {
     uint32_t rnd, tool_at; int tool;   /* the random generator; the last tool or transpose, for the screen */
     acid1_undo_t undo[16]; int undo_n;
     const char *version;               /* the firmware's build, shown on the settings page (NULL: not shown) */
+    uint8_t cores;                     /* the firmware's cores in use, shown there too (0: not shown) */
     float character;                   /* 0..1: 0 the approved sound; 0.5 the ladder's pairs a little unequal and
                                           the cutoff's control leaking through (the listening test's B); 1 four
                                           times that */

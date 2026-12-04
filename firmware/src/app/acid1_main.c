@@ -12,11 +12,25 @@ extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[], 
 /* ------------------------------------------------------------ the instrument --- */
 static acid1_t A X0X_POOL;
 static fx_t FX X0X_POOL;                            /* the channel strip: the effect pages (ENV, EDIT, ARP) */
-static uint32_t fx_ticks;                           /* the strip's own time in the current block */
-static void strip_cb(void *st, fxp_t *p, float *buf, int n)
+/* The strip runs a chunk (64 frames, 1.45 ms) behind the 303, on the second core when it is up: render_block
+ * hands it the last chunk's 303 (fx_wet, worked in place) while this core renders the next, then waits for it.
+ * The audio interrupt waits before it returns, so core 1 works only inside it (fm1_cpu1.h). Without core 1
+ * the same pipeline runs here. acid1 still calls the strip hook (its pages need one): it leaves the 303 dry. */
+static uint32_t fx_ticks;                           /* the strip's time on this core in the current half */
+static uint32_t c1_ticks;                           /* and on core 1 (TIMER4, 24 MHz) */
+static float fx_wet[REND_FRAMES];
+static void strip_cb(void *st, fxp_t *p, float *buf, int n) { (void)st; (void)p; (void)buf; (void)n; }
+static void strip_job(uint32_t arg)
+{
+    uint32_t t = FM1_C1_T4;
+    (void)arg;
+    fx_process(&FX, &A.fx, fx_wet, (int)REND_FRAMES);
+    c1_ticks += FM1_C1_T4 - t;
+}
+static void strip_here(void)
 {
     uint32_t t = fm1_ticks();
-    fx_process((fx_t *)st, p, buf, n);
+    fx_process(&FX, &A.fx, fx_wet, (int)REND_FRAMES);
     fx_ticks += fm1_ticks() - t;
 }
 static volatile uint32_t fx_guard_trips, audio_fx_pct;
@@ -100,13 +114,19 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
     }
     acid1_poll(&A, fm1_ms);
     for (k = 0; k < HALF_FRAMES; k += REND_FRAMES) {
-        acid1_render(&A, rbuf, REND_FRAMES);
+        int on1 = fm1_cpu1_run(strip_job, k);       /* the last chunk's strip, on core 1 */
+        if (!on1)
+            strip_here();
+        acid1_render(&A, rbuf, REND_FRAMES);        /* this chunk's 303, meanwhile */
+        if (on1 && fm1_cpu1_wait() < 0)             /* core 1 gave up (held from now on): here */
+            strip_here();
         for (i = 0; i < REND_FRAMES; i++) {
             int32_t s;
             vol_now += (vol - vol_now) * 0.0022651f;    /* the MASTER knob, with a ~10 ms glide */
-            s = (int32_t)(out_soft(rbuf[i] * OUT_GAIN) * vol_now * 4194303.0f);
+            s = (int32_t)(out_soft(fx_wet[i] * OUT_GAIN) * vol_now * 4194303.0f);
             o[2u * (k + i)] = s;
             o[2u * (k + i) + 1u] = s;
+            fx_wet[i] = rbuf[i];                    /* the next job */
         }
     }
     n = acid1_midi_out(&A, mb, (int)sizeof mb);     /* the clock out, on USB */
@@ -115,12 +135,14 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
     us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
     {   /* FX on the SAVE line: the strip's share of the slot, smoothed as CPU is */
         static uint32_t f8;
-        uint32_t fus = fx_ticks / FM1_TICKS_PER_US;
+        uint32_t fus = fx_ticks / FM1_TICKS_PER_US + c1_ticks / 24u;   /* wherever it ran */
         fx_ticks = 0;
+        c1_ticks = 0;
         f8 = (f8 * 15u + (fus * 256u) / budget) / 16u;
         audio_fx_pct = (f8 * 100u) >> 8;
     }
-    /* the guard: the render runs in this interrupt, so a block past 92 % of its slot would starve the screen and
+    /* the guard (with core 1, this core's time includes waiting for it): the render runs in this interrupt, so a
+     * block past 92 % of its slot would starve the screen and
      * the buttons. It turns the strip's 4x part off (the pedal, the trim, the tilt: nearly all of its cost) and
      * counts it; SAVE held shows the count as G. */
     if (us * 100u > budget * 92u && (A.fx.pedal != PEDAL_OFF || A.fx.k[FX_GAIN] > 0.002f ||
@@ -254,6 +276,7 @@ static void enter_uboot(const char *why)
     usb_detach();
     fm1_delay_ms(30);
     bootguard.pending = 0;                          /* intentional reset: not a failed boot */
+    fm1_cpu1_hold();                                /* the second core held before the reset, as fm1_reboot does */
     fm1_enter_uboot();
 }
 
@@ -290,6 +313,7 @@ static void safe_main(void)
     t0 = t_oct = fm1_ms;
     for (;;) {
         fm1_wdt_feed();
+        A.cores = fm1_c1_on ? 2u : 1u;              /* core 1 may have been given up: the settings page says */
         usb_retry(fm1_ms);
         if (bootguard.pending && fm1_ms - t0 > 10000u)
             bootguard.pending = 0;                  /* safe mode itself is up: not another failed boot */
@@ -589,6 +613,9 @@ static void fm1_main(void)
     fx_init(&FX, (float)FS);                        /* the effects start off at every boot (not saved) */
     A.strip = strip_cb;
     A.strip_state = &FX;
+    plat_cpu2_set(1);                               /* the strip's core (the guards opened for its start, as X0X
+                                                     * does); on failure, or a unit barred, one core */
+    A.cores = fm1_c1_on ? 2u : 1u;
     project_load();
     audio_init();
     usb_start();
@@ -607,6 +634,7 @@ static void fm1_main(void)
     screen_init(&scr);
     for (;;) {
         fm1_wdt_feed();
+        A.cores = fm1_c1_on ? 2u : 1u;              /* core 1 may have been given up: the settings page says */
         usb_retry(fm1_ms);
         if (fm1_ms > 30000u && bootguard.pending) {     /* a crash or hang in the first 30 s counts */
             bootguard.pending = 0;

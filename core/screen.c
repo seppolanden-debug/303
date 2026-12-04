@@ -206,7 +206,9 @@ static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
         if (a->page == PAGE_SETTINGS && a->version) {    /* which build: its last word (a dev build's commit) */
             const char *v = a->version;
             for (const char *q = a->version; *q; q++) if (*q == ' ') v = q + 1;
-            text_r(c, 230, 13, &FONT_S, v, C_N3);
+            char cv[24], *e = put_s(cv, v);
+            if (a->cores) { e = put_s(e, "  "); e = put_i(e, a->cores); put_s(e, "C"); }   /* "2C": both cores */
+            text_r(c, 230, 13, &FONT_S, cv, C_N3);
         } else text_r(c, 230, 13, &FONT_S, b, C_N3);
         return;
     }
@@ -719,7 +721,7 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
     t = mix32(t, (uint32_t)a->cur); t = mix32(t, (uint32_t)(a->next + 1)); t = mix32(t, (uint32_t)a->ext);
     t = mix32(t, (uint32_t)(a->pat_down ? 1 + a->pat_src + 1 : 0)); t = mix32(t, a->pat[a->cur].len);
     t = mix32(t, (uint32_t)(layer ? a->acc_down + 2 * a->slide_down + 1 : 0));
-    t = mix32(t, (uint32_t)a->page); t = mix32(t, (uint32_t)a->fx.pedal);
+    t = mix32(t, (uint32_t)a->page); t = mix32(t, (uint32_t)a->fx.pedal); t = mix32(t, (uint32_t)a->cores);
     if (a->mdown) { t = mix32(t, 0x4D00u + (uint32_t)a->mchan); t = mix32(t, (uint32_t)a->mlast_n); }
     if (held >= 0) { t = mix32(t, a->step[held].flags); t = mix32(t, a->step[held].pitch); t = mix32(t, (uint32_t)slid_into(a, held)); }
     for (int s = 0; s < SEQ_STEPS; s++) { r = mix32(r, a->step[s].flags); r = mix32(r, a->step[s].pitch); }

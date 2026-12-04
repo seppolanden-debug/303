@@ -174,7 +174,15 @@ digital and master pages cost little (on a computer, against the voice at 2x: +1
 mixer channel did not fit (the guard took them off at once, 3 Dec 2026), so the FM-1 builds them at 2x
 (-DFX_OS=2) with the RAT's diodes read from a table: on a computer about half the voice's cost instead of 1.7
 times, the same sound within -83 dB of the exact solve and 0.1 dB of 4x per octave up to 12 kHz. SAVE held
-shows the strip's own share as FX. The effects start off at every boot. It runs the filter at 2x oversampling: against 4x, the octave
+shows the strip's own share as FX. The effects start off at every boot.
+
+The FM-1's chip has a second core, which X0X runs its drum machines on (its hardware layer is ACID-1's, with
+the hardening for units that misread on that core: a check word on every job, and one core from the first
+wrong one). ACID-1 runs the strip there: the audio interrupt hands core 1 the last 64-frame chunk of the 303
+while it renders the next, then waits for it, so the strip plays 1.45 ms later and costs this core only the
+wait. If core 1 does not start or gives up, the same pipeline runs on one core. The settings page's top line
+shows the build and "2C" or "1C". SLOOP's dual-core branch (isod89's SLOOP, Andre Rezemini's series, after
+X0X and Melodee) is where the idea came from. It runs the filter at 2x oversampling: against 4x, the octave
 bands differ by under 0.02 dB below 2 kHz and at most 0.4 dB at 8-16 kHz, for about 1.7x the work.
 
 ## In the browser
