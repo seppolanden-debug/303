@@ -203,7 +203,11 @@ static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
         e = put_s(e, a->ext ? " EXT  P" : "  P");
         e = put_i(e, a->cur + 1);
         if (a->next >= 0) put_i(put_s(e, ">"), a->next + 1);
-        text_r(c, 230, 13, &FONT_S, b, C_N3);
+        if (a->page == PAGE_SETTINGS && a->version) {    /* which build: its last word (a dev build's commit) */
+            const char *v = a->version;
+            for (const char *q = a->version; *q; q++) if (*q == ' ') v = q + 1;
+            text_r(c, 230, 13, &FONT_S, v, C_N3);
+        } else text_r(c, 230, 13, &FONT_S, b, C_N3);
         return;
     }
     put_i(b, (int)(a->bpm + 0.5f));

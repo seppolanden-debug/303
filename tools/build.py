@@ -199,6 +199,16 @@ def build_app():
     flags.append("-DFX_OS=2")      # the strip's RAT and mixer channel at 2x here (4x does not fit); sizes fx_t: every unit
     if VERSION:
         flags.append(f'-DACID1_VERSION="{VERSION}"')
+    else:                           # a development build says which commit it is (boot screen, settings page)
+        sha = os.environ.get("GITHUB_SHA", "")[:7]
+        if not sha:
+            try:
+                sha = subprocess.run(["git", "rev-parse", "--short=7", "HEAD"], capture_output=True, text=True,
+                                     cwd=SRC).stdout.strip()
+            except OSError:
+                sha = ""
+        if sha:
+            flags.append(f'-DACID1_VERSION="0.1-dev {sha}"')
     o2 = [f if f != "-Os" else "-O2" for f in flags]
     units = [("cc", "-c", FW / "crt0.S", "-o", OUT / "crt0.o"),
              ("cc", "-c", FW / "hal" / "fm1_vec.S", "-o", OUT / "fm1_vec.o"),

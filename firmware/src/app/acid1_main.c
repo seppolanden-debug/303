@@ -582,6 +582,7 @@ static void fm1_main(void)
     led_pos_init();
     plat_perf_init();
     acid1_init(&A, (float)FS, &Q);
+    A.version = ACID1_VERSION;                      /* on the settings page */
     fx_init(&FX, (float)FS);                        /* the effects start off at every boot (not saved) */
     A.strip = strip_cb;
     A.strip_state = &FX;
