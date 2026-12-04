@@ -12,27 +12,6 @@ extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[], 
 /* ------------------------------------------------------------ the instrument --- */
 static acid1_t A X0X_POOL;
 static fx_t FX X0X_POOL;                            /* the channel strip: the effect pages (ENV, EDIT, ARP) */
-/* The strip runs a chunk (64 frames, 1.45 ms) behind the 303, on the second core when it is up: render_block
- * hands it the last chunk's 303 (fx_wet, worked in place) while this core renders the next, then waits for it.
- * The audio interrupt waits before it returns, so core 1 works only inside it (fm1_cpu1.h). Without core 1
- * the same pipeline runs here. acid1 still calls the strip hook (its pages need one): it leaves the 303 dry. */
-static uint32_t fx_ticks;                           /* the strip's time on this core in the current half */
-static uint32_t c1_ticks;                           /* and on core 1 (TIMER4, 24 MHz) */
-static float fx_wet[REND_FRAMES];
-static void strip_cb(void *st, fxp_t *p, float *buf, int n) { (void)st; (void)p; (void)buf; (void)n; }
-static void strip_job(uint32_t arg)
-{
-    uint32_t t = FM1_C1_T4;
-    (void)arg;
-    fx_process(&FX, &A.fx, fx_wet, (int)REND_FRAMES);
-    c1_ticks += FM1_C1_T4 - t;
-}
-static void strip_here(void)
-{
-    uint32_t t = fm1_ticks();
-    fx_process(&FX, &A.fx, fx_wet, (int)REND_FRAMES);
-    fx_ticks += fm1_ticks() - t;
-}
 static volatile uint32_t fx_guard_trips, audio_fx_pct;
 static const v303_quality_t Q = { 2, 1, 1, 1, 8, 1 };   /* 2x oversampling, the lean filter (as the browser's "2x") */
 static screen_t scr;
@@ -78,6 +57,28 @@ static void ev_drain(void)                          /* the audio interrupt, befo
 #define HALF_FRAMES 256u
 #define HALF_WORDS (HALF_FRAMES * 2u)
 #define REND_FRAMES 64u
+
+/* The strip runs a chunk (64 frames, 1.45 ms) behind the 303, on the second core when it is up: render_block
+ * hands it the last chunk's 303 (fx_wet, worked in place) while this core renders the next, then waits for it.
+ * The audio interrupt waits before it returns, so core 1 works only inside it (fm1_cpu1.h). Without core 1
+ * the same pipeline runs here. acid1 still calls the strip hook (its pages need one): it leaves the 303 dry. */
+static uint32_t fx_ticks;                           /* the strip's time on this core in the current half */
+static uint32_t c1_ticks;                           /* and on core 1 (TIMER4, 24 MHz) */
+static float fx_wet[REND_FRAMES];
+static void strip_cb(void *st, fxp_t *p, float *buf, int n) { (void)st; (void)p; (void)buf; (void)n; }
+static void strip_job(uint32_t arg)
+{
+    uint32_t t = FM1_C1_T4;
+    (void)arg;
+    fx_process(&FX, &A.fx, fx_wet, (int)REND_FRAMES);
+    c1_ticks += FM1_C1_T4 - t;
+}
+static void strip_here(void)
+{
+    uint32_t t = fm1_ticks();
+    fx_process(&FX, &A.fx, fx_wet, (int)REND_FRAMES);
+    fx_ticks += fm1_ticks() - t;
+}
 static int32_t abuf[2u * HALF_WORDS] __attribute__((aligned(4)));
 static float rbuf[REND_FRAMES];
 static volatile uint32_t in_audio;                  /* rendering: the timer ISR leaves USB alone meanwhile */
