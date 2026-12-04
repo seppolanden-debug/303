@@ -255,10 +255,10 @@ void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now)
 static uint8_t next_state(uint8_t f)                      /* the tap cycle */
 {
     if (!(f & ST_NOTE)) return ST_NOTE;
-    switch (f & (ST_ACC | ST_SLIDE)) {                    /* note, accent, accent + slide, slide: each tap adds */
-    case 0: return ST_NOTE | ST_ACC;                      /* until the 4th, which takes the accent away */
+    switch (f & (ST_ACC | ST_SLIDE)) {                    /* note, slide, accent, accent + slide (Tuomas's order) */
+    case 0: return ST_NOTE | ST_SLIDE;
+    case ST_SLIDE: return ST_NOTE | ST_ACC;
     case ST_ACC: return ST_NOTE | ST_ACC | ST_SLIDE;
-    case ST_ACC | ST_SLIDE: return ST_NOTE | ST_SLIDE;
     default: return 0;                                    /* back to a rest */
     }
 }

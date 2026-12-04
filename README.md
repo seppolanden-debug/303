@@ -66,7 +66,7 @@ rate), so the same code can be full-weight on a computer and lean on the FM-1.
 | ALGORITHM | accent |
 | SELECT | knob speed: how far the other knobs move a click |
 | MASTER | volume (analog, never reaches the firmware) |
-| 16 white keys | the 16 steps; a tap cycles rest, note, accent, accent + slide, slide |
+| 16 white keys | the 16 steps; a tap cycles rest, note, slide, accent, accent + slide |
 | OCT- / OCT+ | the 303's down / up for a held step, or the entry octave in play-in mode |
 | PLAY | run / stop; held while turning a knob: tempo |
 | SEQ | patterns: held, the white keys pick one of 16 (it starts after the current pattern's last step), copy one onto another (hold the first, press the second); a step held, then SEQ: the pattern ends there; SEQ held, OCT- / OCT+: a step shorter / longer |

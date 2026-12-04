@@ -33,7 +33,7 @@ static uint32_t program_by_keys(uint32_t t)
     for (int s = 0; s < 16; s++) {
         if (PN[s] < 0) continue;
         int key = acid1_white_key(s);
-        int taps = PA[s] && PS[s] ? 3 : PS[s] ? 4 : PA[s] ? 2 : 1;   /* the tap cycle: note, accent, accent + slide, slide */
+        int taps = PA[s] && PS[s] ? 4 : PA[s] ? 3 : PS[s] ? 2 : 1;   /* the tap cycle: note, slide, accent, accent + slide */
         for (int i = 0; i < taps; i++) { ev(t, 'k', key, 1); ev(t + 40, 'k', key, 0); t += 80; }
         if (PN[s] != 36) {                                    /* hold + TUNING only when the pitch must change */
             ev(t, 'k', key, 1);
