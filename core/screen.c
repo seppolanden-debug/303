@@ -603,7 +603,7 @@ static void set_row(cv_t *c, int y, const char *name, const char *val, float bar
 {
     (void)bar;                                            /* the knob zone below shows each as a bar */
     text(c, 10, y, &FONT_XS, name, C_WHITE);
-    text_r(c, 196, y, &FONT_XS, val, on ? C_NOTE : C_N3);
+    text_r(c, 186, y, &FONT_XS, val, on ? C_NOTE : C_N3);
     text_r(c, 232, y, &FONT_XS, knob, C_N2);
 }
 static void draw_settings(cv_t *c, const acid1_t *a)
@@ -612,15 +612,16 @@ static void draw_settings(cv_t *c, const acid1_t *a)
     put_pct(b, a->character);
     set_row(c, 43, "CHARACTER", b, a->character, "K1", a->character > 0.005f);
     put_i(b, a->mchan + 1);
-    set_row(c, 57, "MIDI CHANNEL", b, -1.f, "ACC", 1);
+    set_row(c, 56, "MIDI CHANNEL", b, -1.f, "ACC", 1);
     if (a->vary > 0.005f) put_pct(b, 0.3f * a->vary); else put_s(b, "off");
-    set_row(c, 71, "VARY EACH LOOP", b, a->vary, "K4", a->vary > 0.005f);
-    rect(c, 10, 88, 222, 1, C_N1);
-    text(c, 10, 90, &FONT_XS, "NEW LINES: SEQ + 1st black key", C_N3);
-    set_row(c, 105, "SCALE", acid1_scale_name[a->gen_scale], -1.f, "SEL", 1);
-    put_pct(b, a->gen_notes);   set_row(c, 119, "NOTES", b, a->gen_notes, "TUNE", 1);
-    put_pct(b, a->gen_slides);  set_row(c, 133, "SLIDES", b, a->gen_slides, "K2", 1);
-    put_pct(b, a->gen_accents); set_row(c, 147, "ACCENTS", b, a->gen_accents, "K3", 1);
+    set_row(c, 69, "VARY EACH LOOP", b, a->vary, "K4", a->vary > 0.005f);
+    set_row(c, 82, "OSC START", a->p.osc_reset ? "RESET" : "FREE", -1.f, "WAVE", a->p.osc_reset);
+    rect(c, 10, 97, 222, 1, C_N1);
+    text(c, 10, 99, &FONT_XS, "NEW LINES: SEQ + 1st black key", C_N3);
+    set_row(c, 112, "SCALE", acid1_scale_name[a->gen_scale], -1.f, "SEL", 1);
+    put_pct(b, a->gen_notes);   set_row(c, 125, "NOTES", b, a->gen_notes, "TUNE", 1);
+    put_pct(b, a->gen_slides);  set_row(c, 138, "SLIDES", b, a->gen_slides, "K2", 1);
+    put_pct(b, a->gen_accents); set_row(c, 151, "ACCENTS", b, a->gen_accents, "K3", 1);
 }
 static void draw_settings_knobs(cv_t *c, const acid1_t *a, uint32_t now)
 {
@@ -732,7 +733,7 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
         uint32_t st = (uint32_t)(a->character * 1000.f) * 16u + (uint32_t)a->mchan;
         st = mix32(st, (uint32_t)(a->gen_notes * 1000.f)); st = mix32(st, (uint32_t)(a->gen_slides * 1000.f));
         st = mix32(st, (uint32_t)(a->gen_accents * 1000.f)); st = mix32(st, (uint32_t)(a->vary * 1000.f));
-        st = mix32(st, (uint32_t)a->gen_scale);
+        st = mix32(st, (uint32_t)a->gen_scale); st = mix32(st, (uint32_t)a->p.osc_reset);
         r = mix32(r, st); n = mix32(n, st);
     }
     t = mix32(t, tool_on(a, now) ? 0x7700u + (uint32_t)a->tool : 0u); t = mix32(t, (uint32_t)(a->transpose + 64));

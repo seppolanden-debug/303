@@ -26,6 +26,8 @@ typedef struct {
     float res_link;               /* resonance knob -> accent sweep (the dual pot) */
     float tune;                   /* semitones, the TUNING knob (-12..+12) */
     int   square;                 /* 0 saw, 1 square */
+    int   osc_reset;              /* 1: every new note starts the wave from its edge (a digital-style option);
+                                     0: it runs on freely, as the 303's oscillator does (default) */
     unsigned meas;                /* the measured 303 behaviours (after Open303), a bit each: */
 #define V303_M_AMPDEC  1u         /*   the amp envelope decays while a note is held (1.23 s, or 1.5 s with M_VEG) */
 #define V303_M_ENVRC   2u         /*   the filter envelope's rounded start (3 ms, accent path 15 ms) */

@@ -188,7 +188,7 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
       <tr><td><kbd>Shift</kbd></td><td>Fine, while held</td></tr>
       <tr><td><kbd>M</kbd></td><td>Mode: step or play-in</td></tr>
       <tr><td><kbd>P</kbd></td><td>Pattern: hold it and click a white key to pick a pattern, or press Z or X for a step shorter or longer; or hold a step and press P to end the pattern there</td></tr>
-      <tr><td><kbd>W</kbd></td><td>Wave: saw or square</td></tr>
+      <tr><td><kbd>W</kbd></td><td>Wave: saw or square (on the settings page: OSC START, free or reset)</td></tr>
       <tr><td><kbd>A</kbd> <kbd>S</kbd></td><td>Accent and Slide: hold one and click steps to mark them; in play-in mode, hold while playing a note, or tap after it</td></tr>
       <tr><td><kbd>Z</kbd> <kbd>X</kbd></td><td>Octave down and up</td></tr>
       <tr><td><kbd>E</kbd> <kbd>D</kbd> <kbd>C</kbd></td><td>Drive, Digital and Master: the effect pages; the same key again goes back to the 303</td></tr>
@@ -244,13 +244,14 @@ const $ = id => document.getElementById(id);
 const now = () => Math.round(performance.now()) >>> 0;
 
 /* the model: before the sound starts it is the saved session (or the demo); after, the core's own status */
-let S = { k: [.5, .85, .5, .477, .97, .52, .7463], bpm: 138, sq: 0, vol: .7, os: 4, pats: firstPats(), cur: 0, next: -1, ext: 0,
+let S = { k: [.5, .85, .5, .477, .97, .52, .7463], bpm: 138, sq: 0, osc: 0, vol: .7, os: 4, pats: firstPats(), cur: 0, next: -1, ext: 0,
           fk: FX_DEF.slice(), fsel: [0, 0, 0], page: 0, sr: 48000, character: 0, sets: SET_DEF.slice(), mchan: 0,
           leds: new Array(41).fill(1), pos: -1, run: 0, pin: 0, fine: 0, held: -1, wp: 0, eo: 0 };
 try {
   const s2 = JSON.parse(localStorage.getItem('acid1.v2') || 'null'), s1 = JSON.parse(localStorage.getItem('acid1.v1') || 'null');
   const keep = s => {
     for (const n of ['k', 'bpm', 'sq', 'vol', 'os']) if (s[n] !== undefined) S[n] = s[n];
+    if (s.osc === 0 || s.osc === 1) S.osc = s.osc;
     /* DECAY saved under an earlier law (no cal: the first, cal 1: the Bassline's) moved to where it sounds the same
        under the 303's circuit (v303_decay_from_law in core/v303.h) */
     if (s.cal !== 2 && Array.isArray(S.k) && S.k.length > 6) {
@@ -269,12 +270,12 @@ try {
 Object.assign(S, { f: S.pats[S.cur].f.slice(), p: S.pats[S.cur].p.slice(), len: S.pats[S.cur].len });
 const saved = () => {
   S.pats[S.cur] = { f: S.f.slice(), p: S.p.slice(), len: S.len };   /* the pattern playing is always fresh */
-  return JSON.stringify({ cal: 2, k: S.k, bpm: S.bpm, sq: S.sq, vol: S.vol, os: S.os, pats: S.pats, cur: S.cur, fk: S.fk, fsel: S.fsel, character: S.character, sets: S.sets });
+  return JSON.stringify({ cal: 2, k: S.k, bpm: S.bpm, sq: S.sq, osc: S.osc, vol: S.vol, os: S.os, pats: S.pats, cur: S.cur, fk: S.fk, fsel: S.fsel, character: S.character, sets: S.sets });
 };
 let lastSaved = saved();
 setInterval(() => { const s = saved(); if (s !== lastSaved) { lastSaved = s; try { localStorage.setItem('acid1.v2', s); } catch (e) {} } }, 1000);
 const stateMsgs = () => [
-  ...S.k.map((v, r) => ({ t: 'knob', r, v })), { t: 'bpm', v: S.bpm }, { t: 'sq', v: S.sq },
+  ...S.k.map((v, r) => ({ t: 'knob', r, v })), { t: 'bpm', v: S.bpm }, { t: 'sq', v: S.sq }, { t: 'osc', v: S.osc },
   ...S.pats.flatMap((q, pi) => [{ t: 'plen', pi, len: q.len }, ...q.f.map((f, i) => ({ t: 'pstep', pi, i, f, p: q.p[i] }))]),
   { t: 'sel', pi: S.cur }, ...S.fk.map((v, i) => ({ t: 'fxk', i, v })), ...S.fsel.map((v, i) => ({ t: 'fxs', i, v })), { t: 'char', v: S.character }, ...S.sets.map((v, i) => ({ t: 'set', i, v }))];
 

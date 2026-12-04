@@ -101,7 +101,10 @@ of the steps changed: another scale tone, a slide or accent turned over, a note 
 Vary on the settings page (K4) plays each loop as a fresh variation of up to 30 % of the steps, the
 pattern itself untouched; the top line shows a ~ by the pattern number. In step mode the black keys
 transpose live from the next step, left to right -12, -7, -5, -3, -2, 0, +2, +3, +5, +7, +12; the lit
-key is the one in use. The browser can also show all 16 patterns as text (`P1: A1! A1 . C2/ ...`: !
+key is the one in use. OSC START on the settings page (the WAVE button there) chooses how a new note
+starts the wave: FREE, the default, lets the oscillator run on as the 303's does, so each attack lands
+somewhere else on the cycle; RESET starts every note from the wave's edge, the same punch each time, a
+digital-synth habit. The browser can also show all 16 patterns as text (`P1: A1! A1 . C2/ ...`: !
 accent, / slide into the next, . rest) to copy, and load such lines back.
 
 ### MIDI in (the FM-1; USB or the 3.5 mm jack)

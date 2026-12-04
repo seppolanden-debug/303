@@ -210,6 +210,7 @@ void v303_note_on(v303_t *v, int midi_note, float accent, int slide)
         v->e = 1.f;
         v->ampd = 1.f;                               /* the amp envelope starts again (not on a slide) */
         v->note = v->target;                         /* and the pitch jumps */
+        if (v->p.osc_reset) v->phase = 0.f;          /* the wave from its edge: every attack the same */
     }
 }
 void v303_gate_off(v303_t *v) { v->gate = 0; }

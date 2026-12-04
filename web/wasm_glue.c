@@ -40,6 +40,8 @@ EXPORT(set_step) void w_set_step(int i, int flags, int pitch) { if (i >= 0 && i 
 /* the page restores a saved session through these */
 EXPORT(set_knob) void w_set_knob(int role, float v) { acid1_set_knob(&A, role, v); }
 EXPORT(set_square) void w_set_square(int on) { A.p.square = on ? 1 : 0; }
+EXPORT(osc_reset) int w_osc_reset(void) { return A.p.osc_reset; }
+EXPORT(set_osc_reset) void w_set_osc_reset(int on) { A.p.osc_reset = on ? 1 : 0; }
 /* the screen: which zones changed (and then all rows drawn into fb), and fb itself */
 EXPORT(screen) int w_screen(uint32_t ms) { unsigned m = screen_changed(&scr, &A, ms); if (m) screen_render(&A, ms, 0, SCR_H, fb); return (int)m; }
 EXPORT(fb) uint16_t *w_fb(void) { return fb; }

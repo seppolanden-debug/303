@@ -385,7 +385,9 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
             }
         } else { a->pat_down = 0; a->pat_src = -1; }
         return;
-    case BTN_WAVE: if (down) { a->p.square = !a->p.square; } return;
+    case BTN_WAVE:                                        /* on the settings page: the oscillator's start */
+        if (down) { if (a->page == PAGE_SETTINGS) a->p.osc_reset = !a->p.osc_reset; else a->p.square = !a->p.square; }
+        return;
     case BTN_STRIP: case BTN_DIGI: case BTN_MASTER:
         if (down && a->strip) {
             int pg = label == BTN_STRIP ? 1 : label == BTN_DIGI ? 2 : 3;
