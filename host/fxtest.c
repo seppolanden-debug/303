@@ -204,7 +204,90 @@ int main(int argc, char **argv)
         CHECK(dip < -6, "pump 1/4 fully up: the start of each beat %.1f dB under its end (meter %.1f dB)", dip, B.fx.m_pump);
     }
 
-    /* 6. the cost */
+    /* 6. the delay: when the echoes come, how they fade, the spiral bounded, the throw, the glide, idle again */
+    {
+        static fx_t fx; static fxp_t q; static float b[SR * 4];
+        const float bpm = 120.f, inc = bpm / 60.f / (float)SR;          /* beats a sample */
+        const int N = SR * 4, BURST = SR / 50;                        /* a 20 ms burst of 1 kHz */
+        #define DSET(t, send, fb) do { fx_defaults(&q); q.sel[FXS_DTIME] = (t); q.k[FX_DSEND] = (send); q.k[FX_DFB] = (fb); \
+            q.k[FX_DWOW] = 0.f; q.k[FX_DLOW] = 0.f; q.k[FX_DHIGH] = 0.f; q.k[FX_DLEVEL] = 30.f / 36.f; q.beat_inc = inc; \
+            fx_init(&fx, SR); for (int i = 0; i < NFX; i++) fx.ks[i] = q.k[i]; } while (0)
+        #define BURSTIN() do { memset(b, 0, sizeof b); for (int i = 0; i < BURST; i++) b[i] = 0.5f * sinf(6.2831853f * 1000.f * (float)i / SR); } while (0)
+        #define RUN() do { for (int i = 0; i < N; i += 64) fx_process(&fx, &q, b + i, N - i < 64 ? N - i : 64); } while (0)
+        /* the peak's place in a window: the first echo of a 1/4 at 120 BPM is 0.5 s after the burst */
+        DSET(DLY_4, 1.f, 0.5f); BURSTIN(); RUN();
+        int at = 0; float m1 = 0.f, m2 = 0.f;
+        for (int i = SR / 4; i < 3 * SR / 4; i++) if (fabsf(b[i]) > m1) { m1 = fabsf(b[i]); at = i; }
+        for (int i = 3 * SR / 4; i < 5 * SR / 4; i++) m2 = fmaxf(m2, fabsf(b[i]));
+        float ms = (float)(at - BURST / 2) * 1000.f / SR;
+        CHECK(fabsf(ms - 500.f) < 12.f && m1 > 0.35f && m1 < 0.6f, "delay 1/4 at 120 BPM: the first echo %.1f ms after the burst, peak %.2f (sent at 0.5)", ms, m1);
+        CHECK(m2 > 0.4f * m1 && m2 < 0.7f * m1, "  feedback 55 %%: the second echo %.0f %% of the first", 100.f * m2 / m1);
+        /* the low cut and high cut thin each repeat */
+        DSET(DLY_4, 1.f, 0.9f); q.k[FX_DHIGH] = 0.8f; q.k[FX_DLOW] = 0.6f; fx.ks[FX_DHIGH] = 0.8f; fx.ks[FX_DLOW] = 0.6f; BURSTIN(); RUN();
+        float e1 = 0.f, e4 = 0.f;
+        for (int i = SR / 4; i < 3 * SR / 4; i++) e1 = fmaxf(e1, fabsf(b[i]));
+        for (int i = 7 * SR / 4; i < 9 * SR / 4; i++) e4 = fmaxf(e4, fabsf(b[i]));
+        CHECK(e4 < 0.5f * e1, "  feedback 99 %% with the cuts in: the 4th echo %.0f %% of the 1st, each repeat thinner", 100.f * e4 / e1);
+        /* the spiral: full feedback on a loud buzz stays finite and under the tape's ceiling */
+        DSET(DLY_8D, 1.f, 1.f);
+        for (int i = 0; i < N; i++) b[i] = i < SR / 2 ? (float)((i * 7919 % 2000) / 1000.0 - 1.0) * 3.f : 0.f;
+        RUN();
+        int fin = 1; float pk = 0.f;
+        for (int i = 0; i < N; i++) { if (!isfinite(b[i])) fin = 0; pk = fmaxf(pk, fabsf(b[i])); }
+        float late = 0.f; for (int i = 3 * SR; i < N; i++) late = fmaxf(late, fabsf(b[i]));
+        CHECK(fin && pk < 6.5f && late > 0.3f, "feedback 110 %%: a spiral, still going 2.5 s after the input stops (%.2f), bounded (peak %.2f)", late, pk);
+        /* the throw: the send at 0, held open for the burst */
+        DSET(DLY_4, 0.f, 0.3f); BURSTIN(); RUN();
+        float none = 0.f; for (int i = SR / 4; i < N; i++) none = fmaxf(none, fabsf(b[i]));
+        DSET(DLY_4, 0.f, 0.3f); BURSTIN(); q.throw_on = 1;
+        for (int i = 0; i < N; i += 64) { if (i >= SR / 10) q.throw_on = 0; fx_process(&fx, &q, b + i, 64); }
+        float thrown = 0.f; for (int i = SR / 4; i < 3 * SR / 4; i++) thrown = fmaxf(thrown, fabsf(b[i]));
+        CHECK(none < 1e-3f && thrown > 0.3f, "the throw: send at 0, no echo (%.4f); held for the burst, an echo of %.2f", none, thrown);
+        /* the glide: 1/8 to 1/4, the delay moves over ~0.25 s, not at once */
+        DSET(DLY_8, 0.5f, 0.f); for (int i = 0; i < N; i++) b[i] = 0.1f * sinf(6.2831853f * 220.f * (float)i / SR);
+        for (int i = 0; i < SR / 2; i += 64) fx_process(&fx, &q, b + i, 64);
+        float d0 = fx.dl_d; q.sel[FXS_DTIME] = DLY_4;
+        for (int i = SR / 2; i < SR / 2 + SR / 10; i += 64) fx_process(&fx, &q, b + i, 64);
+        float d1 = fx.dl_d;
+        for (int i = SR / 2 + SR / 10; i < 3 * SR; i += 64) fx_process(&fx, &q, b + i, 64);
+        CHECK(fabsf(d0 - 11025.f) < 2.f && d1 > d0 + 1000.f && d1 < 21000.f && fabsf(fx.dl_d - 22050.f) < 30.f,
+              "a change of time glides: %.0f samples, %.0f after 0.1 s, %.0f at the end (1/8 to 1/4)", d0, d1, fx.dl_d);
+        /* idle: the send at 0, the echoes gone, a whole line of silence: the delay stops running */
+        DSET(DLY_4, 1.f, 0.4f); BURSTIN(); q.k[FX_DSEND] = 0.f;
+        int idle_at = -1;
+        for (int r = 0; r < 3; r++) {                                /* 12 s: the echoes 40 % of the one before, each 0.5 s */
+            for (int i = 0; i < N; i += 64) {
+                if (r == 0 && i == 64) fx.ks[FX_DSEND] = 0.f;
+                fx_process(&fx, &q, b + i, 64);
+                if (idle_at < 0 && fx.dl_idle <= 0) idle_at = r * N + i;
+            }
+            memset(b, 0, sizeof b);
+        }
+        CHECK(idle_at > 0 && idle_at < 8 * SR, "the echoes died and a line's length of silence went by: idle %.1f s after the burst (nothing computed)", (float)idle_at / SR);
+        /* too long for the line: 1/2 at 40 BPM is 3 s; it plays half of it */
+        DSET(DLY_2, 1.f, 0.f); q.beat_inc = 40.f / 60.f / SR; BURSTIN(); RUN();
+        CHECK(fx.dl_d < (float)FX_DL_N && fx.dl_d > 0.4f * SR, "1/2 at 40 BPM (3 s) does not fit the %.2f s line: %.2f s instead", (float)FX_DL_N / SR, fx.dl_d / SR);
+        /* off: transparent again (the strip's own path unchanged) */
+        fx_defaults(&q); fx_init(&fx, SR); for (int i = 0; i < NFX; i++) fx.ks[i] = q.k[i];
+        for (int i = 0; i < SR; i++) b[i] = 0.3f * sinf(6.2831853f * 440.f * (float)i / SR);
+        static float c[SR]; memcpy(c, b, sizeof c);
+        for (int i = 0; i < SR; i += 64) fx_process(&fx, &q, b + i, 64);
+        float dd = 0.f; for (int i = 0; i < SR; i++) dd = fmaxf(dd, fabsf(b[i] - c[i]));
+        CHECK(dd < 1e-6f, "the delay off (its default): the strip passes the sound untouched (%.1e)", dd);
+        /* the cost: the delay running against the strip without it */
+        DSET(DLY_8D, 0.5f, 0.6f); q.k[FX_DWOW] = 0.3f; fx.ks[FX_DWOW] = 0.3f;
+        for (int i = 0; i < N; i++) b[i] = 0.3f * sinf(6.2831853f * 110.f * (float)i / SR);
+        clock_t t0 = clock();
+        for (int r = 0; r < 20; r++) for (int i = 0; i < N; i += 64) fx_process(&fx, &q, b + i, 64);
+        double on = (double)(clock() - t0) / CLOCKS_PER_SEC * 1e9 / (20.0 * N);
+        fx_defaults(&q); fx_init(&fx, SR); for (int i = 0; i < NFX; i++) fx.ks[i] = q.k[i];
+        t0 = clock();
+        for (int r = 0; r < 20; r++) for (int i = 0; i < N; i += 64) fx_process(&fx, &q, b + i, 64);
+        double off = (double)(clock() - t0) / CLOCKS_PER_SEC * 1e9 / (20.0 * N);
+        printf("      the delay's cost on this machine: %.1f ns a sample (the strip idle: %.1f ns)\n", on - off, off);
+    }
+
+    /* 7. the cost */
     setup(&B, &F, 1); B.fx.pedal = PEDAL_RAT; B.fx.k[FX_DRIVE] = 1.f; B.fx.k[FX_GAIN] = .7f;
     acid1_button(&B, B_PLAY, 1, 0); acid1_button(&B, B_PLAY, 0, 1);
     clock_t t0 = clock();

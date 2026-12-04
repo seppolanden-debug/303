@@ -347,6 +347,82 @@ static float digital(fx_t *f, const dcoef_t *d, float x)
     return 0.5f * (x + dv);
 }
 
+/* -------------------------------------------------------------------- delay --- */
+#define DL_MASK (FX_DL_N - 1u)
+#define DL_Q 8192.f                   /* the line's scale: 16 bits over +-4 */
+#define DL_QUIET 2                    /* a sample written within 2 steps of 0 counts as silence */
+typedef struct {
+    int on;                           /* the line runs this block */
+    float d, s0, ds, r0, dr;          /* the target delay (samples); the send's and the return's ramps */
+    float fb, ha, la, wow, i1, i2;    /* feedback; the high-pass and low-pass coefficients; the wow (samples), its rates */
+} ycoef_t;
+
+static void ycoefs(fx_t *f, const fxp_t *p, int n, ycoef_t *y)
+{
+    const float *k = f->ks, sr = f->sr;
+    int t = p->sel[FXS_DTIME];
+    float s_t = t == DLY_OFF ? 0.f : p->throw_on ? 1.f : k[FX_DSEND];
+    float r_t = t == DLY_OFF ? 0.f : expf(fx_dlevel_db(k[FX_DLEVEL]) * 0.115129255f);
+    /* silent and fed nothing for a whole line: nothing to do (the line holds only silence) */
+    if (f->dl_idle <= 0 && s_t < 1e-4f && f->dl_send < 1e-4f) {
+        y->on = 0; f->dl_send = 0.f; f->dl_ret = r_t;
+        return;
+    }
+    if (f->dl_idle <= 0) {                                       /* waking: the delay where it should be, no glide */
+        float b = fx_dtime_beats(t ? t : DLY_8D) / (p->beat_inc > 0.f ? p->beat_inc : 1e-4f);
+        while (b > (float)FX_DL_N - 1024.f) b *= 0.5f;
+        f->dl_d = b; f->dl_idle = FX_DL_N;
+    }
+    y->on = 1;
+    if (n != f->blk_dn) {                                        /* the ramps: ~8 ms, a block at a time */
+        f->blk_dn = n; f->blk_dsm = 1.f - expf(-(float)n / (0.008f * sr));
+        f->dl_glide = 1.f - expf(-1.f / (0.25f * sr));          /* a change of time glides over ~0.25 s */
+    }
+    float s1 = f->dl_send + (s_t - f->dl_send) * f->blk_dsm, r1 = f->dl_ret + (r_t - f->dl_ret) * f->blk_dsm;
+    y->s0 = f->dl_send; y->ds = (s1 - f->dl_send) / (float)n; f->dl_send = s1;
+    y->r0 = f->dl_ret; y->dr = (r1 - f->dl_ret) / (float)n; f->dl_ret = r1;
+    float d = fx_dtime_beats(t ? t : DLY_8D) / (p->beat_inc > 0.f ? p->beat_inc : 1e-4f);   /* beat_inc: beats a sample */
+    while (d > (float)FX_DL_N - 1024.f) d *= 0.5f;              /* too long for the line at this tempo: half of it (room for the wow) */
+    y->d = d;
+    y->fb = t == DLY_OFF ? 0.f : fx_dfb(k[FX_DFB]);
+    y->ha = 1.f / (1.f + 6.2831853f * fx_dlow_hz(k[FX_DLOW]) / sr);
+    y->la = 1.f - expf(-6.2831853f * fx_dhigh_hz(k[FX_DHIGH]) / sr);
+    y->wow = fx_dwow_ms(k[FX_DWOW]) * 0.001f * sr;
+    y->i1 = 0.57f / sr; y->i2 = 0.13f / sr;
+}
+
+static inline float tri_s(float ph)                              /* a smoothed triangle, -1 .. 1: near enough a sine */
+{
+    float t = ph < 0.5f ? 4.f * ph - 1.f : 3.f - 4.f * ph;
+    return t * (1.5f - 0.5f * t * t);
+}
+
+/* x in, x and the echoes out; the line fed with the send and the feedback, through the loop's filters and tape */
+static float delay(fx_t *f, ycoef_t *y, float x, float *pk)
+{
+    f->dl_d += (y->d - f->dl_d) * f->dl_glide;
+    if ((f->dl_ph1 += y->i1) >= 1.f) f->dl_ph1 -= 1.f;
+    if ((f->dl_ph2 += y->i2) >= 1.f) f->dl_ph2 -= 1.f;
+    float d = f->dl_d + y->wow * (1.f + 0.7f * tri_s(f->dl_ph1) + 0.3f * tri_s(f->dl_ph2));   /* the wow only adds */
+    int di = (int)d; float fr = d - (float)di;
+    uint32_t i0 = (f->dl_w - (uint32_t)di) & DL_MASK, i1 = (i0 - 1u) & DL_MASK;
+    float a0 = (float)f->dl[i0], wet = (a0 + fr * ((float)f->dl[i1] - a0)) * (1.f / DL_Q);
+    float v = y->s0 * x + y->fb * wet;
+    float h = y->ha * (f->dl_hy + v - f->dl_hx); f->dl_hx = v; f->dl_hy = h;   /* the low cut */
+    f->dl_lp += y->la * (h - f->dl_lp);                                       /* the high cut */
+    float t = clampf(f->dl_lp * (1.f / 3.f), -3.f, 3.f);                       /* tape: 3 tanh(v / 3), near enough */
+    float q = 3.f * t * (27.f + t * t) / (27.f + 9.f * t * t) * DL_Q;
+    int qi = (int)(q < 0.f ? q - 0.5f : q + 0.5f);
+    f->dl[f->dl_w] = (int16_t)qi;
+    f->dl_w = (f->dl_w + 1u) & DL_MASK;
+    if (qi > DL_QUIET || qi < -DL_QUIET) f->dl_idle = FX_DL_N; else f->dl_idle--;
+    float e = y->r0 * wet;
+    y->s0 += y->ds; y->r0 += y->dr;
+    float ae = e < 0.f ? -e : e;
+    if (ae > *pk) *pk = ae;
+    return x + e;
+}
+
 /* ------------------------------------------------------------------- master --- */
 typedef struct {
     int comp, pump;
@@ -406,6 +482,8 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
     float pk_rat = 0.f, pk_bx = 0.f, g_min = 1.f, gr_c = 0.f, duck = 0.f;
     dcoef_t dc; dcoefs(f, p, &dc);
     mcoef_t mc; mcoefs(f, p, &mc);
+    ycoef_t yc = { 0 }; ycoefs(f, p, n, &yc);
+    float pk_dly = 0.f;
     float beat = p->beat;
     float rel = f->lim_rel;
     /* the 4x part (the RAT, the mixer channel and the FIRs around them) only while it does something: the pedal
@@ -452,6 +530,7 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
         }
       }
         out = digital(f, &dc, out);
+        if (yc.on) out = delay(f, &yc, out, &pk_dly);
         if (mc.comp) out = compress(f, &mc, out, &gr_c); else f->comp_env = -120.f;
         if (mc.pump) {                                           /* the pump: down in 3 ms, back up over the rest */
             float ph = beat * mc.divs; ph -= floorf(ph);
@@ -485,4 +564,5 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
     p->m_gr = gr > p->m_gr * fall ? gr : p->m_gr * fall;
     p->m_comp = gr_c > p->m_comp * fall ? gr_c : p->m_comp * fall;
     p->m_pump = duck > p->m_pump * fall ? duck : p->m_pump * fall;
+    p->m_dly = pk_dly > p->m_dly * fall ? pk_dly : p->m_dly * fall;
 }

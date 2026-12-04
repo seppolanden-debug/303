@@ -75,7 +75,7 @@ T = 7800; check(e.screen() !== null, 'back to the meters after 1.5 s');
   T = 9000; e.handle({ t: 'btn', l: 4, d: 1 }); e.handle({ t: 'btn', l: 4, d: 0 });
   e.handle({ t: 'enc', r: 0, c: 1 }); e.handle({ t: 'fxk', i: 6, v: 0.7 }); e.handle({ t: 'fxk', i: 8, v: 0.2 });
   s = e.status();
-  check(s.page === 2 && s.fsel[1] === 1 && s.fk.length === 18, 'Digital: its page, the phaser on, 18 effect knobs');
+  check(s.page === 2 && s.fsel[1] === 1 && s.fk.length === 24, 'Digital: its page, the phaser on, 24 effect knobs');
   T = 9100; e.handle({ t: 'btn', l: 8, d: 1 }); e.handle({ t: 'btn', l: 8, d: 0 });
   e.handle({ t: 'enc', r: 0, c: 1 }); e.handle({ t: 'fxk', i: 12, v: 0.8 }); e.handle({ t: 'fxk', i: 13, v: 0.8 });
   s = e.status();
@@ -88,6 +88,23 @@ T = 7800; check(e.screen() !== null, 'back to the meters after 1.5 s');
   e.handle({ t: 'enc', r: 3, c: 20 });
   s = e.status();
   check(s.page === 4 && s.character > 0 && Math.abs(s.k[3] - 0.477) < 1e-6, `Settings: its page, Character ${s.character.toFixed(2)}, cutoff untouched`);
+}
+{ // the delay: Digital twice opens its page; Select picks a time; the echoes come a dotted eighth later
+  const { e } = await demo(48000, 4);
+  T = 7000; e.handle({ t: 'btn', l: 4, d: 1 }); e.handle({ t: 'btn', l: 4, d: 0 });
+  T = 7100; e.handle({ t: 'btn', l: 4, d: 1 }); e.handle({ t: 'btn', l: 4, d: 0 });
+  for (let i = 0; i < 4; i++) e.handle({ t: 'enc', r: 0, c: 1 });   // a click a choice
+  let s = e.status();
+  check(s.page === 5 && s.fsel[3] === 4, `Digital twice: the delay page, its time 3/16 (${s.fsel[3]})`);
+  const o = new Float32Array(48000 * 2); e.render(o);
+  let pk = 0; for (const v of o) pk = Math.max(pk, Math.abs(v));
+  check(o.every(Number.isFinite) && pk <= 3.41, `the delay on: finite, peak ${pk.toFixed(2)}`);
+  T = 8000; e.handle({ t: 'btn', l: 3, d: 1 }); s = e.status(); T = 8300; e.handle({ t: 'btn', l: 3, d: 0 });
+  check(s.page === 5 && s.sq === 0, 'Wave held on the delay page: a throw, the wave untouched');
+  T = 9000; e.handle({ t: 'btn', l: 6, d: 1 }); T = 9100; e.handle({ t: 'btn', l: 6, d: 0 });
+  check(e.status().page === 0, 'Home tapped: back to the 303');
+  T = 9200; e.handle({ t: 'btn', l: 6, d: 1 }); T = 9210; e.handle({ t: 'enc', r: 3, c: 2 }); T = 9300; e.handle({ t: 'btn', l: 8, d: 1 }); e.handle({ t: 'btn', l: 8, d: 0 }); T = 9320; e.handle({ t: 'btn', l: 6, d: 0 });
+  check(e.status().page === 3, 'Home held for fine knobs: no jump back on release');
 }
 const again = (await demo(48000, 4)).out;
 check(again.every((v, i) => v === out[i]), 'two renders of the demo are identical');

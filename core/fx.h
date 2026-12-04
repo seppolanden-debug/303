@@ -18,6 +18,11 @@
  *   digital  (1x, after the mixer) a crusher: sample rate held down (to 800 Hz) and bits taken away (to 2); a DJ
  *            filter, one knob, low-pass to the left of the middle and high-pass to the right, resonant; a phaser
  *            (4 all-pass stages, the classic pedal count, with feedback) or a flanger (0.3-6 ms, feedback).
+ *   delay    (1x, after the digital page's effects) a dub delay locked to the tempo (1/16 to 1/2 note, dotted
+ *            and triplet times): a send into a line with feedback, a low cut and a high cut inside the loop so
+ *            each repeat comes back thinner and darker, a tape's gentle saturation (so feedback past 100 % spirals
+ *            instead of blowing up) and wow (the read point wobbling, the repeats' pitch with it). A change of
+ *            time or tempo glides, as a tape's speed would. A throw opens the send fully while it is held.
  *   master   a compressor (4:1, soft knee, attack, release, parallel mix, its threshold and make-up set by one
  *            knob), a pump that ducks every 1/4, 1/8 or 1/2 note on the sequencer's own beat (a sidechain without
  *            a kick), the output level, then a peak limiter, its ceiling just above the 303's loudest accent.
@@ -37,17 +42,21 @@
 enum { PEDAL_OFF, PEDAL_RAT, NPEDAL };
 enum { MOD_OFF, MOD_PHASER, MOD_FLANGER, NMOD };
 enum { PUMP_OFF, PUMP_4, PUMP_8, PUMP_2, NPUMP };       /* a duck every 1/4 note, 1/8, 1/2 */
+enum { DLY_OFF, DLY_16, DLY_8T, DLY_8, DLY_8D, DLY_4, DLY_4D, DLY_2, NDTIME };   /* the delay's time */
 enum { FX_GAIN, FX_TILT, FX_DRIVE, FX_FILTER, FX_BLEND, FX_LEVEL,         /* the drive page */
        FX_BITS, FX_RATE, FX_DJF, FX_DJRES, FX_MRATE, FX_MDEPTH,          /* the digital page */
-       FX_COMP, FX_PUMPAMT, FX_ATT, FX_REL, FX_PMIX, FX_OUT, NFX };      /* the master page */
-enum { FXS_PEDAL, FXS_MOD, FXS_PUMP, NFXS };              /* each page's Select: a choice */
-#define FX_PAGES 3
+       FX_COMP, FX_PUMPAMT, FX_ATT, FX_REL, FX_PMIX, FX_OUT,             /* the master page */
+       FX_DSEND, FX_DFB, FX_DLOW, FX_DHIGH, FX_DWOW, FX_DLEVEL, NFX };   /* the delay page */
+#define FX_V3_N 18                    /* the knobs before the delay's (what the FM-1's project version 3 saved) */
+enum { FXS_PEDAL, FXS_MOD, FXS_PUMP, FXS_DTIME, NFXS };   /* each page's Select: a choice */
+#define FX_PAGES 4                    /* drive, digital, master, delay */
 #define FX_SCOPE 512                  /* the output for the screen's scope: every 4th sample, a ring */
 
 typedef struct {
     int pedal;                        /* the drive page's Select */
-    int sel[NFXS];                    /* [FXS_MOD], [FXS_PUMP]: the other pages' ([FXS_PEDAL] unused: pedal) */
+    int sel[NFXS];                    /* [FXS_MOD], [FXS_PUMP], [FXS_DTIME]: the other pages' ([FXS_PEDAL] unused: pedal) */
     float k[NFX];                     /* the knobs, 0..1 */
+    int throw_on;                     /* the delay's send fully open while held (the instrument sets it) */
     /* the sequencer, for the pump: beats at the block's start, beats a sample; run 0 when stopped */
     float beat, beat_inc; int run;
     /* readouts, written by fx_process */
@@ -55,6 +64,7 @@ typedef struct {
     float m_bx;                       /* the mixer's trim amp: peak over its rail, before it clips (>1: clipping) */
     float m_gr;                       /* the limiter's gain reduction, dB */
     float m_comp, m_pump;             /* the compressor's and the pump's gain reduction, dB */
+    float m_dly;                      /* the echoes' peak (the 303's 1.0 scale) */
     int8_t scope[FX_SCOPE]; int scope_w;
 } fxp_t;
 
@@ -62,11 +72,13 @@ static inline void fx_defaults(fxp_t *p)
 {
     static const float D[NFX] = { 0.f, .5f, .5f, .35f, 1.f, .7f,     /* gain, tilt, drive, filter, blend, level */
                                   0.f, 0.f, .5f, .3f, .3f, .5f,      /* bits, rate, DJ filter, its resonance, mod rate, depth */
-                                  0.f, .5f, .3f, .4f, 1.f, .5f };    /* comp, pump amount, attack, release, mix, output */
+                                  0.f, .5f, .3f, .4f, 1.f, .5f,      /* comp, pump amount, attack, release, mix, output */
+                                  .4f, .5f, .3f, .45f, .2f, .75f };  /* delay send, feedback, low cut, high cut, wow, level */
     p->pedal = PEDAL_OFF;
     for (int i = 0; i < NFXS; i++) p->sel[i] = 0;
     for (int i = 0; i < NFX; i++) p->k[i] = D[i];
-    p->m_rat = p->m_bx = p->m_gr = p->m_comp = p->m_pump = 0.f;
+    p->m_rat = p->m_bx = p->m_gr = p->m_comp = p->m_pump = p->m_dly = 0.f;
+    p->throw_on = 0;
     p->beat = p->beat_inc = 0.f; p->run = 0;
     for (int i = 0; i < FX_SCOPE; i++) p->scope[i] = 0;
     p->scope_w = 0;
@@ -84,7 +96,18 @@ static inline float fx_tilt_db(float k) { return 30.f * k - 15.f; }   /* the 10 
 static inline const char *fx_pedal_name(int p) { return p == PEDAL_RAT ? "RAT" : "OFF"; }
 static inline const char *fx_mod_name(int m) { return m == MOD_PHASER ? "PHASER" : m == MOD_FLANGER ? "FLANGER" : "OFF"; }
 static inline const char *fx_pump_name(int m) { return m == PUMP_4 ? "1/4" : m == PUMP_8 ? "1/8" : m == PUMP_2 ? "1/2" : "OFF"; }
-static inline int fx_nsel(int page) { return page == 1 ? NPEDAL : page == 2 ? NMOD : NPUMP; }
+static inline const char *fx_dtime_name(int d)
+{
+    static const char *const N[NDTIME] = { "OFF", "1/16", "1/8T", "1/8", "3/16", "1/4", "3/8", "1/2" };
+    return d > 0 && d < NDTIME ? N[d] : "OFF";
+}
+static inline float fx_dtime_beats(int d)        /* in quarter notes */
+{
+    static const float B[NDTIME] = { 0.f, 0.25f, 1.f / 3.f, 0.5f, 0.75f, 1.f, 1.5f, 2.f };
+    return d > 0 && d < NDTIME ? B[d] : 0.f;
+}
+static inline int fx_nsel(int fxs)                 /* the choices of a page's Select, by its FXS_ index */
+{ return fxs == FXS_PEDAL ? NPEDAL : fxs == FXS_MOD ? NMOD : fxs == FXS_PUMP ? NPUMP : NDTIME; }
 /* digital */
 static inline float fx_bits(float k) { return 16.f - 14.f * k; }                      /* 16 (off) .. 2 bits */
 static inline float fx_rate_hz(float k, float sr) { return sr * expf(k * logf(800.f / sr)); }   /* sr (off) .. 800 Hz */
@@ -102,6 +125,12 @@ static inline float fx_pump_db(float k) { return 18.f * k; }
 static inline float fx_att_ms(float k) { return 0.1f * expf(k * logf(300.f)); }         /* 0.1 .. 30 ms */
 static inline float fx_rel_ms(float k) { return 50.f * expf(k * logf(24.f)); }          /* 50 .. 1200 ms */
 static inline float fx_out_db(float k) { return 24.f * k - 12.f; }
+/* delay */
+static inline float fx_dfb(float k) { return 1.1f * k; }        /* feedback: 110 % fully up, a spiral the tape holds */
+static inline float fx_dlow_hz(float k) { return 20.f * expf(k * 3.91202301f); }             /* 20 Hz .. 1 kHz */
+static inline float fx_dhigh_hz(float k) { return 20000.f * expf(-k * 3.5065579f); }         /* 20 kHz .. 600 Hz */
+static inline float fx_dwow_ms(float k) { return 3.f * k; }     /* the read point's wobble, +- ms */
+static inline float fx_dlevel_db(float k) { return 36.f * k - 30.f; }   /* the echoes' level: -30 .. +6 dB */
 
 /* ------------------------------------------------------------------ fx.c --- */
 /* the RAT and the mixer channel run oversampled: 4x on a computer; the FM-1 builds them at 2x (-DFX_OS=2, set for
@@ -127,6 +156,7 @@ static inline float fx_out_db(float k) { return 24.f * k - 12.f; }
 #define FX_DT_FINE 192
 #define FX_DT_KNEE 1.5f
 #define FX_DT_MAX 12.f
+#define FX_DL_N 65536                 /* the delay's line, samples (a power of two) */
 typedef struct {
     float sr, fs, T;                  /* 1x rate; the oversampled rate (FX_OS) and its period */
     float h[FX_FIR];
@@ -150,6 +180,10 @@ typedef struct {
     float sv1, sv2;
     float ph_x[4], ph_y[4], ph_fb, lfo;
     float fl_buf[2048]; int fl_w; float fl_fb;
+    /* delay: the line (16 bits: 1.49 s at 44.1 kHz in 128 KB), the delay gliding to its target, the loop's
+     * filters, the send's and return's ramps, the wow's two slow waves, and samples left to the line's silence */
+    int16_t dl[FX_DL_N]; uint32_t dl_w; float dl_d, dl_hx, dl_hy, dl_lp, dl_send, dl_ret, dl_ph1, dl_ph2; int32_t dl_idle;
+    int blk_dn; float blk_dsm, dl_glide;
     /* master */
     float comp_env;
     /* limiter, meters, scope */

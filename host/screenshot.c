@@ -8,7 +8,7 @@
 static const int PN[16] = { 33, 33, 33, 45, -1, 36, 40, 33, 33, 45, 43, -1, 40, 36, 33, 33 };
 static const int PA[16] = { 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1 };
 static const int PS[16] = { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 };
-#define NSHOT 22
+#define NSHOT 28
 static uint16_t img[NSHOT][SCR_H * SCR_W];
 
 static void strip_cb(void *st, fxp_t *p, float *buf, int n) { fx_process((fx_t *)st, p, buf, n); }
@@ -41,7 +41,8 @@ int main(int argc, char **argv)
     acid1_button(&A, B_OCTUP, 1, t + 9200); acid1_button(&A, B_OCTUP, 0, t + 9220);
     for (int k = 0; k < 5; k++) { acid1_key(&A, 4 + 3 * k, 1, t + 9300 + 100 * k); acid1_key(&A, 4 + 3 * k, 0, t + 9350 + 100 * k); }
     shoot(&A, t + 12000, 5);                                                    /* play-in, 5 notes in */
-    acid1_button(&A, BTN_MODE, 1, t + 13000); acid1_button(&A, BTN_MODE, 0, t + 13020);
+    acid1_button(&A, BTN_MODE, 1, t + 13000); acid1_button(&A, BTN_MODE, 0, t + 13020);   /* free play ... */
+    acid1_button(&A, BTN_MODE, 1, t + 13040); acid1_button(&A, BTN_MODE, 0, t + 13060);   /* ... and back to step */
     A.step[6].flags |= ST_ACC; A.step[7].flags = ST_NOTE | ST_SLIDE; A.step[8].flags = ST_NOTE | ST_ACC;
     shoot(&A, t + 13100, 6);                                                    /* accents after slides: hollow */
     A.pat[0].len = 12; A.next = 11; A.running = 1; A.pos = 3; A.playin = 1; A.p.square = 1;
@@ -85,6 +86,30 @@ int main(int argc, char **argv)
     shoot(&A, t + 36000, 20);                                                    /* P1~+5 on the top line */
     acid1_button(&A, BTN_PAT, 1, t + 37000); shoot(&A, t + 37100, 21);         /* SEQ held: the tools */
     acid1_button(&A, BTN_PAT, 0, t + 37200);
+    /* the delay page (EDIT twice), its time knob, a throw; the master page's chain with the delay in it */
+    acid1_button(&A, BTN_DIGI, 1, t + 38000); acid1_button(&A, BTN_DIGI, 0, t + 38020);
+    acid1_button(&A, BTN_DIGI, 1, t + 38040); acid1_button(&A, BTN_DIGI, 0, t + 38060);
+    for (int i = 0; i < 4; i++) acid1_encoder(&A, EN_SELECT, 1, t + 38100 + i);
+    for (int i = 0; i < 3 * 120; i++) acid1_render(&A, buf, 64);
+    shoot(&A, t + 40000, 22);                                                    /* the delay page */
+    acid1_encoder(&A, EN_SELECT, 1, t + 40500); shoot(&A, t + 40600, 23);        /* its time */
+    acid1_button(&A, BTN_WAVE, 1, t + 41000);
+    for (int i = 0; i < 60; i++) acid1_render(&A, buf, 64);
+    shoot(&A, t + 41500, 24);                                                    /* a throw */
+    acid1_button(&A, BTN_WAVE, 0, t + 41600);
+    acid1_button(&A, BTN_MASTER, 1, t + 42000); acid1_button(&A, BTN_MASTER, 0, t + 42020);
+    A.fx.sel[FXS_MOD] = MOD_FLANGER; shoot(&A, t + 43000, 25);                  /* the chain, the delay in it */
+    acid1_button(&A, BTN_FINE, 1, t + 44000); acid1_button(&A, BTN_FINE, 0, t + 44050);   /* HOME: the 303 */
+    acid1_button(&A, BTN_MODE, 1, t + 44100); acid1_button(&A, BTN_MODE, 0, t + 44120);
+    acid1_button(&A, BTN_MODE, 1, t + 44140); acid1_button(&A, BTN_MODE, 0, t + 44160);
+    acid1_key(&A, 9, 1, t + 44200); shoot(&A, t + 44300, 26);                    /* free play, a key held */
+    acid1_key(&A, 9, 0, t + 44400);
+    acid1_button(&A, BTN_PAT, 1, t + 45000); acid1_key(&A, 15, 1, t + 45010); acid1_key(&A, 15, 0, t + 45020);   /* the chain key */
+    acid1_key(&A, acid1_white_key(0), 1, t + 45100); acid1_key(&A, acid1_white_key(0), 0, t + 45110);
+    acid1_key(&A, acid1_white_key(3), 1, t + 45200); acid1_key(&A, acid1_white_key(3), 0, t + 45210);
+    acid1_key(&A, acid1_white_key(1), 1, t + 45300); acid1_key(&A, acid1_white_key(1), 0, t + 45310);
+    shoot(&A, t + 45400, 27);                                                    /* making a chain: 1 4 2 */
+    acid1_button(&A, BTN_PAT, 0, t + 45500);
     FILE *f = fopen(argc > 1 ? argv[1] : "screens.ppm", "wb");
     if (!f) return 1;
     fprintf(f, "P6\n%d %d\n255\n", SCR_W * NSHOT + 8 * (NSHOT - 1), SCR_H);

@@ -70,7 +70,7 @@ EXPORT(nfx) int w_nfx(void) { return NFX; }
 EXPORT(fx_sel) int w_fx_sel(int i) { return i == FXS_PEDAL ? A.fx.pedal : (i > 0 && i < NFXS) ? A.fx.sel[i] : 0; }
 EXPORT(set_fx_sel) void w_set_fx_sel(int i, int v)
 {
-    if (i < 0 || i >= NFXS || v < 0 || v >= fx_nsel(i + 1)) return;
+    if (i < 0 || i >= NFXS || v < 0 || v >= fx_nsel(i)) return;
     if (i == FXS_PEDAL) A.fx.pedal = v; else A.fx.sel[i] = v;
 }
 EXPORT(fx_knob) float w_fx_knob(int i) { return (i >= 0 && i < NFX) ? A.fx.k[i] : 0.f; }
@@ -89,3 +89,8 @@ EXPORT(set_setting) void w_set_setting(int i, float v)
     else if (i == 1) A.gen_notes = c; else if (i == 2) A.gen_slides = c; else if (i == 3) A.gen_accents = c; else if (i == 4) A.vary = c;
 }
 EXPORT(transpose) int w_transpose(void) { return A.transpose; }
+/* a chain of patterns (BTN_PAT + the chain key): its length (0: none) and entries, for saving and restoring */
+EXPORT(chain_n) int w_chain_n(void) { return A.chain_n; }
+EXPORT(chain_at) int w_chain_at(int i) { return i >= 0 && i < A.chain_n ? A.chain[i] : 0; }
+EXPORT(set_chain_at) void w_set_chain_at(int i, int p) { if (i >= 0 && i < 16 && p >= 0 && p < NPAT) A.chain[i] = (uint8_t)p; }
+EXPORT(set_chain_n) void w_set_chain_n(int n) { A.chain_n = n >= 2 && n <= 16 ? n : 0; A.chain_i = 0; }

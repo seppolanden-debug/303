@@ -200,6 +200,7 @@ void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now)
 {
     if (!clicks || role < 0 || role >= NE) return;
     a->now_ms = now;
+    if (a->fine) a->fine_used = 1;                        /* a knob with FINE: no tap back to the 303 on release */
     if (a->play_down) {                                   /* PLAY held: any knob nudges the tempo */
         set_tempo(a, a->bpm + (float)clicks);
         a->play_used = 1;
@@ -229,18 +230,20 @@ void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now)
         else if (role == EN_K4) a->vary = clampf(a->vary + d, 0.f, 1.f);
         return;
     }
-    if (a->page) {                                        /* the strip's pages */
+    if (acid1_fx_page(a->page) >= 0) {                    /* the strip's pages */
         static const int8_t FX_OF[FX_PAGES][NE] = {
             { -1, FX_GAIN, FX_TILT, FX_DRIVE, FX_FILTER, FX_BLEND, FX_LEVEL },
             { -1, FX_BITS, FX_RATE, FX_DJF, FX_DJRES, FX_MRATE, FX_MDEPTH },
-            { -1, FX_COMP, FX_PUMPAMT, FX_ATT, FX_REL, FX_PMIX, FX_OUT } };
+            { -1, FX_COMP, FX_PUMPAMT, FX_ATT, FX_REL, FX_PMIX, FX_OUT },
+            { -1, FX_DSEND, FX_DFB, FX_DLOW, FX_DHIGH, FX_DWOW, FX_DLEVEL } };
         if (role == EN_SELECT) {                          /* the page's choice: a click a choice */
-            int *sel = a->page == 1 ? &a->fx.pedal : &a->fx.sel[a->page == 2 ? FXS_MOD : FXS_PUMP];
-            int v = *sel + (clicks > 0 ? 1 : -1), n = fx_nsel(a->page);
+            int fs = acid1_page_sel(a->page);
+            int *sel = fs == FXS_PEDAL ? &a->fx.pedal : &a->fx.sel[fs];
+            int v = *sel + (clicks > 0 ? 1 : -1), n = fx_nsel(fs);
             *sel = v < 0 ? 0 : v >= n ? n - 1 : v;
             return;
         }
-        float *v = &a->fx.k[FX_OF[a->page - 1][role]];
+        float *v = &a->fx.k[FX_OF[acid1_fx_page(a->page)][role]];
         *v = clampf(*v + (float)clicks * click_size(a, role, clicks, now), 0.f, 1.f);
         return;
     }
@@ -252,6 +255,37 @@ void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now)
 }
 
 /* ------------------------------------------------------------- keys, buttons --- */
+static void mnote_on(acid1_t *a, int note, int vel);
+static void mnote_off(acid1_t *a, int note);
+
+/* the pattern a step around: dir +1 every step one earlier (the first to the end), -1 one later */
+static void rotate(acid1_t *a, int dir)
+{
+    int len = pat_len(a);
+    step_t t[SEQ_STEPS];
+    for (int i = 0; i < len; i++) t[i] = a->step[(i + dir + len) % len];
+    for (int i = 0; i < len; i++) a->step[i] = t[i];
+}
+
+/* a pattern to play: now when stopped, else after the current one's last step */
+static void pick(acid1_t *a, int p)
+{
+    if (a->running) { a->next = p == a->cur ? -1 : p; return; }
+    a->cur = p; a->step = a->pat[p].step; a->next = -1;
+    a->held_step = -1; a->write_pos = 0; a->last_written = -1;
+}
+static void chain_restart(acid1_t *a)                    /* PLAY or a MIDI START: from the chain's first pattern */
+{
+    if (a->chain_n < 2) return;
+    a->chain_i = 0; a->cur = a->chain[0]; a->step = a->pat[a->cur].step; a->next = -1;
+}
+
+/* free play: let go of every key still sounding (leaving the mode) */
+static void fp_release(acid1_t *a)
+{
+    for (int k = 0; k < 27; k++) if (a->fp_down & (1u << k)) mnote_off(a, a->fp_pitch[k]);
+    a->fp_down = 0;
+}
 static uint8_t next_state(uint8_t f)                      /* the tap cycle */
 {
     if (!(f & ST_NOTE)) return ST_NOTE;
@@ -277,6 +311,11 @@ void acid1_key(acid1_t *a, int key, int down, uint32_t now)
 {
     a->now_ms = now;
     if (key < 0 || key > 26) return;
+    if (!down && (a->fp_down & (1u << key))) {            /* a key that free play sounded: let go, whatever else is held */
+        a->fp_down &= ~(1u << key);
+        mnote_off(a, a->fp_pitch[key]);
+        return;
+    }
     if (a->mdown) {                                       /* BTN_MIDI held: a white key is a MIDI channel */
         int ch = acid1_step_of_key(key);
         if (down && ch >= 0) a->mchan = ch;
@@ -285,19 +324,33 @@ void acid1_key(acid1_t *a, int key, int down, uint32_t now)
     }
     if (a->pat_down) {                                    /* BTN_PAT held: the white keys are the patterns */
         int p = acid1_step_of_key(key), bi = acid1_black_index(key);
-        if (bi >= 0) {                                    /* ... and the first black keys the tools */
+        if (bi >= 0) {                                    /* ... and the black keys the tools */
             if (!down) return;
             a->rnd ^= now * 2654435761u;                  /* each press its own line */
-            if (bi == 0) { undo_push(a, a->cur, 0, now); gen_line(a); tool(a, TOOL_NEW, now); }
-            else if (bi == 1) tool(a, undo_pop(a) ? TOOL_UNDO : TOOL_NOUNDO, now);
-            else if (bi == 2) {
+            if (bi == BK_NEW) { undo_push(a, a->cur, 0, now); gen_line(a); tool(a, TOOL_NEW, now); }
+            else if (bi == BK_UNDO) tool(a, undo_pop(a) ? TOOL_UNDO : TOOL_NOUNDO, now);
+            else if (bi == BK_VARY) {
                 step_t v[SEQ_STEPS];
                 undo_push(a, a->cur, 0, now);
                 vary_into(a, a->step, v, 1.f);
                 for (int i = 0; i < SEQ_STEPS; i++) a->step[i] = v[i];
                 tool(a, TOOL_VARY, now);
-            }
+            } else if (bi == BK_ROTL || bi == BK_ROTR) {
+                undo_push(a, a->cur, 0, now);
+                rotate(a, bi == BK_ROTL ? 1 : -1);
+                tool(a, bi == BK_ROTL ? TOOL_ROTL : TOOL_ROTR, now);
+            } else if (bi == BK_CLEAR) {                  /* every step a rest; the pitches kept for the next taps */
+                undo_push(a, a->cur, 0, now);
+                for (int i = 0; i < SEQ_STEPS; i++) a->step[i].flags = 0;
+                tool(a, TOOL_CLEAR, now);
+            } else if (bi == BK_CHAIN) {                  /* a new chain: the patterns pressed next, in order */
+                a->chain_edit = 1; a->chain_n = 0; a->pat_src = -1;
+            } else return;
             a->pat_src_used = 1; a->var_on = 0;
+            return;
+        }
+        if (a->chain_edit) {                              /* making a chain: each pattern pressed joins it */
+            if (down && p >= 0 && a->chain_n < (int)sizeof a->chain) a->chain[a->chain_n++] = (uint8_t)p;
             return;
         }
         if (down && p >= 0) {
@@ -307,6 +360,15 @@ void acid1_key(acid1_t *a, int key, int down, uint32_t now)
             if (p >= 0 && p == a->pat_src) { if (!a->pat_src_used) acid1_select(a, p); a->pat_src = -1; }
             else if (!a->playin && p >= 0 && p == a->held_step) a->held_step = -1;   /* held before BTN_PAT */
             preview(a, 0, 0);
+        }
+        return;
+    }
+    if (a->playin == 2) {                                 /* free play: the keys play the voice over the pattern */
+        if (down) {
+            int pitch = KEY_BASE + key + 12 * a->entry_oct;
+            a->fp_pitch[key] = (uint8_t)pitch; a->fp_down |= 1u << key;
+            mnote_on(a, pitch, a->acc_down ? 127 : 90);   /* ACCENT held: an accent; overlapping keys slide */
+            marks_used(a);
         }
         return;
     }
@@ -350,6 +412,7 @@ void acid1_key(acid1_t *a, int key, int down, uint32_t now)
 static void transport(acid1_t *a, int run)
 {
     if (run && !a->running) {
+        chain_restart(a);
         a->running = 1;
         a->pos = -1;
         a->nsteps = 0;
@@ -375,7 +438,13 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
         if (down) { a->play_down = 1; a->play_used = 0; }
         else { if (a->play_down && !a->play_used) transport(a, !a->running); a->play_down = 0; }
         return;
-    case BTN_FINE: a->fine = down; return;
+    case BTN_FINE:                                        /* held: fine knobs; a tap: back to the 303's page */
+        if (down) { a->fine = 1; a->fine_used = 0; a->fine_at = now; }
+        else {
+            if (a->fine && !a->fine_used && now - a->fine_at < TAP_MS) { a->page = 0; a->focus = -1; }
+            a->fine = 0;
+        }
+        return;
     case BTN_PAT:
         if (down) {
             a->pat_down = 1; a->pat_src = -1;
@@ -383,15 +452,31 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
                 a->pat[a->cur].len = (uint8_t)(a->held_step + 1);
                 a->held_used = 1;
             }
-        } else { a->pat_down = 0; a->pat_src = -1; }
+        } else {
+            a->pat_down = 0; a->pat_src = -1;
+            if (a->chain_edit) {                          /* the chain made: two or more play in turn; one is a pick */
+                a->chain_edit = 0;
+                if (a->chain_n >= 2) {
+                    a->chain_i = 0;
+                    pick(a, a->chain[0]);
+                    tool(a, TOOL_CHAIN, now);
+                } else if (a->chain_n == 1) { a->chain_n = 0; pick(a, a->chain[0]); }
+            }
+        }
         return;
-    case BTN_WAVE:                                        /* on the settings page: the oscillator's start */
-        if (down) { if (a->page == PAGE_SETTINGS) a->p.osc_reset = !a->p.osc_reset; else a->p.square = !a->p.square; }
+    case BTN_WAVE:                                        /* on the settings page: the oscillator's start; on the delay
+                                                             page, held: the throw */
+        if (!down) { a->fx.throw_on = 0; return; }
+        if (a->page == PAGE_DELAY) a->fx.throw_on = 1;
+        else if (a->page == PAGE_SETTINGS) a->p.osc_reset = !a->p.osc_reset;
+        else a->p.square = !a->p.square;
         return;
     case BTN_STRIP: case BTN_DIGI: case BTN_MASTER:
         if (down && a->strip) {
             int pg = label == BTN_STRIP ? 1 : label == BTN_DIGI ? 2 : 3;
-            a->page = a->page == pg ? 0 : pg; a->focus = -1;
+            if (pg == 2 && a->page == 2) a->page = PAGE_DELAY;            /* EDIT again: the delay */
+            else a->page = a->page == pg || (pg == 2 && a->page == PAGE_DELAY) ? 0 : pg;
+            a->focus = -1;
         }
         return;
     case BTN_MIDI:                                        /* a tap: the settings page; held with a key: the channel */
@@ -401,7 +486,13 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
             if (!a->mused && now - a->mdown_at < 600u) { a->page = a->page == PAGE_SETTINGS ? 0 : PAGE_SETTINGS; a->focus = -1; }
         }
         return;
-    case BTN_MODE: if (down) { a->playin = !a->playin; a->write_pos = 0; a->last_written = -1; a->held_step = -1; a->acc_used = a->slide_used = 1; } return;
+    case BTN_MODE:                                        /* step -> play-in -> free play -> step */
+        if (down) {
+            if (a->playin == 2) fp_release(a);
+            a->playin = (a->playin + 1) % 3;
+            a->write_pos = 0; a->last_written = -1; a->held_step = -1; a->acc_used = a->slide_used = 1;
+        }
+        return;
     case B_OCTDN: case B_OCTUP:
         if (!down) return;
         if (a->pat_down) {                                /* SEQ held: the pattern a step shorter / longer */
@@ -436,7 +527,7 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
             }
         } else {
             /* play-in mode, pressed on its own (no key while held): the mark on the note just entered */
-            if (*held && !*used && a->playin && a->last_written >= 0)
+            if (*held && !*used && a->playin == 1 && a->last_written >= 0)
                 a->step[a->last_written].flags ^= (uint8_t)(acc ? ST_ACC : ST_SLIDE);
             *held = 0;
         }
@@ -449,9 +540,8 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
 void acid1_select(acid1_t *a, int p)
 {
     if (p < 0 || p >= NPAT) return;
-    if (a->running) { a->next = p == a->cur ? -1 : p; return; }   /* after the current pattern's last step */
-    a->cur = p; a->step = a->pat[p].step; a->next = -1;
-    a->held_step = -1; a->write_pos = 0; a->last_written = -1;
+    a->chain_n = 0;                                       /* one pattern picked: no chain */
+    pick(a, p);                                           /* (after the current pattern's last step if playing) */
 }
 
 /* ------------------------------------------------------------- MIDI clock --- */
@@ -477,7 +567,7 @@ void acid1_midi_in(acid1_t *a, uint8_t b, uint32_t now)
         if (!a->ext) { a->ext = 1; a->ext_last = -1; a->ext_tick = 0.0; }
         a->ext_ms = now;
         if (b == 0xFA || !a->running) {
-            if (b == 0xFA) { a->pos = -1; a->nsteps = 0; }
+            if (b == 0xFA) { a->pos = -1; a->nsteps = 0; chain_restart(a); }
             a->running = 1; a->fresh = 1; a->preview = 0;
         }
         a->ext_ticks = 0; a->next_step_at = INT64_MAX; a->tick_at = INT64_MAX;
@@ -496,7 +586,8 @@ const acid1_cc_t acid1_cc_map[] = {
     { 75, KN_DECAY, -1, "DECAY" }, { 16, KN_ACCENT, -1, "ACCENT" }, { 104, KN_TUNING, -1, "TUNING" },
     { 17, -1, FX_DRIVE, "DRIVE" }, { 18, -1, FX_FILTER, "FILTER" }, { 19, -1, FX_BLEND, "BLEND" },
     { 20, -1, FX_LEVEL, "LEVEL" }, { 21, -1, FX_GAIN, "BX GAIN" }, { 22, -1, FX_TILT, "EQ TILT" },
-    { 70, -1, -1, "WAVE" }, { 23, -1, -1, "PEDAL" } };
+    { 24, -1, FX_DSEND, "DLY SEND" }, { 25, -1, FX_DFB, "DLY FDBK" }, { 28, -1, FX_DLEVEL, "DLY LEVEL" },
+    { 70, -1, -1, "WAVE" }, { 23, -1, -1, "PEDAL" }, { 26, -1, -1, "THROW" } };
 const int acid1_cc_n = (int)(sizeof acid1_cc_map / sizeof acid1_cc_map[0]);
 
 static void mnote_drop(acid1_t *a, int i)
@@ -540,7 +631,7 @@ static void midi_pattern(acid1_t *a, int p)
     if (p < 0 || p >= NPAT) return;
     int32_t into = (int32_t)(a->t - a->last_step_at);
     if (a->running && p != a->cur && a->pos == 0 && into >= 0 && (float)into < a->step_len / 3.f) {
-        a->cur = p; a->step = a->pat[p].step; a->next = -1;
+        a->cur = p; a->step = a->pat[p].step; a->next = -1; a->chain_n = 0;
         if (a->mn) return;
         const step_t *s = &a->step[0];
         a->var_on = 0;
@@ -576,7 +667,8 @@ void acid1_midi_msg(acid1_t *a, uint8_t st, uint8_t d1, uint8_t d2, uint32_t now
             if (c->role >= 0) a->kv[c->role] = v;
             else if (c->fx >= 0) a->fx.k[c->fx] = v;
             else if (c->cc == 70) a->p.square = d2 >= 64;
-            else a->fx.pedal = d2 >= 64 ? PEDAL_RAT : PEDAL_OFF;
+            else if (c->cc == 26) a->fx.throw_on = d2 >= 64;
+            else if (c->cc == 23) a->fx.pedal = d2 >= 64 ? PEDAL_RAT : PEDAL_OFF;
             return;
         }
         return;
@@ -610,6 +702,10 @@ static void step_event(acid1_t *a)
 {
     if (a->pos + 1 >= pat_len(a)) {                       /* the pattern's last step has played */
         if (a->next >= 0) { a->cur = a->next; a->step = a->pat[a->cur].step; a->next = -1; }
+        else if (a->chain_n >= 2) {                       /* a chain: its next pattern */
+            a->chain_i = (a->chain_i + 1) % a->chain_n;
+            a->cur = a->chain[a->chain_i]; a->step = a->pat[a->cur].step;
+        }
         a->pos = 0;
     } else a->pos++;
     a->last_step_at = a->t;
@@ -702,9 +798,10 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     for (int k = 0; k < 27; k++) {                        /* the black keys */
         int bi = acid1_black_index(k);
         if (bi < 0) continue;
-        if (a->playin) key_led[k] = LED_BACK;             /* notes */
-        else if (a->mdown) key_led[k] = LED_OFF;
-        else if (a->pat_down) key_led[k] = bi < 3 ? LED_GLOW : LED_OFF;          /* the tools */
+        if (a->mdown) key_led[k] = LED_OFF;
+        else if (a->pat_down) key_led[k] = bi == BK_CHAIN && a->chain_edit ? LED_FULL : bi < NBK ? LED_GLOW : LED_OFF;   /* the tools */
+        else if (a->playin == 2) key_led[k] = (a->fp_down >> k) & 1u ? LED_FULL : LED_GLOW;   /* free play: a keyboard */
+        else if (a->playin) key_led[k] = LED_BACK;        /* notes */
         else key_led[k] = acid1_transpose_of[bi] == a->transpose ? (a->transpose ? LED_FULL : LED_GLOW) : LED_OFF;
     }
     /* Accent and/or Slide held in step mode: the lights show that layer only (lit: has it, backlight: a note without) */
@@ -716,15 +813,19 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
         if (a->pat_down) {                                /* BTN_PAT held: the keys are the patterns */
             int has = 0;
             for (int i = 0; i < a->pat[s].len; i++) has |= a->pat[s].step[i].flags & ST_NOTE;
-            lv = s == a->cur || s == a->pat_src ? LED_FULL : s == a->next ? (uint8_t)(LED_FULL | LED_BLINK) : has ? LED_GLOW : LED_OFF;
+            int in_chain = 0;
+            for (int i = 0; i < a->chain_n; i++) in_chain |= a->chain[i] == s;
+            if (a->chain_edit) lv = in_chain ? LED_FULL : has ? LED_GLOW : LED_OFF;
+            else lv = s == a->cur || s == a->pat_src ? LED_FULL : s == a->next ? (uint8_t)(LED_FULL | LED_BLINK) : has ? LED_GLOW : LED_OFF;
             if ((lv & LED_BLINK) && !blink_on) lv = LED_OFF;
             key_led[WHITE_KEY[s]] = (uint8_t)(lv & 3u);
             continue;
         }
-        if (s >= pat_len(a)) lv = LED_BACK;               /* past the pattern's end: a dim backlight */
+        if (a->playin == 2) lv = (a->fp_down >> WHITE_KEY[s]) & 1u ? LED_FULL : LED_GLOW;   /* free play: a keyboard */
+        else if (s >= pat_len(a)) lv = LED_BACK;          /* past the pattern's end: a dim backlight */
         else if (layer) lv = !(f & ST_NOTE) ? LED_OFF : (f & m) == m ? LED_FULL : LED_BACK;
         else { lv = step_light(f); if (a->held_step == s) lv = LED_FULL; }
-        if (a->playin && a->write_pos == s) lv = (uint8_t)(LED_FULL | LED_BLINK);
+        if (a->playin == 1 && a->write_pos == s) lv = (uint8_t)(LED_FULL | LED_BLINK);
         if (a->running && a->pos == s) {                  /* the chase light: inverted for the first 40 % */
             float into = (float)(int32_t)(a->t - a->last_step_at) / a->step_len;
             if (into < 0.4f) lv = (uint8_t)((lv & 3u) ? LED_OFF : LED_FULL);
@@ -734,13 +835,16 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     }
     for (int b = 0; b < NB; b++) btn_led[b] = LED_BACK;
     if (a->running) btn_led[B_PLAY] = LED_FULL;
-    if (a->playin) btn_led[BTN_MODE] = LED_FULL;
+    if (a->playin == 1) btn_led[BTN_MODE] = LED_FULL;
+    if (a->playin == 2) btn_led[BTN_MODE] = (now / 500u) % 2u ? LED_OFF : LED_FULL;   /* free play: a slow blink */
     if (a->p.square) btn_led[BTN_WAVE] = LED_FULL;
     if (a->fine) btn_led[BTN_FINE] = LED_FULL;
     if (a->acc_down) btn_led[BTN_ACC] = LED_FULL;
     if (a->slide_down) btn_led[BTN_SLIDE] = LED_FULL;
     if (a->pat_down) btn_led[BTN_PAT] = LED_FULL;
-    if (a->page) btn_led[a->page == 1 ? BTN_STRIP : a->page == 2 ? BTN_DIGI : a->page == 3 ? BTN_MASTER : BTN_MIDI] = LED_FULL;
+    if (a->page) btn_led[a->page == 1 ? BTN_STRIP : a->page == 2 || a->page == PAGE_DELAY ? BTN_DIGI : a->page == 3 ? BTN_MASTER : BTN_MIDI] = LED_FULL;
+    if (a->page == PAGE_DELAY && !blink_on) btn_led[BTN_DIGI] = LED_OFF;           /* the delay: EDIT blinks */
+    if (a->fx.throw_on) btn_led[BTN_WAVE] = LED_FULL;
     if (a->mdown) btn_led[BTN_MIDI] = LED_FULL;
     if (!a->pat_down && a->next >= 0) btn_led[BTN_PAT] = blink_on ? LED_FULL : LED_OFF;   /* a pattern is queued */
 }

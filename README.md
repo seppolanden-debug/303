@@ -67,8 +67,11 @@ rate), so the same code can be full-weight on a computer and lean on the FM-1.
 | SELECT | knob speed: how far the other knobs move a click |
 | MASTER | volume (analog, never reaches the firmware) |
 | 16 white keys | the 16 steps; a tap cycles rest, note, slide, accent, accent + slide |
-| OCT- / OCT+ | the 303's down / up for a held step, or the entry octave in play-in mode |
+| OCT- / OCT+ | the 303's down / up for a held step, or the octave the keys play in (play-in, free play) |
 | PLAY | run / stop; held while turning a knob: tempo |
+| REC | step mode, then play-in mode (lit), then free play (a slow blink), then step mode again |
+| HOME | held: every knob extra fine; a tap (no knob turned): back to the 303's page from any page |
+| LFO | saw / square; on the settings page OSC START; on the delay page, held: a throw |
 | SEQ | patterns: held, the white keys pick one of 16 (it starts after the current pattern's last step), copy one onto another (hold the first, press the second); a step held, then SEQ: the pattern ends there; SEQ held, OCT- / OCT+: a step shorter / longer |
 
 Patterns are 1 to 16 steps long; steps past the end keep their notes. A slide on the last step carries
@@ -121,6 +124,7 @@ channel (one on another channel is marked "ch n", in grey), and the knobs' label
 | Program Change 1-16 | pattern 1-16: after the current pattern, as SEQ + its key; one that arrives in the first third of a loop's first step switches at once (a sequencer that sends it on the downbeat is never a pattern late) |
 | CC 74, 71, 12, 75, 16, 104 | cutoff, resonance, env mod, decay, accent, tuning (64 is the middle) |
 | CC 17, 18, 19, 20, 21, 22, 23 | the strip's drive, filter, blend, level, BX gain, EQ tilt, pedal (64 and up: RAT) |
+| CC 24, 25, 28; CC 26 | the delay's send, feedback, echo level; the throw (64 and up: held) |
 | CC 70 | wave: 0-63 saw, 64-127 square |
 | Pitch bend | +-2 semitones |
 | CC 120, 123; STOP | let go of any MIDI notes left hanging |
@@ -137,6 +141,23 @@ that mark; a held step takes it from a press of the button. While either is held
 that layer only. In play-in mode, a note played with ACCENT or SLIDE held gets the mark; a press on its
 own marks the note just played.
 
+Free play (REC a second time; its light blinks slowly, the top line says FREE): all 27 keys play the 303
+over the running pattern and nothing is written, the way a MIDI note does: a key held has the voice, a key
+pressed while another is held slides into it, ACCENT held makes the note an accent, and the pattern takes
+the voice back at its next step once every key is up. The keys glow dimly and light while held. REC
+again goes back to step mode; a key still held then is let go of.
+
+### Rotate, clear, chain (every host)
+
+SEQ held, the black keys after new line, undo and vary: the 4th and 5th rotate the pattern a step left or
+right within its length (the same notes, the accents and slides on other beats), the 6th clears it to
+rests (pitches and length kept, for the next taps), the 7th starts a chain: press the patterns in the
+order they should play (the same one twice is fine), then let go of SEQ. Two or more play in turn,
+each after the last step of the one before, round and round; the top line shows the next one (P2>3),
+PLAY or a MIDI START begins from the chain's first, and picking a single pattern (SEQ + its key, or a
+Program Change) ends it, and so does the chain key with no patterns after it. A chain of one is a plain
+pick. The chain saves with the project.
+
 The screen (`core/screen.c`, the FM-1's 240 x 240 colour panel) has three fixed zones, each redrawn
 only when what it shows changes: a top line (play state, tempo, wave, mode; a held step's note; the
 Accent or Slide layer being edited), the pattern as a piano roll (red notes, amber accents, blue slide
@@ -144,11 +165,11 @@ joins, the playing step lit, the play-in cursor), and the six sound knobs as met
 turned shown big for 1.5 s. Past half resonance an acid face of our own (spiral eyes, a wavy grin) glows in
 behind the roll, and it flashes on accented steps past 85 %. It renders in strips, so the device needs no full frame buffer. Text is
 Barlow Semi Condensed (SIL OFL 1.1, `assets/fonts/`), rendered by `tools/gen_font.py` into
-`core/scr_font.h`. `make screens` draws six states to `build/screens.ppm`.
+`core/scr_font.h`. `make screens` draws 28 states to `build/screens.ppm`.
 
 Lights: a rest is dark, a note glows, an accent is fully lit, a slide blinks; a chase light shows the
 playing step. Knobs are speed-sensitive and glide over about 10 ms, and holding FINE makes them extra fine.
-The remaining button choices are placeholders until they are tried on the device.
+Every button now has a job; what is left free is SEQ with the 8th to 11th black keys and GLO with the black keys.
 
 ## Build and test
 
@@ -174,9 +195,10 @@ digital and master pages cost little (on a computer, against the voice at 2x: +1
 mixer channel did not fit (the guard took them off at once, 3 Dec 2026), so the FM-1 builds them at 2x
 (-DFX_OS=2) with the RAT's diodes read from a table: on a computer about half the voice's cost instead of 1.7
 times, the same sound within -83 dB of the exact solve and 0.1 dB of 4x per octave up to 12 kHz. SAVE held
-shows the strip's own share as FX. The effects are saved with the project (since 4 Dec 2026; a save from
-before loads with them at their defaults), and the guard still takes the pedal off at boot if a unit cannot
-carry it.
+shows the strip's own share as FX. The effects, the delay and a chain are saved with the project (4 Dec 2026, project
+versions 3 and 4; an older save loads, the newer parts at their defaults), and the guard still takes the
+pedal off at boot if a unit cannot carry it. The delay's line takes 128 KB of the pool (about 240 KB of
+its 336 KB in use) and runs on core 1 with the rest of the strip.
 
 The FM-1's chip has a second core, which X0X runs its drum machines on (its hardware layer is ACID-1's, with
 the hardening for units that misread on that core: a check word on every job, and one core from the first
@@ -205,20 +227,34 @@ need the same headroom.
 ### The effect pages
 
 `core/fx.c` is what a 303 goes through, in patch order: a pedal and a mixer channel (the drive page), a
-crusher, a DJ filter and a phaser or flanger (the digital page), a compressor, a pump and the output
-(the master page), then a limiter. ENV, EDIT and ARP (Drive, Digital and Master on the page; E, D and C
-on the computer) switch the knobs to a page; the same button again goes back to the 303. PLAY, the keys
-and the patterns work on every page.
+crusher, a DJ filter and a phaser or flanger (the digital page), a dub delay (the delay page), a
+compressor, a pump and the output (the master page), then a limiter. ENV, EDIT and ARP (Drive, Digital and
+Master on the page; E, D and C on the computer) switch the knobs to a page; EDIT again opens the delay;
+the same button again, or a tap on HOME (Shift on the computer), goes back to the 303. PLAY, the keys and
+the patterns work on every page.
 
-| FM-1 control | Drive (ENV) | Digital (EDIT) | Master (ARP) |
-| --- | --- | --- | --- |
-| SELECT | pedal: off, RAT | modulation: off, phaser, flanger | pump: off, every 1/4, 1/8, 1/2 note |
-| ALGORITHM | BX gain, 0 to +40 dB | crush bits, 16 to 2 | compression: threshold 0 to -30 dB, with make-up |
-| PRESETS | EQ tilt: 10 kHz one way, 100 Hz the other, up to 15 dB | crush rate, down to 800 Hz | pump depth, to -18 dB |
-| KNOB 1 | the RAT's DISTORTION | DJ filter: left low-pass (to 50 Hz), right high-pass (to 10 kHz) | attack, 0.1-30 ms |
-| KNOB 2 | its FILTER | the DJ filter's resonance | release, 50-1200 ms |
-| KNOB 3 | blend with the dry 303 | modulation speed, 0.05-8 Hz | parallel mix |
-| KNOB 4 | its VOLUME | modulation depth | output, -12 to +12 dB |
+| FM-1 control | Drive (ENV) | Digital (EDIT) | Delay (EDIT twice) | Master (ARP) |
+| --- | --- | --- | --- | --- |
+| SELECT | pedal: off, RAT | modulation: off, phaser, flanger | time: off, 1/16, 1/8T, 1/8, 3/16, 1/4, 3/8, 1/2 | pump: off, every 1/4, 1/8, 1/2 note |
+| ALGORITHM | BX gain, 0 to +40 dB | crush bits, 16 to 2 | send | compression: threshold 0 to -30 dB, with make-up |
+| PRESETS | EQ tilt: 10 kHz one way, 100 Hz the other, up to 15 dB | crush rate, down to 800 Hz | feedback, to 110 % | pump depth, to -18 dB |
+| KNOB 1 | the RAT's DISTORTION | DJ filter: left low-pass (to 50 Hz), right high-pass (to 10 kHz) | low cut in the loop, 20 Hz-1 kHz | attack, 0.1-30 ms |
+| KNOB 2 | its FILTER | the DJ filter's resonance | high cut in the loop, 20 kHz-600 Hz | release, 50-1200 ms |
+| KNOB 3 | blend with the dry 303 | modulation speed, 0.05-8 Hz | tape wow, to +-3 ms | parallel mix |
+| KNOB 4 | its VOLUME | modulation depth | the echoes' level, -30 to +6 dB | output, -12 to +12 dB |
+
+The delay comes after the digital page's effects and before the compressor, so the pump and the limiter
+take the echoes too. Its time is a share of the beat, from the sequencer's tempo or the MIDI clock's, and
+it glides over about 0.25 s when the time or the tempo changes, as a tape's speed would (the repeats bend
+in pitch on the way). The line is 16 bits, 65536 samples (1.49 s at 44.1 kHz, 128 KB); a time longer than
+that at a slow tempo plays half of it. Inside the loop a one-pole low cut and high cut thin and darken each
+repeat, and a tape-like saturation (3 tanh(v / 3)) holds feedback past 100 % to a spiral instead of a
+blow-up. Wow wobbles the read point with two slow waves (0.57 and 0.13 Hz). Hold LFO on the delay page
+(W on the computer) for a throw: the send opens fully over about 8 ms and closes again on release, the
+echoes ringing on. CC 24, 25 and 28 move the send, the feedback and the echoes' level; CC 26 at 64 and up
+is the throw. Once the send is closed and a whole line's length of silence has gone through, the delay
+stops computing until something is sent again. `build/fxtest` checks the echo's timing (a 1/4 at 120 BPM
+lands 0.5 s on), the feedback's decay, the spiral's bounds, the throw, the glide and the idling.
 
 The digital page runs at 1x: the crusher holds samples and drops bits as a crusher should (its aliasing
 is the point); the DJ filter is a resonant state-variable filter (12 dB an octave) that fades in over the
@@ -247,18 +283,14 @@ run at 4x (a 97-tap linear-phase FIR, 24 samples of delay); with the RAT flat ou
 more under a 440 Hz fundamental. With the pedal off, the trim at 0 dB and the tilt flat, the strip passes
 the 303 through within -71 dB. `build/fxtest wav OUT.wav` plays the demo through eight settings.
 
-On the FM-1 the effect pages do not open yet: the first install measures the plain 303's load. On a
-desktop the strip costs about five times the voice, so the device will need a lighter version (a
-clipper table instead of Newton's method, half-band filters).
-
 `prototype/` holds the Python prototype the sound was tuned with (needs numpy, scipy and a C compiler);
 `tools/gen_reff_table.py` regenerates `core/v303_tables.h` from its filter theory.
 
 ## Status
 
 Done: the voice, the instrument core, desktop tests, the browser version, the FM-1 build and its web installer, the
-channel strip (RAT and BX) in the browser. Next: the first run on a real FM-1, the knob calibration against an Acidlab
-Bassline, the Boss BD-2 as a second pedal, delay and reverb sends, and the strip on the device.
+channel strip (RAT and BX) and the dub delay, in the browser and on the FM-1's second core. Next: the Windows USB
+driver, the knob calibration against an Acidlab Bassline, the Boss BD-2 as a second pedal, a reverb.
 
 ## Credits and licence
 

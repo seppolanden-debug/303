@@ -13,6 +13,7 @@ static int fails;
 static void check(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) fails++; }
 static const v303_quality_t Q = { 1, 1, 1, 1, 8, 1 };
 
+static void strip_cb(void *st, fxp_t *p, float *buf, int n) { fx_process((fx_t *)st, p, buf, n); }
 static void tap(acid1_t *a, int key, uint32_t *ms) { acid1_key(a, key, 1, *ms); acid1_key(a, key, 0, *ms + 40); *ms += 100; }
 static void press(acid1_t *a, int b, uint32_t *ms) { acid1_button(a, b, 1, *ms); acid1_button(a, b, 0, *ms + 30); *ms += 100; }
 static void fill(acid1_t *a, int p, int pitch)            /* pattern p: a note on every step */
@@ -294,6 +295,112 @@ int main(void)
         check(A.var_on && heard_diff > 0 && !memcmp(&A.pat[0], &base, sizeof base),
               "vary fully up: each loop plays a variation, the pattern itself unchanged");
         press(&A, B_PLAY, &ms);
+    }
+
+    /* --- HOME: a tap goes back to the 303's page; held for fine knobs it does not --- */
+    {
+        static fx_t F;
+        acid1_init(&A, SR, &Q); A.no_preview = 1;
+        fx_init(&F, SR); A.strip = strip_cb; A.strip_state = &F;
+        press(&A, BTN_MASTER, &ms);
+        check(A.page == 3, "ARP: the master page");
+        press(&A, BTN_FINE, &ms);
+        check(A.page == 0, "HOME tapped: back to the 303");
+        press(&A, BTN_MIDI, &ms); press(&A, BTN_FINE, &ms);
+        check(A.page == 0, "HOME tapped on the settings page: back to the 303");
+        press(&A, BTN_STRIP, &ms);
+        acid1_button(&A, BTN_FINE, 1, ms); acid1_encoder(&A, EN_K1, 1, ms + 20); acid1_button(&A, BTN_FINE, 0, ms + 60); ms += 100;
+        check(A.page == 1, "HOME held while a knob turns (fine): the page stays");
+        acid1_button(&A, BTN_FINE, 1, ms); acid1_button(&A, BTN_FINE, 0, ms + 600); ms += 700;
+        check(A.page == 1, "HOME held long: the page stays");
+        press(&A, BTN_DIGI, &ms);
+        check(A.page == 2, "EDIT: the digital page");
+        press(&A, BTN_DIGI, &ms);
+        check(A.page == PAGE_DELAY, "EDIT again: the delay page");
+        press(&A, BTN_DIGI, &ms);
+        check(A.page == 0, "EDIT a third time: back to the 303");
+        press(&A, BTN_DIGI, &ms); press(&A, BTN_DIGI, &ms);
+        int sq = A.p.square;
+        acid1_button(&A, BTN_WAVE, 1, ms);
+        check(A.fx.throw_on == 1 && A.p.square == sq, "LFO held on the delay page: the throw, the wave untouched");
+        acid1_button(&A, BTN_WAVE, 0, ms + 300); ms += 400;
+        check(A.fx.throw_on == 0, "  let go: the throw ends");
+        acid1_encoder(&A, EN_SELECT, 1, ms); acid1_encoder(&A, EN_SELECT, 1, ms + 10); acid1_encoder(&A, EN_ALGO, 5, ms + 20); ms += 100;
+        check(A.fx.sel[FXS_DTIME] == DLY_8T && A.fx.k[FX_DSEND] > 0.4f, "the delay page's Select: its time; Accent: the send");
+        press(&A, BTN_FINE, &ms);
+    }
+
+    /* --- REC: step -> play-in -> free play -> step; free play sounds the keys over the pattern, writes nothing --- */
+    {
+        acid1_init(&A, SR, &Q); A.no_preview = 1;
+        fill(&A, 0, 36);
+        pattern_t base = A.pat[0];
+        press(&A, BTN_MODE, &ms);
+        check(A.playin == 1, "REC: play-in");
+        press(&A, BTN_MODE, &ms);
+        check(A.playin == 2, "REC again: free play");
+        press(&A, B_PLAY, &ms);
+        run_steps(&A, 2, 64, NULL, NULL);
+        int k1 = acid1_white_key(4), k2 = acid1_white_key(6);
+        acid1_key(&A, k1, 1, ms);
+        float buf[64]; acid1_render(&A, buf, 64);
+        check(A.mn == 1 && A.voice.gate && A.voice.target == (float)(29 + k1), "free play: a key takes the voice (F1 + its place)");
+        run_steps(&A, 3, 64, NULL, NULL);
+        check(A.voice.target == (float)(29 + k1) && A.voice.gate, "  held over 3 steps: the pattern stays out of the way");
+        acid1_key(&A, k2, 1, ms + 10);
+        check(A.voice.target == (float)(29 + k2) && A.mn == 2, "  a second key while the first is held: it slides there");
+        acid1_key(&A, k2, 0, ms + 20); acid1_key(&A, k1, 0, ms + 30); ms += 100;
+        check(A.mn == 0 && A.fp_down == 0, "  both let go: the pattern has the voice again");
+        acid1_button(&A, BTN_ACC, 1, ms); acid1_key(&A, k1, 1, ms + 10);
+        check(A.mvel[0] > MIDI_ACC_VEL, "  ACCENT held: an accented note");
+        acid1_key(&A, k1, 0, ms + 20); acid1_button(&A, BTN_ACC, 0, ms + 30); ms += 100;
+        check(!memcmp(&A.pat[0], &base, sizeof base), "  nothing written into the pattern");
+        acid1_key(&A, k1, 1, ms); press(&A, BTN_MODE, &ms);
+        check(A.playin == 0 && A.mn == 0, "REC a third time: step mode, a key still held let go of");
+        acid1_key(&A, k1, 0, ms); ms += 100;
+        check(!memcmp(&A.pat[0], &base, sizeof base), "  and its release edits nothing");
+        press(&A, B_PLAY, &ms);
+    }
+
+    /* --- SEQ + black keys 4-7: rotate left / right, clear, chain --- */
+    {
+        acid1_init(&A, SR, &Q); A.no_preview = 1;
+        int bk[NBK];
+        for (int k = 0; k < 27; k++) { int bi = acid1_black_index(k); if (bi >= 0 && bi < NBK) bk[bi] = k; }
+        for (int s = 0; s < SEQ_STEPS; s++) { A.step[s].flags = ST_NOTE; A.step[s].pitch = (uint8_t)(30 + s); }
+        A.pat[0].len = 8;
+        pattern_t base = A.pat[0];
+        acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk[BK_ROTL], &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+        check(A.step[0].pitch == 31 && A.step[6].pitch == 37 && A.step[7].pitch == 30 && A.step[8].pitch == 38,
+              "SEQ + 4th black key: rotated left within the 8 steps (step 1 to the end)");
+        acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk[BK_ROTR], &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+        check(!memcmp(&A.pat[0], &base, sizeof base), "SEQ + 5th: rotated right, back where it was");
+        acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk[BK_CLEAR], &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+        int rests = 1; for (int s2 = 0; s2 < SEQ_STEPS; s2++) rests &= A.step[s2].flags == 0 && A.step[s2].pitch == base.step[s2].pitch;
+        check(rests && A.pat[0].len == 8, "SEQ + 6th: cleared to rests, pitches and length kept");
+        acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk[BK_UNDO], &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+        check(!memcmp(&A.pat[0], &base, sizeof base), "  undone");
+
+        /* a chain 2, 3, 2 then round: each pattern after the one before's last step */
+        acid1_init(&A, SR, &Q); A.no_preview = 1;
+        fill(&A, 1, 40); fill(&A, 2, 50); A.pat[1].len = 4; A.pat[2].len = 3;
+        acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk[BK_CHAIN], &ms);
+        tap(&A, acid1_white_key(1), &ms); tap(&A, acid1_white_key(2), &ms); tap(&A, acid1_white_key(1), &ms);
+        check(A.chain_edit && A.chain_n == 3 && A.cur == 0, "SEQ + 7th, then patterns 2 3 2: a chain being made, nothing picked yet");
+        acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+        check(!A.chain_edit && A.chain_n == 3 && A.cur == 1, "SEQ let go: the chain set, stopped: its first pattern at once");
+        press(&A, B_PLAY, &ms);
+        run_steps(&A, 12, 64, pos, pat);
+        check(pat[0] == 1 && pat[3] == 1 && pat[4] == 2 && pat[6] == 2 && pat[7] == 1 && pat[11] == 1,
+              "  playing: 2 (4 steps), 3 (3 steps), 2 (4 steps), round");
+        check(pos[11] == 0 && A.chain_i == 0, "  ... and round again to its first (11 steps a round)");
+        press(&A, B_PLAY, &ms); press(&A, B_PLAY, &ms);
+        check(A.cur == 1 && A.chain_i == 0, "PLAY again: from the chain's first pattern");
+        acid1_button(&A, BTN_PAT, 1, ms); tap(&A, acid1_white_key(0), &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+        check(A.chain_n == 0 && A.next == 0, "one pattern picked: the chain is gone, pattern 1 queued");
+        press(&A, B_PLAY, &ms);
+        acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk[BK_CHAIN], &ms); tap(&A, acid1_white_key(2), &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
+        check(A.chain_n == 0 && A.cur == 2, "a chain of one: just a pick");
     }
 
     printf(fails ? "%d failed\n" : "all passed\n", fails);

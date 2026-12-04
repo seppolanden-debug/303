@@ -30,18 +30,23 @@ enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
 #define KN_RESO    EN_K2
 #define KN_ENVMOD  EN_K3
 #define KN_DECAY   EN_K4
-#define BTN_WAVE   B_LFO          /* saw / square */
-#define BTN_FINE   B_HOME         /* hold: every knob extra fine */
+#define BTN_WAVE   B_LFO          /* saw / square; on the settings page OSC START; on the delay page, held: the throw */
+#define BTN_FINE   B_HOME         /* hold: every knob extra fine; a tap (no knob turned): back to the 303's page */
 #define BTN_ACC    B_FX           /* held: steps pressed get an accent (step mode) or are played in with one;
                                      pressed on its own in play-in mode: accent on the note just entered */
 #define BTN_SLIDE  B_SCL          /* the same for slide */
-#define BTN_MODE   B_REC          /* step mode <-> play-in mode */
+#define BTN_MODE   B_REC          /* step mode -> play-in mode -> free play -> step mode */
 #define BTN_STRIP  B_ENV          /* the channel strip's pages and back (only where the strip runs: the browser): */
 #define BTN_DIGI   B_EDIT         /*   ENV the drive page, EDIT the digital page, ARP the master page; the same */
-#define BTN_MASTER B_ARP          /*   button again goes back to the 303's knobs */
+#define BTN_MASTER B_ARP          /*   button again goes back to the 303's knobs (EDIT: first to the delay page) */
 #define BTN_MIDI   B_GLO          /* tapped: the settings page and back; held: the white keys set the MIDI channel
                                       (1-16) and the screen shows what arrives */
 #define PAGE_SETTINGS 4            /* a->page: the settings page (every host: it needs no strip) */
+#define PAGE_DELAY 5               /* a->page: the delay page (EDIT twice) */
+/* a page's place among the strip's pages (fx.h's FX_PAGES: drive, digital, master, delay), -1 for the others */
+static inline int acid1_fx_page(int page) { return page >= 1 && page <= 3 ? page - 1 : page == PAGE_DELAY ? 3 : -1; }
+/* a strip page's Select, as fx.h's FXS_ index */
+static inline int acid1_page_sel(int page) { return page == 1 ? FXS_PEDAL : page == 2 ? FXS_MOD : page == 3 ? FXS_PUMP : FXS_DTIME; }
 #define BTN_PAT    B_SEQ          /* held: the white keys are the 16 patterns. Press one: it plays next (after the
                                      current pattern's last step; at once when stopped). Hold one and press another:
                                      a copy onto the second. A step held, then this: the pattern ends at that step.
@@ -82,7 +87,9 @@ typedef struct {
     float kv[NE], ks[NE];
     uint32_t k_ms[NE]; int k_dir[NE];
     /* keys and modes */
-    int playin;                        /* 0 step mode, 1 play-in mode */
+    int playin;                        /* 0 step mode, 1 play-in mode, 2 free play (the keys play over the pattern) */
+    uint32_t fp_down;                  /* free play: the keys held (a bit a key), and the note each one plays */
+    uint8_t fp_pitch[27];
     int held_step;                     /* a white key held in step mode, -1 none */
     int held_used;                     /* the held step's pitch or octave was changed (no tap on release) */
     uint32_t held_since;               /* a release counts as a tap only after a short press (< TAP_MS) */
@@ -90,7 +97,8 @@ typedef struct {
     int write_pos, entry_oct;          /* play-in mode */
     int last_written;
     int play_down, play_used;          /* PLAY held: a knob turned meanwhile nudges the tempo */
-    int fine;                          /* BTN_FINE held */
+    int fine, fine_used;               /* BTN_FINE held; a knob turned meanwhile (no tap on release) */
+    uint32_t fine_at;
     int acc_down, slide_down;          /* BTN_ACC / BTN_SLIDE held: a step key pressed meanwhile gets that mark */
     int acc_used, slide_used;          /* a key was marked while it was held (no toggle on release) */
     int focus;                         /* the control last turned, for the screen: an encoder role, FOCUS_TEMPO, -1 */
@@ -111,7 +119,8 @@ typedef struct {
                                           its EQ tilt, K1-K4 drive, filter, blend, level; 2 digital: Select phaser or
                                           flanger, Accent bits, Tuning rate, K1-K4 DJ filter, resonance, mod rate,
                                           depth; 3 master: Select the pump's beat, Accent compression, Tuning pump,
-                                          K1-K4 attack, release, mix, output */
+                                          K1-K4 attack, release, mix, output; 4 settings; 5 delay: Select the time,
+                                          Accent send, Tuning feedback, K1-K4 low cut, high cut, wow, level */
     int32_t nsteps;                    /* steps played since PLAY (the pump's beat) */
     void (*strip)(void *state, fxp_t *p, float *buf, int n);
     void *strip_state;
@@ -129,6 +138,8 @@ typedef struct {
     int transpose;                     /* live transpose, semitones: the black keys in step mode */
     uint32_t rnd, tool_at; int tool;   /* the random generator; the last tool or transpose, for the screen */
     acid1_undo_t undo[16]; int undo_n;
+    /* a chain: patterns played in turn (BTN_PAT held, the chain key, then the patterns in order); 0 or 1: none */
+    uint8_t chain[16]; int chain_n, chain_i, chain_edit;
     const char *version;               /* the firmware's build, shown on the settings page (NULL: not shown) */
     uint8_t cores;                     /* the firmware's cores in use, shown there too (0: not shown) */
     float character;                   /* 0..1: 0 the approved sound; 0.5 the ladder's pairs a little unequal and
@@ -140,7 +151,10 @@ typedef struct {
 } acid1_t;
 
 enum { GEN_MINOR, GEN_PHRYGIAN, GEN_DORIAN, GEN_PENTA, GEN_BLUES, NGEN };
-enum { TOOL_NONE, TOOL_NEW, TOOL_UNDO, TOOL_NOUNDO, TOOL_VARY, TOOL_TRANSPOSE };
+enum { TOOL_NONE, TOOL_NEW, TOOL_UNDO, TOOL_NOUNDO, TOOL_VARY, TOOL_TRANSPOSE, TOOL_ROTL, TOOL_ROTR, TOOL_CLEAR,
+       TOOL_CHAIN };
+/* BTN_PAT held, the black keys left to right: new line, undo, vary | rotate left, rotate right | clear, chain */
+enum { BK_NEW, BK_UNDO, BK_VARY, BK_ROTL, BK_ROTR, BK_CLEAR, BK_CHAIN, NBK };
 extern const char *const acid1_scale_name[NGEN];
 extern const int8_t acid1_transpose_of[11];   /* the black keys, left to right */
 int acid1_black_index(int key);              /* 0..10 for a black key, -1 for a white one */
