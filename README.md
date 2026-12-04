@@ -174,7 +174,9 @@ digital and master pages cost little (on a computer, against the voice at 2x: +1
 mixer channel did not fit (the guard took them off at once, 3 Dec 2026), so the FM-1 builds them at 2x
 (-DFX_OS=2) with the RAT's diodes read from a table: on a computer about half the voice's cost instead of 1.7
 times, the same sound within -83 dB of the exact solve and 0.1 dB of 4x per octave up to 12 kHz. SAVE held
-shows the strip's own share as FX. The effects start off at every boot.
+shows the strip's own share as FX. The effects are saved with the project (since 4 Dec 2026; a save from
+before loads with them at their defaults), and the guard still takes the pedal off at boot if a unit cannot
+carry it.
 
 The FM-1's chip has a second core, which X0X runs its drum machines on (its hardware layer is ACID-1's, with
 the hardening for units that misread on that core: a check word on every job, and one core from the first

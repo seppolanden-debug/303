@@ -383,11 +383,14 @@ static void stats_frame(void)
 
 /* ------------------------------------------------------------ the project --- */
 /* the 16 patterns, the knobs, the tempo, the wave, the MIDI channel and Character (in what were spare bytes, so
- * older saves load as channel 1 and Character 0), as one storage object (CRC'd, A/B copies: storage.c).
+ * older saves load as channel 1 and Character 0), and the effects (version 3, at the end: a version 2 save is the
+ * same layout without them and loads with the effects at their defaults), as one storage object (CRC'd, A/B
+ * copies: storage.c).
  * Saved when it has changed and the sequencer is stopped (a flash erase stops the audio for a moment), or at once
  * on SAVE when stopped. The SAVE button lights while there are changes not yet saved. */
 #define PROJ_MAGIC 0x4A525031u                      /* "1PRJ" */
-#define PROJ_VERSION 2u                             /* 2: the settings page (Character, MIDI channel, new lines, vary) */
+#define PROJ_VERSION 3u                             /* 2: the settings page (Character, MIDI channel, new lines, vary);
+                                                     * 3: the effects */
 typedef struct {
     uint32_t magic;
     uint16_t version, size;
@@ -398,7 +401,12 @@ typedef struct {
     uint8_t osc_reset;                            /* the settings page's OSC START: 0 free (the 303), 1 reset */
     uint8_t res[9];                               /* room for settings to come (0: their default) */
     pattern_t pat[NPAT];
+    /* version 3: the effects' three pages (their knobs, the pedal, the mod and the pump choices) */
+    float fx_k[NFX];
+    uint8_t fx_pedal, fx_mod, fx_pump, fx_res;
 } proj_t;
+#define PROJ_V2_SIZE ((uint32_t)__builtin_offsetof(proj_t, fx_k))     /* a version 2 save: all before the effects */
+_Static_assert(__builtin_offsetof(proj_t, fx_k) == 588u, "proj_t: a version 2 save is the first 588 bytes");
 static proj_t proj_saved, proj_now, proj_prev;
 static uint32_t proj_changed_ms;
 static uint8_t save_req;
@@ -425,6 +433,11 @@ static void proj_take(proj_t *p)                    /* main loop: a snapshot of 
     p->osc_reset = (uint8_t)(A.p.osc_reset != 0);
     p->cal = 2u;
     memcpy(p->pat, A.pat, sizeof A.pat);
+    for (r = 0; r < NFX; r++)
+        p->fx_k[r] = A.fx.k[r];
+    p->fx_pedal = (uint8_t)A.fx.pedal;
+    p->fx_mod = (uint8_t)A.fx.sel[FXS_MOD];
+    p->fx_pump = (uint8_t)A.fx.sel[FXS_PUMP];
 }
 
 /* the browser version's two starting patterns (web/index.html), for a unit with nothing saved */
@@ -437,8 +450,9 @@ static void project_load(void)                      /* before the audio starts *
 {
     int n = plat_store_load(OBJ_PAT0, &proj_now, sizeof proj_now);
     uint32_t p, s, r;
-    if (n == (int)sizeof proj_now && proj_now.magic == PROJ_MAGIC && proj_now.version == PROJ_VERSION &&
-        proj_now.size == sizeof proj_now) {
+    int v3 = n == (int)sizeof proj_now && proj_now.version == PROJ_VERSION && proj_now.size == sizeof proj_now;
+    int v2 = n == (int)PROJ_V2_SIZE && proj_now.version == 2u && proj_now.size == PROJ_V2_SIZE;
+    if (proj_now.magic == PROJ_MAGIC && (v3 || v2)) {
         for (r = 0; r < NE; r++)
             acid1_set_knob(&A, (int)r, (r == KN_DECAY && proj_now.cal < 2u) ? v303_decay_from_law(proj_now.kv[r], proj_now.cal) : proj_now.kv[r]);
         acid1_set_tempo(&A, proj_now.bpm);
@@ -456,6 +470,18 @@ static void project_load(void)                      /* before the audio starts *
             if (A.pat[p].len < 1u || A.pat[p].len > SEQ_STEPS)
                 A.pat[p].len = SEQ_STEPS;
         acid1_select(&A, proj_now.cur < NPAT ? proj_now.cur : 0);
+        if (v3) {                                   /* the effects as they were (a version 2 save: their defaults) */
+            for (r = 0; r < NFX; r++) {
+                float k = proj_now.fx_k[r];
+                if (k >= 0.f && k <= 1.f)           /* (and a NaN fails both) */
+                    A.fx.k[r] = k;
+            }
+            A.fx.pedal = proj_now.fx_pedal < NPEDAL ? proj_now.fx_pedal : PEDAL_OFF;
+            A.fx.sel[FXS_MOD] = proj_now.fx_mod < NMOD ? proj_now.fx_mod : MOD_OFF;
+            A.fx.sel[FXS_PUMP] = proj_now.fx_pump < NPUMP ? proj_now.fx_pump : PUMP_OFF;
+            for (r = 0; r < NFX; r++)
+                FX.ks[r] = A.fx.k[r];               /* the strip starts on them, not gliding up from 0 */
+        }
     } else {
         for (p = 0; p < 2u; p++)
             for (s = 0; s < SEQ_STEPS; s++) {
@@ -611,7 +637,8 @@ static void fm1_main(void)
     plat_perf_init();
     acid1_init(&A, (float)FS, &Q);
     A.version = ACID1_VERSION;                      /* on the settings page */
-    fx_init(&FX, (float)FS);                        /* the effects start off at every boot (not saved) */
+    fx_init(&FX, (float)FS);                        /* the effects: as saved, by project_load (the guard below
+                                                     * still turns a pedal off that the unit cannot carry) */
     A.strip = strip_cb;
     A.strip_state = &FX;
     plat_cpu2_set(1);                               /* the strip's core (the guards opened for its start, as X0X
