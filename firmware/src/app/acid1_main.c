@@ -63,15 +63,15 @@ static void ev_drain(void)                          /* the audio interrupt, befo
  * The audio interrupt waits before it returns, so core 1 works only inside it (fm1_cpu1.h). Without core 1
  * the same pipeline runs here. acid1 still calls the strip hook (its pages need one): it leaves the 303 dry. */
 static uint32_t fx_ticks;                           /* the strip's time on this core in the current half */
-static uint32_t c1_ticks;                           /* and on core 1 (TIMER4, 24 MHz) */
+static uint32_t c1_ticks;                           /* and on core 1 */
 static float fx_wet[REND_FRAMES];
 static void strip_cb(void *st, fxp_t *p, float *buf, int n) { (void)st; (void)p; (void)buf; (void)n; }
 static void strip_job(uint32_t arg)
 {
-    uint32_t t = FM1_C1_T4;
+    uint32_t t = fm1_ticks();                       /* TIMER4: the same counter on either core */
     (void)arg;
     fx_process(&FX, &A.fx, fx_wet, (int)REND_FRAMES);
-    c1_ticks += FM1_C1_T4 - t;
+    c1_ticks += fm1_ticks() - t;
 }
 static void strip_here(void)
 {
@@ -136,7 +136,7 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
     us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
     {   /* FX on the SAVE line: the strip's share of the slot, smoothed as CPU is */
         static uint32_t f8;
-        uint32_t fus = fx_ticks / FM1_TICKS_PER_US + c1_ticks / 24u;   /* wherever it ran */
+        uint32_t fus = (fx_ticks + c1_ticks) / FM1_TICKS_PER_US;      /* wherever it ran */
         fx_ticks = 0;
         c1_ticks = 0;
         f8 = (f8 * 15u + (fus * 256u) / budget) / 16u;
