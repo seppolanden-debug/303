@@ -228,7 +228,17 @@ multiplications); the set-up's constants (the rates, the high-passes, the output
 of flags instead of every block; the control rate's look-ahead powers come from the set-up; and a few divisions
 became multiplications. The accent sweep's capacitor (C13) is updated from the difference worked out first: as
 written before, w and C13's voltage agreed to 3 digits and their difference kept little more than w's rounding.
-On a computer the voice runs a third fewer instructions; the FM-1's own figures come next. `make build/vnull`
+On a computer the voice runs a third fewer instructions. On the FM-1 (build 3a65bf5, everything on, read with
+the load meter below over 96 and 321 half-second readings, played from the sequencer and by hand: the same to
+0.4) the voice takes 47 % of the slot instead of 62: the ladder 24 (32), the oscillator and the decimator 5.5
+each (8.4, 8.2), the saturation 4.0 (4.6), the envelopes 3.4 (3.7), the control rate 3.1 (3.3), the output stage
+1.5 (1.8), and the rest of the interrupt 3.8 (8.2). The whole interrupt is about 48 % without the profiler (55 %
+with it, which costs 6), the worst block 62 % (76), no dropouts, no guard trips. The FPU, measured on the chip
+(cycles at 360 MHz, each operation waiting on the one before): add 3.4, multiply 3.5, divide 5.6, multiply then
+add 5.4, a multiply among four side by side 2.75, an integer divide 15.9, float to int and back 5.6, a load,
+multiply and add 8.6, and the voice's rational tanh 39. A division costs little more than a multiplication here,
+so trading divisions for extra multiplications would lose; an integer division (the history's %) cost as much
+as 4.5 multiplications, and one tanh as 11: the voice runs 12 a sample, about 6 % of the slot. `make build/vnull`
 renders six 20 s scenes as the FM-1 computes them (its maths, no fused multiply-add) and compares two renders:
 these changes differ from before by -98 dB without the output stage (-138 dB in the scenes away from full
 resonance). Through the output stage any change at all, even a rounding, shows as -60 dB below 20 Hz: its filters

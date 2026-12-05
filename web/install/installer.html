@@ -49,6 +49,7 @@
   <p class="small" data-t="beta"></p>
   <p class="small"><span data-t="brick"></span>
     <a href="https://charlesvestal.github.io/fm1-x0x/manual/#recovering-an-fm-1-that-won-t-start" target="_blank" rel="noopener" data-t="bricklink"></a></p>
+  <p class="small"><span data-t="loadmeter"></span> <a href="load.html" data-t="loadlink"></a></p>
   <p class="small" data-t="back"></p>
   <p class="small"><a href="https://www.m-vave.com/download" target="_blank" rel="noopener">www.m-vave.com/download<span class="sr" data-t="newtab"></span></a></p>
   <p><button id="go" disabled data-t="install"></button></p>
@@ -77,10 +78,12 @@ const TEXT = {
     intro: "Connect the FM-1 to this computer by USB, then press Install. (Chrome or Edge.)",
     warn: "Do not unplug the USB cable while writing. It takes about a minute.",
     install: "Install ACID-1",
-    untested: "This is ACID-1's first version for the FM-1. It is built and tested on a computer, and runs the same code as its browser version, but it has not run on a real FM-1 yet.",
+    untested: "ACID-1 is a work in progress. It runs on real FM-1s (December 2026), flashed from this page; every build is tested on a computer first, with the same code as its browser version. An Android phone with Chrome is a good place to flash from: its battery rides through a power cut.",
     safety: "If it does not start, its safety net is X0X's: after two failed starts it starts in a safe mode with no sound and USB on, so this page can put the stock firmware back (below). Holding OCT- and OCT+ for 5 seconds puts the FM-1 in its own update mode.",
     direct: "Connect the USB cable directly to the computer. No probe or Transporter is needed.",
     brick: "If the FM-1 no longer starts at all, a Mac can put the stock firmware back:",
+    loadmeter: "How hard the FM-1 is working, read over the USB cable:",
+    loadlink: "the load meter",
     bricklink: "recovering an FM-1 that won't start (X0X's manual)",
     beta: "No warranty: if your FM-1 is damaged or misbehaves because of this firmware, the authors are not responsible. Use it at your own risk.",
     back: "To go back to the official firmware, use \"Back to the stock firmware\" below, or M-VAVE's own updater, M-UPGRADE (Downloads → PC Software → M-UPGRADE).",
