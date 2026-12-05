@@ -50,6 +50,12 @@ build/fxfuzz: host/fxfuzz.c core/fx.c core/fx.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Icore -o $@ host/fxfuzz.c core/fx.c -lm
 
+# where the 303 voice's time goes on this computer, at the FM-1's quality (the FM-1 shows the same while SAVE
+# is held)
+build/vprof: host/vprof.c $(CORE) core/*.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -DV303_PROF -Icore -o $@ host/vprof.c $(CORE) -lm
+
 # the tests and the fuzzers under the address and undefined-behaviour checkers, at 4x and at the FM-1's 2x
 SAN = -O1 -g -fsanitize=address,undefined,float-cast-overflow,float-divide-by-zero -fno-sanitize-recover=all -fno-omit-frame-pointer
 fuzz-san:

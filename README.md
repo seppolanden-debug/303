@@ -199,7 +199,14 @@ M-VAVE's stock firmware back. An Android phone with Chrome and a charged battery
 from: it rides through a power cut that would stop a desktop half way, and it has flashed every build since
 the first. It runs on a real FM-1 (3 Dec 2026: CPU 54 %, PEAK 57 % with the 303 alone).
 Hold SAVE to see the load on the top line: CPU (the render's share of its time, smoothed), PEAK (the worst
-block since the last look), XRUN (late blocks since boot) and G (the strip's guard, below).
+block since the last look), XRUN (late blocks since boot) and G (the strip's guard, below). Under it, after
+half a second, where the audio interrupt's time goes, as shares of its 5.8 ms slot over the last half second:
+the 303 voice's parts (the envelopes and VCA, the control rate, the oscillator, the diode ladder's Newton step,
+the saturation, the decimator's FIR, the output stage), their sum, the rest of the interrupt (the sequencer,
+the mute, handing the strip to core 1 and waiting for it, the output), and the profiler's own cost. The voice
+reads a 24 MHz clock at the end of each part (10 readings a sample) only while SAVE is held; what a reading
+costs is measured each interrupt and taken off. The render is built twice (core/v303.c), so with SAVE up the
+loop is exactly the plain one. `make build/vprof` shows the same parts on a computer.
 
 The project saves itself (the SAVE light is lit while there are changes not yet saved; a tap on SAVE saves as
 soon as it may): 2 s after the last change, once the sequencer is stopped and the output has been quiet (below

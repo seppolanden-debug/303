@@ -89,6 +89,9 @@ static volatile uint32_t audio_loud_ms;
 /* when the flash was last erased (fm1_ms): the late blocks it causes are not counted (it is never done while
  * anything sounds, and XR is for dropouts that are heard) */
 static volatile uint32_t flash_ms;
+/* the audio interrupts so far and their ticks, for the profile SAVE held shows */
+static volatile uint32_t audio_halves, audio_isr_ticks;
+uint32_t v303_prof_clock(void) { return fm1_ticks(); }     /* the voice's profile (core/v303.h): 24 MHz */
 /* the output: the core peaks near 3 on hard accents at full resonance. x0.5 brings that to 1.5; above 1.5 a soft
  * knee towards 2.0, the codec's full scale at Felucca's level (4194303 per 1.0: -6 dBFS) */
 #define OUT_GAIN 0.5f
@@ -110,6 +113,8 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
     uint8_t mb[24];
     int n;
     in_audio = 1;
+    if (v303_prof_on)
+        v303_prof_calibrate();                      /* what one reading of the clock costs, each time */
     ev_drain();
     while (plat_midi_in(&pkt)) {                    /* USB and the TRS jack, as USB-MIDI packets */
         uint32_t b = (pkt >> 8) & 0xFFu, cin = pkt & 0x0Fu;
@@ -170,6 +175,8 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
         if (us * 100u / budget > audio_peak_pct)
             audio_peak_pct = us * 100u / budget;
     }
+    audio_halves++;
+    audio_isr_ticks += fm1_ticks() - t0;
     in_audio = 0;
 }
 
@@ -390,6 +397,86 @@ static void stats_frame(void)
     lcd_fill(0, 0, 240, 39, C_BLACK);
     draw_text_box(0, 10, 240, &FONT_S, b, C_HI, 1);
     stats_shown = 1;
+}
+
+/* SAVE held: under the load line, where the audio interrupt's time goes, as shares of its slot (5.8 ms), over
+ * the last half second: the 303 voice's parts (core/v303.h; each reading's own cost taken off), the voice's sum,
+ * the rest of the interrupt (the sequencer, the mute, the hand-over to core 1 and the wait for it, the output),
+ * and the profiler's own cost. The effects on core 1 are FX on the line above. */
+static void put_pct10(char *p, uint32_t t10)        /* tenths of a percent: "12.3%" */
+{
+    char d[12];
+    int m = 0;
+    uint32_t k = t10 / 10u;
+    do {
+        d[m++] = (char)('0' + k % 10u);
+        k /= 10u;
+    } while (k && m < 10);
+    while (m)
+        *p++ = d[--m];
+    *p++ = '.';
+    *p++ = (char)('0' + t10 % 10u);
+    *p++ = '%';
+    *p = 0;
+}
+static void prof_frame(int first)
+{
+    static uint32_t t0[V303_NPROF], n0[V303_NPROF], h0, i0, last;
+    static const char *const NAME[V303_PR_CAL] = { "ENVELOPES, VCA", "CONTROL RATE", "OSCILLATOR", "LADDER (NEWTON)",
+                                                   "SATURATION", "DECIMATOR FIR", "OUTPUT STAGE" };
+    uint32_t t[V303_NPROF], n[V303_NPROF], h = audio_halves, isr = audio_isr_ticks, s, dh;
+    float slot, lap, voice = 0.f, raw = 0.f, prof = 0.f, rest, pc[V303_PR_CAL];
+    char b[16];
+    if (!first && fm1_ms - last < 500u)
+        return;
+    last = fm1_ms;
+    for (s = 0; s < V303_NPROF; s++) {
+        t[s] = v303_prof_t[s];
+        n[s] = v303_prof_n[s];
+    }
+    if (first) {                                    /* the profile only runs while SAVE is held: from now */
+        for (s = 0; s < V303_NPROF; s++) {
+            t0[s] = t[s];
+            n0[s] = n[s];
+        }
+        h0 = h;
+        i0 = isr;
+        lcd_fill(0, 40, 240, 124, C_BLACK);
+        draw_text_box(0, 90, 240, &FONT_T, "MEASURING...", C_GRAY, 1);
+        return;
+    }
+    dh = h - h0;
+    if (!dh)
+        return;
+    slot = (float)dh * (float)(HALF_FRAMES * 1000000u / FS) * (float)FM1_TICKS_PER_US;   /* the slots' ticks */
+    lap = n[V303_PR_CAL] - n0[V303_PR_CAL] ? (float)(t[V303_PR_CAL] - t0[V303_PR_CAL]) / (float)(n[V303_PR_CAL] - n0[V303_PR_CAL]) : 0.f;
+    for (s = 0; s < V303_PR_CAL; s++) {
+        float dt = (float)(t[s] - t0[s]), dn = (float)(n[s] - n0[s]), c = dt - lap * dn;
+        pc[s] = c > 0.f ? c / slot : 0.f;
+        voice += pc[s];
+        raw += dt / slot;
+        prof += lap * dn / slot;
+    }
+    prof += (float)(t[V303_PR_CAL] - t0[V303_PR_CAL]) / slot;
+    rest = (float)(isr - i0) / slot - raw - (float)(t[V303_PR_CAL] - t0[V303_PR_CAL]) / slot;
+    if (rest < 0.f)
+        rest = 0.f;
+    lcd_fill(0, 40, 240, 124, C_BLACK);
+    for (s = 0; s < V303_PR_CAL + 3u; s++) {
+        uint32_t y = 42u + s * 12u;
+        float v = s < V303_PR_CAL ? pc[s] : s == V303_PR_CAL ? voice : s == V303_PR_CAL + 1u ? rest : prof;
+        const char *nm = s < V303_PR_CAL ? NAME[s] : s == V303_PR_CAL ? "303 VOICE" : s == V303_PR_CAL + 1u ? "REST OF AUDIO" : "PROFILER";
+        uint16_t col = s == V303_PR_CAL ? C_WHITE : s > V303_PR_CAL ? C_GRAY : C_HI;
+        put_pct10(b, (uint32_t)(v * 1000.f + 0.5f));
+        draw_text_box(8, y, 150, &FONT_T, nm, col, 0);
+        draw_text_box(160, y, 72, &FONT_T, b, col, 2);
+    }
+    for (s = 0; s < V303_NPROF; s++) {
+        t0[s] = t[s];
+        n0[s] = n[s];
+    }
+    h0 = h;
+    i0 = isr;
 }
 
 /* ------------------------------------------------------------ the project --- */
@@ -755,9 +842,14 @@ static void fm1_main(void)
             project_service();
             if (upd_shown)                          /* the update countdown has the top line */
                 screen_frame(1u << Z_TOP);
-            else if (btn_was & (1u << B_SAVE))      /* SAVE held: the load */
-                stats_frame(), screen_frame(1u << Z_TOP);
-            else {
+            else if (btn_was & (1u << B_SAVE)) {    /* SAVE held: the load, and where it goes */
+                int first = !stats_shown;
+                v303_prof_on = 1;
+                stats_frame();
+                prof_frame(first);
+                screen_frame((1u << Z_TOP) | (1u << Z_ROLL));
+            } else {
+                v303_prof_on = 0;
                 if (stats_shown) {                  /* SAVE let go: the top line back */
                     stats_shown = 0;
                     screen_init(&scr);

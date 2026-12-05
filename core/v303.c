@@ -319,8 +319,29 @@ static inline float diode_step(v303_t *v, float x, float g)
 }
 
 /* ---------------------------------------------------------------- render --- */
-void v303_render(v303_t *v, float *out, int n, float sweep_oct)
+#ifdef V303_PROF
+volatile int v303_prof_on;
+volatile uint32_t v303_prof_t[V303_NPROF], v303_prof_n[V303_NPROF];
+void v303_prof_calibrate(void)
 {
+    uint32_t pt = v303_prof_clock(), lt = 0, ln = 0;
+    for (int k = 0; k < 16; k++) { uint32_t t_ = v303_prof_clock(); lt += t_ - pt; ln++; pt = t_; }
+    v303_prof_t[V303_PR_CAL] += lt; v303_prof_n[V303_PR_CAL] += ln;
+}
+#define LAP(slot) do { if (prof) { uint32_t t_ = v303_prof_clock(); lt[slot] += t_ - pt; ln[slot]++; pt = t_; } } while (0)
+#else
+#define LAP(slot) ((void)0)
+#endif
+
+/* the render, built twice from this body: with the profile's readings (prof 1) and without (prof 0, exactly the
+ * plain loop: a reading that might happen would keep the compiler from holding the state in registers) */
+static inline __attribute__((always_inline)) void render_body(v303_t *v, float *out, int n, float sweep_oct, const int prof)
+{
+#ifdef V303_PROF
+    uint32_t pt = prof ? v303_prof_clock() : 0u, lt[V303_NPROF] = { 0 }, ln[V303_NPROF] = { 0 };
+#else
+    (void)prof;
+#endif
     const v303_params_t *p = &v->p;
     const float fso = v->fso;
     const int os = v->q.os;
@@ -350,6 +371,7 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
         if (p->meas & V303_M_AMPDEC) { v->ampd *= v->ampd_c; tgt *= v->ampd; }
         float co = tgt > v->vca ? att : rel;
         v->vca = v->vca * co + (1.f - co) * tgt;
+        LAP(V303_PR_ENV);
         /* the expensive part (pitch to Hz, the cutoff law, the ceiling, tan) at the control rate,
          * ramped linearly in between; a note start computes it at once */
         if (v->ctl_left <= 0 || v->snap) {
@@ -401,6 +423,7 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
         float g = v->g_cur, freq = v->f_cur;
         if (v->g_prev == 0.f) v->g_prev = g;
         float y_dec = 0.f;
+        LAP(V303_PR_CTL);
         for (int j = 0; j < os; j++) {
             float fr = (float)j / (float)os;
             float gi = v->g_prev + fr * (g - v->g_prev);
@@ -430,13 +453,18 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
                 v->rng ^= v->rng << 13; v->rng ^= v->rng >> 17; v->rng ^= v->rng << 5;
                 x += v->noise * 3.4641016f * ((float)(v->rng >> 8) * (1.f / 16777216.f) - 0.5f);
             }
+            LAP(V303_PR_OSC);
             /* the diode ladder and the output stage, at the oversampled rate */
             float y4 = (diode_step(v, x, gi) + v->thump * gi) * v->makeup * v->res_gain * v->top_drive;
+            LAP(V303_PR_LADDER);
             float gg = 1.f + v->acc_gr * acc_i;
             float sig = th(v, 1.8f * y4 * gg) / (1.f + 0.5f * v->acc_gr * acc_i) * v->out_gain;
-            if (os == 1) { y_dec = sig; continue; }
-            v->hist[v->hpos] = sig; v->hist[v->hpos + v->firlen] = sig;
-            v->hpos = (v->hpos + 1) % v->firlen;
+            if (os == 1) y_dec = sig;
+            else {
+                v->hist[v->hpos] = sig; v->hist[v->hpos + v->firlen] = sig;
+                v->hpos = (v->hpos + 1) % v->firlen;
+            }
+            LAP(V303_PR_SAT);
         }
         if (os > 1) {                                     /* one output sample: the FIR over the history */
             const float *h = &v->hist[v->hpos];
@@ -444,6 +472,7 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
             for (int t = 0; t < v->firlen; t++) acc += v->fir[t] * h[t];
             y_dec = acc;
         }
+        LAP(V303_PR_FIR);
         v->g_prev = g; v->acc_prev = v->ae1;
         float yo = y_dec * v->vca;
         if (p->meas & V303_M_OUT) {                       /* the output stage: high-pass, all-pass, notch */
@@ -454,7 +483,11 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
             yo = nt;
         }
         out[i] = yo;
+        LAP(V303_PR_OUT);
     }
+#ifdef V303_PROF
+    if (prof) for (int s = 0; s < V303_NPROF; s++) { v303_prof_t[s] += lt[s]; v303_prof_n[s] += ln[s]; }
+#endif
     /* a decaying state below -300 dB is silence: 0, before it turns denormal. Left alone, the envelopes, the VCA
      * and the output stage sink to denormals after a few seconds of silence, and every sample's maths with them
      * runs slow (on a computer the next notes took 1.8 times as long for seconds; the FM-1 counted late blocks
@@ -465,4 +498,12 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
     DZ(v->osc_x1); DZ(v->osc_y1);
     for (int j = 0; j < 5; j++) DZ(v->s[j]);
     #undef DZ
+}
+
+void v303_render(v303_t *v, float *out, int n, float sweep_oct)
+{
+#ifdef V303_PROF
+    if (v303_prof_on) { render_body(v, out, n, sweep_oct, 1); return; }
+#endif
+    render_body(v, out, n, sweep_oct, 0);
 }

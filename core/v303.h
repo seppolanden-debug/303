@@ -136,4 +136,21 @@ void v303_set_step_accent(v303_t *v, float accent);   /* a rest step: accent bac
 /* render n samples; sweep_oct is an extra cutoff offset in octaves (an LFO, a knob move, automation) */
 void v303_render(v303_t *v, float *out, int n, float sweep_oct);
 
+/* Where the render's time goes (built with -DV303_PROF; the FM-1 shows it while SAVE is held). While
+ * v303_prof_on is set, v303_render reads the host's free-running clock at the end of each part and adds the
+ * ticks (v303_prof_t) and the number of readings (v303_prof_n) per part; v303_prof_calibrate times 16 empty
+ * readings into V303_PR_CAL, what one reading itself costs, so it can be taken off. Off, the loop tests a local
+ * flag; built without, nothing. Parts, per output sample: the envelopes and VCA; the control rate (pitch and
+ * cutoff every 8 samples, ramped between); per oversampled sample the oscillator (with its high-pass and the
+ * input gain), the diode ladder's Newton step, the saturation into the decimator's history; then the decimator's
+ * FIR and the output stage. */
+enum { V303_PR_ENV, V303_PR_CTL, V303_PR_OSC, V303_PR_LADDER, V303_PR_SAT, V303_PR_FIR, V303_PR_OUT, V303_PR_CAL,
+       V303_NPROF };
+#ifdef V303_PROF
+extern volatile int v303_prof_on;
+extern volatile uint32_t v303_prof_t[V303_NPROF], v303_prof_n[V303_NPROF];
+uint32_t v303_prof_clock(void);       /* the host's */
+void v303_prof_calibrate(void);
+#endif
+
 #endif

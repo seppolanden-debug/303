@@ -197,6 +197,7 @@ def build_app():
     flags = [*CFLAGS, *FPU, "-Ifirmware/hal", "-Ifirmware/src", "-Ifirmware/gen", "-Ifirmware/include", "-Icore"]
     flags.append(f'-DFELUCCA_ID="{PRODUCT}"')
     flags.append("-DFX_OS=2")      # the strip's RAT and mixer channel at 2x here (4x does not fit); sizes fx_t: every unit
+    flags.append("-DV303_PROF")    # the voice times its parts while SAVE is held (core/v303.h)
     if VERSION:
         flags.append(f'-DACID1_VERSION="{VERSION}"')
     else:                           # a development build says which commit it is (boot screen, settings page)
