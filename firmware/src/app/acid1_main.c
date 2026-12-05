@@ -713,7 +713,7 @@ static __attribute__((noinline)) uint32_t chip_reads(const uint8_t *b, uint32_t 
 {
     uint32_t off = 0, v = 0;
     while (n--) {
-        v = *(const volatile uint32_t *)(const void *)(b + off + (v & z));
+        v = fm1_read32(b + off + (v & z));
         off += 64u;
         if (off >= span)
             off = 0;
@@ -824,7 +824,7 @@ static void diag_chip(void)
         *p++ = '\n';
     }
     p = chip_span(p, "READS POOL", (const uint8_t *)(const void *)FX.dl, POOL_KB, 8u);
-    p = chip_span(p, "RAM", (const uint8_t *)(uintptr_t)0x01C08000u, RAM_KB, 4u);
+    p = chip_span(p, "RAM", (const uint8_t *)(const void *)_data_start, RAM_KB, 4u);   /* the RAM region's start */
     p = chip_span(p, "FLASH", (const uint8_t *)(uintptr_t)(chip_at[0] & ~63u), flash_kb, nf);
     p = put_s(p, "TICKS");
     for (i = 0; i < CHIP_NE; i++) {
