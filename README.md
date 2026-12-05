@@ -270,6 +270,17 @@ tanh), for the next round of work on the voice. The FM-1 answers SysEx F0 7D 41 
 ask and the profile, as text) and F0 7D 41 31 02 F7 (the FPU), as F0 7D 41 31 11 / 12 text F7; 7D is MIDI's
 non-commercial maker ID. Each ask keeps the profiler on for 2.5 s; the first only starts it.
 
+Test the chip (F0 7D 41 31 03 F7, answered as 13; 5 Dec 2026) times what the AC79 does with code and memory, which
+nothing published says: a block of xorshift steps run straight through from the flash, entered so that 16 to 4096
+triples of shift-and-xor run (12 bytes a triple, 6 two-byte instructions: 0.2 to 48 KB of code), where the time a
+triple jumps marking the instruction cache's size; the same 64 triples in RAM; reads each waiting on the one
+before, 64 bytes apart, round 1 to 128 KB of the pool, 1 to 64 KB of the RAM and up to 64 KB of the flash; and
+the CPU's cycle counter against TIMER4. Six one-cycle instructions a triple also give the clock: 16.7 ns a triple
+at 360 MHz, 18.8 at 320 (the FPU's timings come out as whole cycles nearer 320 than 360). The firmware build's
+notes print the hot functions' sizes beside it: the voice's render 19.3 KB, the strip's 20.9 KB (5 Dec 2026), so
+whether one cache or two hold them matters. Run it once stopped and once with everything playing: the second
+shows what the other core's work does to the first.
+
 The project saves itself (the SAVE light is lit while there are changes not yet saved; a tap on SAVE saves as
 soon as it may): 2 s after the last change, once the sequencer is stopped and the output has been quiet (below
 -60 dB) for 1 s. A flash erase stops the sound for about 40 ms, and a stopped sequencer is not silence: free
