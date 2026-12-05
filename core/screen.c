@@ -137,10 +137,33 @@ static void put_midi(char *b, const acid1_t *a)
 
 static int tool_on(const acid1_t *a, uint32_t now) { return a->tool != TOOL_NONE && now - a->tool_at < 1200u; }
 
+/* the mute held, or its gate still running to the next step */
+static int mute_shown(const acid1_t *a) { return a->mute_btn || (a->muted && a->unmute_pending && a->gate > 0); }
+
 static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
 {
     char b[40];
     rect(c, 0, 39, SCR_W, 1, C_N1);
+    if (mute_shown(a)) {                                  /* MUTE, or the gate: its name and its bar, the playhead */
+        int x = text(c, 10, 6, &FONT_M, a->gate ? "GATE" : "MUTE", C_ACC);
+        if (!a->gate) { text_r(c, 230, 11, &FONT_S, "SELECT: gates", C_N3); return; }
+        text(c, x + 10, 6, &FONT_M, acid1_gate_name[a->gate], C_WHITE);
+        put_i(put_s(put_i(b, a->gate), "/"), NGATE - 1);
+        text_r(c, 230, 11, &FONT_S, b, C_N3);
+        const int X0 = 10, W = 2, N = 112;                /* 16 steps of 7 columns, 2 px each */
+        float pos = acid1_gate_pos(a);
+        int ph = (int)(pos * (float)N / 16.f);
+        for (int i = 0; i < N; i++) {
+            int open = acid1_gate_open(a->gate, ((float)i + 0.5f) * 16.f / (float)N);
+            rect(c, X0 + i * W, 29, W, 6, i == ph ? C_WHITE : open ? C_NOTE : (i % 28 < 2 ? C_N2 : C_N1));
+        }
+        return;
+    }
+    if (a->fxb_down && a->strip) {                        /* FX held: the white keys pick the page */
+        text(c, 10, 6, &FONT_M, "EFFECTS", C_WHITE);
+        text_r(c, 230, 11, &FONT_S, "a key: its page", C_N3);
+        return;
+    }
     if (tool_on(a, now)) {                                /* a pattern tool or a transpose just used */
         const char *t = a->tool == TOOL_NEW ? "NEW LINE" : a->tool == TOOL_UNDO ? "UNDONE" : a->tool == TOOL_NOUNDO ? "NOTHING TO UNDO"
                       : a->tool == TOOL_VARY ? "VARIED" : a->tool == TOOL_ROTL ? "ROTATED <" : a->tool == TOOL_ROTR ? "ROTATED >"
@@ -563,6 +586,26 @@ static void draw_hall(cv_t *c, const acid1_t *a)
     meter(c, MX, 124, p->rthrow_on ? "THROW" : "TAIL", b, (d + 48.f) / 60.f, 0.f, p->rthrow_on ? C_ACC : C_SLIDE, C_SLIDE);
 }
 
+/* FX held: the five effect pages on white keys 1-5, in the signal's order, each with what it is doing */
+static void draw_fx_pick(cv_t *c, const acid1_t *a)
+{
+    static const char *const NM[ACID1_NFXP] = { "DRIVE", "DIGITAL", "DELAY", "HALL", "MASTER" };
+    const fxp_t *p = &a->fx;
+    char b[8];
+    for (int i = 0; i < ACID1_NFXP; i++) {
+        int y = 48 + i * 22, here = acid1_fx_order(i) == a->page;
+        const char *st = i == 0 ? fx_pedal_name(p->pedal) : i == 1 ? fx_mod_name(p->sel[FXS_MOD]) : i == 2 ? fx_dtime_name(p->sel[FXS_DTIME])
+                       : i == 3 ? fx_rsize_name(p->sel[FXS_RSIZE]) : fx_pump_name(p->sel[FXS_PUMP]);
+        if (here) rect(c, 8, y - 2, 224, 20, C_N1);
+        frame(c, 12, y, 16, 16, here ? C_WHITE : C_N2);
+        put_i(b, i + 1);
+        text_c(c, 20, y + 2, &FONT_XS, b, here ? C_WHITE : C_N3);
+        text(c, 38, y + 1, &FONT_S, NM[i], here ? C_WHITE : C_N3);
+        int off = st[0] == 'O' && st[1] == 'F';           /* "OFF" */
+        text_r(c, 226, y + 3, &FONT_XS, off ? "off" : st, off ? C_N2 : C_NOTE);
+    }
+}
+
 static void draw_strip(cv_t *c, const acid1_t *a)
 {
     if (a->page == 1) draw_drive(c, &a->fx);
@@ -830,6 +873,12 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
     t = mix32(t, (uint32_t)(layer ? a->acc_down + 2 * a->slide_down + 1 : 0));
     t = mix32(t, (uint32_t)a->page); t = mix32(t, (uint32_t)a->fx.pedal); t = mix32(t, (uint32_t)a->cores);
     t = mix32(t, (uint32_t)(a->battery + 2)); t = mix32(t, (uint32_t)a->muted);
+    if (mute_shown(a)) { t = mix32(t, 0x6A7Eu + (uint32_t)a->gate); if (a->gate) t = mix32(t, (uint32_t)(acid1_gate_pos(a) * 7.f)); }
+    t = mix32(t, (uint32_t)(a->fxb_down && a->strip));
+    if (a->fxb_down && a->strip) {                        /* the chooser: the page and what each is doing */
+        r = mix32(r, 0xF1u + (uint32_t)a->page); r = mix32(r, (uint32_t)a->fx.pedal);
+        r = mix32(r, (uint32_t)(a->fx.sel[FXS_MOD] * 64 + a->fx.sel[FXS_DTIME] * 8 + a->fx.sel[FXS_RSIZE] * 2 + a->fx.sel[FXS_PUMP] * 1024));
+    }
     if (a->mdown) { t = mix32(t, 0x4D00u + (uint32_t)a->mchan); t = mix32(t, (uint32_t)a->mlast_n); }
     if (held >= 0) { t = mix32(t, a->step[held].flags); t = mix32(t, a->step[held].pitch); t = mix32(t, (uint32_t)slid_into(a, held)); }
     for (int s = 0; s < SEQ_STEPS; s++) { r = mix32(r, a->step[s].flags); r = mix32(r, a->step[s].pitch); }
@@ -887,6 +936,11 @@ void screen_render(const acid1_t *a, uint32_t now, int y0, int h, uint16_t *px)
     cv_t c = { px, y0, y0 + h };
     rect(&c, 0, y0, SCR_W, h, C_BG);
     if (y0 < SCR_ZONE_Y[Z_TOP + 1]) draw_top(&c, a, now);
-    if (y0 < SCR_ZONE_Y[Z_ROLL + 1] && y0 + h > SCR_ZONE_Y[Z_ROLL]) { if (a->page == PAGE_SETTINGS) draw_settings(&c, a); else if (a->page) draw_strip(&c, a); else { draw_roll(&c, a, now); seq_hint(&c, a); } }
+    if (y0 < SCR_ZONE_Y[Z_ROLL + 1] && y0 + h > SCR_ZONE_Y[Z_ROLL]) {
+        if (a->fxb_down && a->strip) draw_fx_pick(&c, a);
+        else if (a->page == PAGE_SETTINGS) draw_settings(&c, a);
+        else if (a->page) draw_strip(&c, a);
+        else { draw_roll(&c, a, now); seq_hint(&c, a); }
+    }
     if (y0 + h > SCR_ZONE_Y[Z_KNOBS]) draw_knobs(&c, a, now);
 }

@@ -32,21 +32,28 @@ enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
 #define KN_DECAY   EN_K4
 #define BTN_WAVE   B_LFO          /* saw / square; on the settings page OSC START; on the delay and hall pages, held:
                                      that page's throw */
-#define BTN_FINE   B_HOME         /* on the 303's page, held: the mute; elsewhere a tap (no knob turned): back to
-                                     the 303's page */
-#define BTN_ACC    B_FX           /* held: steps pressed get an accent (step mode) or are played in with one;
-                                     pressed on its own in play-in mode: accent on the note just entered */
+#define BTN_FX     B_FX           /* the effect pages (only where a host runs the strip). A tap from the 303's page:
+                                     the one used last; a tap on one: the next (drive, digital, delay, hall, master,
+                                     the signal's order). Held, white key 1-5: that page */
+#define BTN_HOME   B_HOME         /* back to the 303's page, from any other */
+#define BTN_MUTE   B_EDIT         /* held: the 303 silent, on every page (the effects ring on). SELECT turned while
+                                     it is held: a trance gate instead. Let go: back on the next step */
+#define BTN_ACC    B_ENV          /* held: steps pressed get an accent (step mode) or are played in with one;
+                                     pressed on its own in play-in mode: accent on the note just entered (beside
+                                     SLIDE: the pair together) */
 #define BTN_SLIDE  B_SCL          /* the same for slide */
 #define BTN_MODE   B_REC          /* step mode -> play-in mode -> free play -> step mode */
-#define BTN_STRIP  B_ENV          /* the channel strip's pages and back (only where a host runs the strip):     */
-#define BTN_DIGI   B_EDIT         /*   ENV the drive page, EDIT the digital page, ARP the master page; the same */
-#define BTN_MASTER B_ARP          /*   button again goes back to the 303's knobs (EDIT: first to the delay page, then
-                                     the hall page) */
 #define BTN_MIDI   B_GLO          /* tapped: the settings page and back; held: the white keys set the MIDI channel
                                       (1-16) and the screen shows what arrives */
+                                  /* (ARP: free) */
 #define PAGE_SETTINGS 4            /* a->page: the settings page (every host: it needs no strip) */
-#define PAGE_DELAY 5               /* a->page: the delay page (EDIT twice) */
-#define PAGE_HALL 6                /* a->page: the hall page (EDIT three times) */
+#define PAGE_DELAY 5               /* a->page: the delay page (FX's third) */
+#define PAGE_HALL 6                /* a->page: the hall page (FX's fourth) */
+/* the effect pages in BTN_FX's order, the signal's: drive, digital, delay, hall, master (white keys 1-5) */
+#define ACID1_NFXP 5
+static inline int acid1_fx_order(int i) { return i == 0 ? 1 : i == 1 ? 2 : i == 2 ? PAGE_DELAY : i == 3 ? PAGE_HALL : 3; }
+static inline int acid1_fx_index(int page)
+{ return page == 1 ? 0 : page == 2 ? 1 : page == PAGE_DELAY ? 2 : page == PAGE_HALL ? 3 : page == 3 ? 4 : -1; }
 /* a page's place among the strip's pages (fx.h's FX_PAGES: drive, digital, master, delay, hall), -1 for the others */
 static inline int acid1_fx_page(int page)
 { return page >= 1 && page <= 3 ? page - 1 : page == PAGE_DELAY ? 3 : page == PAGE_HALL ? 4 : -1; }
@@ -103,11 +110,15 @@ typedef struct {
     int write_pos, entry_oct;          /* play-in mode */
     int last_written;
     int play_down, play_used;          /* PLAY held: a knob turned meanwhile nudges the tempo */
-    int fine, fine_used;               /* BTN_FINE (HOME) held; a knob turned meanwhile (no tap on release) */
-    uint32_t fine_at;
-    /* the mute: the 303 silent before the strip (the delay's echoes ring on). Held BTN_FINE on the 303's page, or
-     * CC 27; on at once, back on the next step (or now, if let go in a step's first third) */
-    int muted, mute_home, mute_cc, unmute_pending;
+    int fxb_down, fxb_used;            /* BTN_FX held; a white key pressed meanwhile (no tap on release) */
+    int fx_last;                       /* the effect page used last: BTN_FX from the 303's page opens it */
+    /* the mute: the 303 silent before the strip (the delay's echoes and the hall ring on). BTN_MUTE held, on any
+     * page, or CC 27; on at once, back on the next step (or now, if let go in a step's first third). SELECT turned
+     * while BTN_MUTE is held: a trance gate (gate 1..NGATE-1) on the bar's grid in its place, until the mute ends;
+     * each press starts as the plain mute */
+    int muted, mute_btn, mute_cc, unmute_pending;
+    int gate;
+    float gate_pos;                    /* where in the bar the gate is, in steps, when the sequencer is stopped */
     int throw_btn, throw_cc;           /* the delay's throw: LFO held on its page, CC 26 (fx.throw_on: either) */
     int rthrow_btn, rthrow_cc;         /* the hall's: LFO held on its page, CC 29 (fx.rthrow_on: either) */
     float mute_g;                      /* the gain now, ramping 3 ms to 0 or 1 */
@@ -173,6 +184,13 @@ enum { TOOL_NONE, TOOL_NEW, TOOL_UNDO, TOOL_NOUNDO, TOOL_VARY, TOOL_TRANSPOSE, T
 /* BTN_PAT held, the black keys left to right: new line, undo, vary | rotate left, rotate right | clear, chain */
 enum { BK_NEW, BK_UNDO, BK_VARY, BK_ROTL, BK_ROTR, BK_CLEAR, BK_CHAIN, NBK };
 extern const char *const acid1_scale_name[NGEN];
+/* the mute's trance gates, by SELECT while BTN_MUTE is held: 0 the plain mute, then sparse to dense */
+#define NGATE 10
+extern const char *const acid1_gate_name[NGATE];
+/* does the gate let the 303 through at pos (steps into a bar of 16, 0 up to 16)? the plain mute never does */
+int acid1_gate_open(int gate, float pos);
+/* where the gate is now, in steps into the bar (the sequencer's grid when it runs) */
+float acid1_gate_pos(const acid1_t *a);
 extern const int8_t acid1_transpose_of[11];   /* the black keys, left to right */
 int acid1_black_index(int key);              /* 0..10 for a black key, -1 for a white one */
 

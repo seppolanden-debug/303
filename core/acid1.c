@@ -16,6 +16,34 @@ int acid1_step_of_key(int key)
 
 /* ------------------------------------------------------------ pattern tools --- */
 const char *const acid1_scale_name[NGEN] = { "MINOR", "PHRYGIAN", "DORIAN", "PENTATONIC", "BLUES" };
+/* the trance gates: each opens for `open` steps every `per` (from `off` into the bar), or on the steps of a 16-step
+ * mask for three quarters of each; sparse to dense, so SELECT turned on is a build */
+const char *const acid1_gate_name[NGATE] = { "MUTE", "1/2", "1/4", "OFFBEAT", "DOTTED", "1/8", "1/8T", "TRANCE", "1/16", "1/32" };
+static const struct { float per, open, off; uint16_t mask; } GATE[NGATE] = {
+    { 16.f, 0.f, 0.f, 0 },                                /* the plain mute: never open */
+    { 8.f, 4.f, 0.f, 0 }, { 4.f, 2.f, 0.f, 0 }, { 4.f, 2.f, 2.f, 0 }, { 3.f, 1.5f, 0.f, 0 },
+    { 2.f, 1.f, 0.f, 0 }, { 4.f / 3.f, 2.f / 3.f, 0.f, 0 },
+    { 1.f, 0.75f, 0.f, 0x6D6Du },                         /* x.xx.xx.x.xx.xx. (bit n: step n) */
+    { 1.f, 0.5f, 0.f, 0 }, { 0.5f, 0.25f, 0.f, 0 } };
+int acid1_gate_open(int gate, float pos)
+{
+    if (gate <= 0 || gate >= NGATE) return 0;
+    if (GATE[gate].mask) {
+        int st = (int)pos & 15;
+        return ((GATE[gate].mask >> st) & 1u) && pos - floorf(pos) < GATE[gate].open;
+    }
+    float p = pos - GATE[gate].off;
+    if (p < 0.f) p += 16.f;
+    return p - GATE[gate].per * floorf(p / GATE[gate].per) < GATE[gate].open;
+}
+float acid1_gate_pos(const acid1_t *a)
+{
+    if (!a->running || a->nsteps <= 0) return a->gate_pos;
+    float fr = (float)(int32_t)(a->t - a->last_step_at) / a->step_len;   /* into this step (held at its end while
+                                                                            a MIDI clock is late or has stopped) */
+    fr = fr < 0.f ? 0.f : fr > 0.999f ? 0.999f : fr;
+    return (float)((a->nsteps - 1) & 15) + fr;
+}
 static const int8_t SCALE[NGEN][8] = { { 0, 2, 3, 5, 7, 8, 10, -1 }, { 0, 1, 3, 5, 7, 8, 10, -1 }, { 0, 2, 3, 5, 7, 9, 10, -1 },
                                        { 0, 3, 5, 7, 10, -1 }, { 0, 3, 5, 6, 7, 10, -1 } };
 /* the black keys, left to right (the panel's keys run from F: F# G# A# C# D# F# G# A# C# D# F#): what each
@@ -171,6 +199,7 @@ void acid1_init(acid1_t *a, float sr, const v303_quality_t *q)
     a->gate_off_at = -1;
     a->focus = -1;
     a->mute_g = 1.f; a->battery = -1;
+    a->fx_last = 1;                                       /* FX first opens the drive page, the chain's start */
     fx_defaults(&a->fx);
 }
 
@@ -217,7 +246,11 @@ void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now)
 {
     if (!clicks || role < 0 || role >= NE) return;
     a->now_ms = now;
-    if (a->fine) a->fine_used = 1;                        /* a knob with FINE: no tap back to the 303 on release */
+    if (a->mute_btn && role == EN_SELECT) {               /* the mute held: SELECT picks a trance gate, a click a gate */
+        int gt = a->gate + (clicks > 0 ? 1 : -1);
+        a->gate = gt < 0 ? 0 : gt >= NGATE ? NGATE - 1 : gt;
+        return;
+    }
     if (a->play_down) {                                   /* PLAY held: any knob nudges the tempo */
         set_tempo(a, a->bpm + (float)clicks);
         a->play_used = 1;
@@ -312,9 +345,24 @@ static void unmute_soon(acid1_t *a)
     if (!a->running || (since >= 0 && (float)since < a->step_len / 3.f)) { a->muted = 0; a->unmute_pending = 0; }
     else a->unmute_pending = 1;
 }
+/* a trance gate in the mute's place: BTN_MUTE held (or just let go, until the next step), a gate picked, and no
+ * CC 27 asking for silence */
+static int gating(const acid1_t *a) { return a->muted && a->gate > 0 && !a->mute_cc && (a->mute_btn || a->unmute_pending); }
 static void mute_apply(acid1_t *a, float *x, int n)        /* the 303's own output, before the strip */
 {
-    float tgt = a->muted ? 0.f : 1.f, g = a->mute_g;
+    float g = a->mute_g;
+    if (gating(a)) {                                      /* the gate's edges: 2 ms ramps, on the bar's grid */
+        float pos = acid1_gate_pos(a), inc = 1.f / a->step_len, d = 1.f / (0.002f * a->sr);
+        for (int i = 0; i < n; i++) {
+            float tgt = acid1_gate_open(a->gate, pos) ? 1.f : 0.f;
+            if (tgt > g) { g += d; if (g > 1.f) g = 1.f; } else if (tgt < g) { g -= d; if (g < 0.f) g = 0.f; }
+            x[i] *= g;
+            pos += inc; if (pos >= 16.f) pos -= 16.f;
+        }
+        a->mute_g = g; a->gate_pos = pos;
+        return;
+    }
+    float tgt = a->muted ? 0.f : 1.f;
     if (g == tgt) {
         if (g == 0.f) for (int i = 0; i < n; i++) x[i] = 0.f;
         return;
@@ -355,6 +403,12 @@ void acid1_key(acid1_t *a, int key, int down, uint32_t now)
     if (!down && (a->fp_down & (1u << key))) {            /* a key that free play sounded: let go, whatever else is held */
         a->fp_down &= ~(1u << key);
         mnote_off(a, a->fp_pitch[key]);
+        return;
+    }
+    if (a->fxb_down) {                                    /* BTN_FX held: white keys 1-5 are the effect pages */
+        int s = acid1_step_of_key(key);
+        if (down && s >= 0 && s < ACID1_NFXP && a->strip) { a->page = a->fx_last = acid1_fx_order(s); a->focus = -1; }
+        if (down) a->fxb_used = 1;
         return;
     }
     if (a->mdown) {                                       /* BTN_MIDI held: a white key is a MIDI channel */
@@ -480,16 +534,13 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
         if (down) { a->play_down = 1; a->play_used = 0; }
         else { if (a->play_down && !a->play_used) transport(a, !a->running); a->play_down = 0; }
         return;
-    case BTN_FINE:                                        /* on the 303's page held: the mute; elsewhere a tap: back
-                                                             to the 303's page (fine moves: the knob speed) */
-        if (down) {
-            a->fine = 1; a->fine_used = 0; a->fine_at = now;
-            if (a->page == 0) { a->mute_home = 1; a->muted = 1; a->unmute_pending = 0; }
-        } else {
-            if (a->mute_home) { a->mute_home = 0; if (!a->mute_cc) unmute_soon(a); }
-            else if (a->fine && !a->fine_used && now - a->fine_at < TAP_MS) { a->page = 0; a->focus = -1; }
-            a->fine = 0;
-        }
+    case BTN_HOME:                                        /* back to the 303's page */
+        if (down) { a->page = 0; a->focus = -1; }
+        return;
+    case BTN_MUTE:                                        /* held: silent at once, on any page; a plain mute until
+                                                             SELECT picks a gate */
+        if (down) { a->mute_btn = 1; a->gate = 0; a->muted = 1; a->unmute_pending = 0; }
+        else if (a->mute_btn) { a->mute_btn = 0; if (!a->mute_cc) unmute_soon(a); }
         return;
     case BTN_PAT:
         if (down) {
@@ -528,14 +579,14 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
         else if (a->page == PAGE_SETTINGS) a->p.osc_reset = !a->p.osc_reset;
         else a->p.square = !a->p.square;
         return;
-    case BTN_STRIP: case BTN_DIGI: case BTN_MASTER:
-        if (down && a->strip) {
-            int pg = label == BTN_STRIP ? 1 : label == BTN_DIGI ? 2 : 3;
-            if (pg == 2 && a->page == 2) a->page = PAGE_DELAY;            /* EDIT again: the delay, */
-            else if (pg == 2 && a->page == PAGE_DELAY) a->page = PAGE_HALL;   /* again: the hall */
-            else a->page = a->page == pg || (pg == 2 && a->page == PAGE_HALL) ? 0 : pg;
+    case BTN_FX:                                          /* acts on release, unless a white key picked a page */
+        if (down) { a->fxb_down = 1; a->fxb_used = 0; return; }
+        if (a->fxb_down && !a->fxb_used && a->strip) {
+            int i = acid1_fx_index(a->page);
+            a->page = a->fx_last = i >= 0 ? acid1_fx_order((i + 1) % ACID1_NFXP) : a->fx_last;
             a->focus = -1;
         }
+        a->fxb_down = 0;
         return;
     case BTN_MIDI:                                        /* a tap: the settings page; held with a key: the channel */
         if (down) { a->mdown = 1; a->mused = 0; a->mdown_at = now; }
@@ -733,7 +784,7 @@ void acid1_midi_msg(acid1_t *a, uint8_t st, uint8_t d1, uint8_t d2, uint32_t now
             else if (c->cc == 27) {                       /* the mute from a sequencer: on its trig, both ways */
                 a->mute_cc = d2 >= 64;
                 if (a->mute_cc) { a->muted = 1; a->unmute_pending = 0; }
-                else if (!a->mute_home) { a->muted = 0; a->unmute_pending = 0; }
+                else if (!a->mute_btn) { a->muted = 0; a->unmute_pending = 0; }
             }
             else if (c->cc == 23) a->fx.pedal = d2 >= 64 ? PEDAL_RAT : PEDAL_OFF;
             return;
@@ -867,7 +918,7 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     for (int k = 0; k < 27; k++) {                        /* the black keys */
         int bi = acid1_black_index(k);
         if (bi < 0) continue;
-        if (a->mdown) key_led[k] = LED_OFF;
+        if (a->mdown || a->fxb_down) key_led[k] = LED_OFF;
         else if (a->pat_down) key_led[k] = bi == BK_CHAIN && a->chain_edit ? LED_FULL : bi < NBK ? LED_GLOW : LED_OFF;   /* the tools */
         else if (a->playin == 2) key_led[k] = (a->fp_down >> k) & 1u ? LED_FULL : LED_GLOW;   /* free play: a keyboard */
         else if (a->playin) key_led[k] = LED_BACK;        /* notes */
@@ -879,6 +930,10 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     for (int s = 0; s < SEQ_STEPS; s++) {
         uint8_t f = a->step[s].flags, lv;
         if (a->mdown) { key_led[WHITE_KEY[s]] = s == a->mchan ? LED_FULL : LED_BACK; continue; }   /* the channel */
+        if (a->fxb_down) {                                /* BTN_FX held: keys 1-5 the effect pages, this one full */
+            key_led[WHITE_KEY[s]] = s >= ACID1_NFXP ? LED_OFF : acid1_fx_order(s) == a->page ? LED_FULL : LED_GLOW;
+            continue;
+        }
         if (a->pat_down) {                                /* BTN_PAT held: the keys are the patterns */
             int has = 0;
             for (int i = 0; i < a->pat[s].len; i++) has |= a->pat[s].step[i].flags & ST_NOTE;
@@ -907,18 +962,13 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     if (a->playin == 1) btn_led[BTN_MODE] = LED_FULL;
     if (a->playin == 2) btn_led[BTN_MODE] = (now / 500u) % 2u ? LED_OFF : LED_FULL;   /* free play: a slow blink */
     if (a->p.square) btn_led[BTN_WAVE] = LED_FULL;
-    if (a->fine && a->page) btn_led[BTN_FINE] = LED_FULL;
-    if (a->muted) btn_led[BTN_FINE] = a->unmute_pending ? (uint8_t)(LED_FULL | LED_BLINK) : LED_FULL;
+    if (a->muted) btn_led[BTN_MUTE] = a->unmute_pending ? (uint8_t)(LED_FULL | LED_BLINK) : LED_FULL;
+    if (gating(a)) btn_led[BTN_MUTE] = acid1_gate_open(a->gate, acid1_gate_pos(a)) ? LED_OFF : LED_FULL;   /* lit: cut */
     if (a->acc_down) btn_led[BTN_ACC] = LED_FULL;
     if (a->slide_down) btn_led[BTN_SLIDE] = LED_FULL;
     if (a->pat_down) btn_led[BTN_PAT] = LED_FULL;
-    if (a->page) btn_led[a->page == 1 ? BTN_STRIP : a->page == 2 || a->page == PAGE_DELAY || a->page == PAGE_HALL ? BTN_DIGI
-                         : a->page == 3 ? BTN_MASTER : BTN_MIDI] = LED_FULL;
-    if (a->page == PAGE_DELAY && !blink_on) btn_led[BTN_DIGI] = LED_OFF;           /* the delay: EDIT blinks, */
-    if (a->page == PAGE_HALL) {                                                    /* the hall: twice, then a rest */
-        uint32_t ph = now % 1000u;
-        if (!(ph < 120u || (ph >= 240u && ph < 360u))) btn_led[BTN_DIGI] = LED_OFF;
-    }
+    if (acid1_fx_index(a->page) >= 0 || a->fxb_down) btn_led[BTN_FX] = LED_FULL;   /* an effect page: FX lit */
+    if (a->page == PAGE_SETTINGS) btn_led[BTN_MIDI] = LED_FULL;
     if (a->fx.throw_on || a->fx.rthrow_on) btn_led[BTN_WAVE] = LED_FULL;
     if (a->mdown) btn_led[BTN_MIDI] = LED_FULL;
     if (!a->pat_down && a->next >= 0) btn_led[BTN_PAT] = blink_on ? LED_FULL : LED_OFF;   /* a pattern is queued */

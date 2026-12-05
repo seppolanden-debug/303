@@ -297,31 +297,44 @@ int main(void)
         press(&A, B_PLAY, &ms);
     }
 
-    /* --- HOME: a tap goes back to the 303's page; held for fine knobs it does not --- */
+    /* --- FX: the effect pages (a tap: the last one used, then the next; held, white key 1-5: that page); HOME: back --- */
     {
         static fx_t F;
         acid1_init(&A, SR, &Q); A.no_preview = 1;
+        press(&A, BTN_FX, &ms);
+        check(A.page == 0, "FX with no strip running: no page");
         fx_init(&F, SR); A.strip = strip_cb; A.strip_state = &F;
-        press(&A, BTN_MASTER, &ms);
-        check(A.page == 3, "ARP: the master page");
-        press(&A, BTN_FINE, &ms);
-        check(A.page == 0, "HOME tapped: back to the 303");
-        press(&A, BTN_MIDI, &ms); press(&A, BTN_FINE, &ms);
-        check(A.page == 0, "HOME tapped on the settings page: back to the 303");
-        press(&A, BTN_STRIP, &ms);
-        acid1_button(&A, BTN_FINE, 1, ms); acid1_encoder(&A, EN_K1, 1, ms + 20); acid1_button(&A, BTN_FINE, 0, ms + 60); ms += 100;
-        check(A.page == 1, "HOME held while a knob turns: the page stays");
-        acid1_button(&A, BTN_FINE, 1, ms); acid1_button(&A, BTN_FINE, 0, ms + 600); ms += 700;
-        check(A.page == 1, "HOME held long: the page stays");
-        press(&A, BTN_DIGI, &ms);
-        check(A.page == 2, "EDIT: the digital page");
-        press(&A, BTN_DIGI, &ms);
-        check(A.page == PAGE_DELAY, "EDIT again: the delay page");
-        press(&A, BTN_DIGI, &ms);
-        check(A.page == PAGE_HALL, "EDIT a third time: the hall page");
-        press(&A, BTN_DIGI, &ms);
-        check(A.page == 0, "EDIT a fourth time: back to the 303");
-        press(&A, BTN_DIGI, &ms); press(&A, BTN_DIGI, &ms);
+        press(&A, BTN_FX, &ms);
+        check(A.page == 1, "FX tapped: the drive page first (the chain's start)");
+        static const int ORDER[5] = { 2, PAGE_DELAY, PAGE_HALL, 3, 1 };
+        static const char *const NAME[5] = { "the digital page", "the delay page", "the hall page", "the master page",
+                                             "round to the drive page" };
+        for (int i = 0; i < 5; i++) {
+            press(&A, BTN_FX, &ms);
+            char m[64]; snprintf(m, sizeof m, "  FX again: %s", NAME[i]);
+            check(A.page == ORDER[i], m);
+        }
+        press(&A, BTN_HOME, &ms);
+        check(A.page == 0, "HOME: back to the 303");
+        press(&A, BTN_MIDI, &ms); press(&A, BTN_HOME, &ms);
+        check(A.page == 0, "HOME on the settings page: back to the 303");
+        uint8_t bl[NB], kl[27];
+        acid1_button(&A, BTN_FX, 1, ms);
+        acid1_leds(&A, ms, kl, bl);
+        int lit5 = 1;
+        for (int k = 0; k < 16; k++) lit5 &= k < 5 ? kl[acid1_white_key(k)] != LED_OFF : kl[acid1_white_key(k)] == LED_OFF;
+        check(lit5 && bl[BTN_FX] == LED_FULL, "FX held: white keys 1-5 lit, the others dark, FX lit");
+        acid1_key(&A, acid1_white_key(3), 1, ms + 20); acid1_key(&A, acid1_white_key(3), 0, ms + 40);
+        acid1_button(&A, BTN_FX, 0, ms + 60); ms += 100;
+        check(A.page == PAGE_HALL, "FX held, white key 4: the hall page (and no tap on release)");
+        press(&A, BTN_HOME, &ms); press(&A, BTN_FX, &ms);
+        check(A.page == PAGE_HALL, "HOME, then FX: the page used last");
+        acid1_button(&A, BTN_FX, 1, ms); acid1_key(&A, acid1_white_key(9), 1, ms + 20); acid1_key(&A, acid1_white_key(9), 0, ms + 40);
+        acid1_button(&A, BTN_FX, 0, ms + 60); ms += 100;
+        check(A.page == PAGE_HALL && A.step[9].flags == 0, "FX held, white key 10: nothing (no page, no step)");
+        acid1_button(&A, BTN_FX, 1, ms); acid1_key(&A, acid1_white_key(2), 1, ms + 20); acid1_key(&A, acid1_white_key(2), 0, ms + 40);
+        acid1_button(&A, BTN_FX, 0, ms + 60); ms += 100;
+        check(A.page == PAGE_DELAY, "FX held, white key 3: the delay page");
         int sq = A.p.square;
         acid1_button(&A, BTN_WAVE, 1, ms);
         check(A.fx.throw_on == 1 && !A.fx.rthrow_on && A.p.square == sq, "LFO held on the delay page: the throw, the wave untouched");
@@ -329,7 +342,7 @@ int main(void)
         check(A.fx.throw_on == 0, "  let go: the throw ends");
         acid1_encoder(&A, EN_SELECT, 1, ms); acid1_encoder(&A, EN_SELECT, 1, ms + 10); acid1_encoder(&A, EN_ALGO, 5, ms + 20); ms += 100;
         check(A.fx.sel[FXS_DTIME] == DLY_8T && A.fx.k[FX_DSEND] > 0.4f, "the delay page's Select: its time; Accent: the send");
-        press(&A, BTN_DIGI, &ms);
+        press(&A, BTN_FX, &ms);
         float send0 = A.fx.k[FX_RSEND], dec0 = A.fx.k[FX_RDECAY];
         acid1_encoder(&A, EN_SELECT, 1, ms); acid1_encoder(&A, EN_SELECT, 1, ms + 10);
         acid1_encoder(&A, EN_ALGO, 5, ms + 20); acid1_encoder(&A, EN_PRESET, -5, ms + 40); ms += 100;
@@ -341,15 +354,9 @@ int main(void)
         check(A.fx.rthrow_on == 1 && !A.fx.throw_on && A.p.square == sq, "LFO held on the hall page: the hall's throw, not the delay's");
         acid1_button(&A, BTN_WAVE, 0, ms + 300); ms += 400;
         check(A.fx.rthrow_on == 0, "  let go: it ends");
-        uint32_t t0 = ms;
-        int lit = 0, dark = 0;
-        for (uint32_t t = t0; t < t0 + 1000u; t += 10u) {
-            uint8_t bl[NB], kl[27];
-            acid1_leds(&A, t, kl, bl);
-            if (bl[BTN_DIGI]) lit++; else dark++;
-        }
-        check(lit > 15 && lit < 35 && dark > 60, "  its light: EDIT flashes twice a second, then rests");
-        press(&A, BTN_FINE, &ms);
+        press(&A, B_ARP, &ms);
+        check(A.page == PAGE_HALL, "ARP: free (nothing)");
+        press(&A, BTN_HOME, &ms);
     }
 
     /* --- REC: step -> play-in -> free play -> step; free play sounds the keys over the pattern, writes nothing --- */
@@ -425,7 +432,7 @@ int main(void)
         check(A.chain_n == 0 && A.cur == 2, "a chain of one: just a pick");
     }
 
-    /* --- the mute: HOME held on the 303's page; on at once, back on a step; the delay's echoes ring on --- */
+    /* --- the mute: EDIT held, on any page; on at once, back on a step; the delay's echoes ring on; its gates --- */
     {
         static fx_t F;
         float b[64];
@@ -438,27 +445,29 @@ int main(void)
         run_steps(&A, 2, 64, NULL, NULL);
         float pk; PEAK(40, pk);
         check(pk > 0.05f, "playing: the 303 sounds");
-        acid1_button(&A, BTN_FINE, 1, ms);
+        acid1_button(&A, BTN_MUTE, 1, ms);
         acid1_leds(&A, ms, kl, bl);
         acid1_render(&A, b, 64); acid1_render(&A, b, 64); acid1_render(&A, b, 64);   /* the 3 ms ramp */
         PEAK(200, pk);
-        check(A.muted && pk == 0.f && bl[BTN_FINE] == LED_FULL, "HOME held on the 303's page: silent within 3 ms, HOME lit");
+        check(A.muted && pk == 0.f && bl[BTN_MUTE] == LED_FULL, "EDIT held: silent within 3 ms, EDIT lit");
         check(A.running && A.page == 0, "  the sequencer runs on, the page stays");
         while ((float)(int32_t)(A.t - A.last_step_at) < 0.5f * A.step_len) acid1_render(&A, b, 64);
-        acid1_button(&A, BTN_FINE, 0, ms + 1500); ms += 1600;
+        acid1_button(&A, BTN_MUTE, 0, ms + 1500); ms += 1600;
         check(A.muted && A.unmute_pending, "  let go half way through a step: still silent, waiting for the next step");
         int64_t at = A.last_step_at;
         while (A.muted) acid1_render(&A, b, 64);
         check(A.last_step_at != at && (int32_t)(A.t - A.last_step_at) <= 64, "  back on the next step's first block");
-        acid1_button(&A, BTN_FINE, 1, ms); acid1_render(&A, b, 64);
+        acid1_button(&A, BTN_MUTE, 1, ms); acid1_render(&A, b, 64);
         at = A.last_step_at; while (A.last_step_at == at) acid1_render(&A, b, 64);   /* a step just began */
-        acid1_button(&A, BTN_FINE, 0, ms + 400); ms += 500;
+        acid1_button(&A, BTN_MUTE, 0, ms + 400); ms += 500;
         check(!A.muted && !A.unmute_pending, "  let go in a step's first third: back at once");
-        press(&A, BTN_MASTER, &ms);
-        acid1_button(&A, BTN_FINE, 1, ms);
-        check(!A.muted, "HOME pressed on an effect page: no mute");
-        acid1_button(&A, BTN_FINE, 0, ms + 50); ms += 100;
-        check(A.page == 0, "  its tap goes back to the 303");
+        acid1_button(&A, BTN_FX, 1, ms); tap(&A, acid1_white_key(2), &ms); acid1_button(&A, BTN_FX, 0, ms); ms += 50;
+        acid1_button(&A, BTN_MUTE, 1, ms); acid1_button(&A, BTN_WAVE, 1, ms + 10);
+        check(A.page == PAGE_DELAY && A.muted && A.fx.throw_on, "on the delay page: EDIT mutes too, with LFO's throw at once (the dub move)");
+        acid1_button(&A, BTN_WAVE, 0, ms + 300); acid1_button(&A, BTN_MUTE, 0, ms + 310); ms += 400;
+        while (A.muted) acid1_render(&A, b, 64);
+        check(A.page == PAGE_DELAY && !A.fx.throw_on, "  both let go: the page stays");
+        press(&A, BTN_HOME, &ms);
         acid1_midi_msg(&A, 0xB0, 27, 127, ms);
         check(A.muted, "CC 27 at 127: muted");
         acid1_midi_msg(&A, 0xB0, 27, 0, ms + 10);
@@ -466,22 +475,78 @@ int main(void)
         /* with the delay on, the echoes ring on through the mute; without it, silence */
         A.fx.sel[FXS_DTIME] = DLY_8D; A.fx.k[FX_DSEND] = 1.f; A.fx.k[FX_DFB] = 0.6f;
         PEAK(400, pk);
-        acid1_button(&A, BTN_FINE, 1, ms);
+        acid1_button(&A, BTN_MUTE, 1, ms);
         PEAK(4, pk);
         float echoes; PEAK(150, echoes);
         check(echoes > 0.02f, "the delay on: muted, the echoes ring on");
-        acid1_button(&A, BTN_FINE, 0, ms + 3000); ms += 3100;
+        acid1_button(&A, BTN_MUTE, 0, ms + 3000); ms += 3100;
         while (A.muted) acid1_render(&A, b, 64);
         A.fx.sel[FXS_DTIME] = DLY_OFF;
         PEAK(400, pk);
-        acid1_button(&A, BTN_FINE, 1, ms);
+        acid1_button(&A, BTN_MUTE, 1, ms);
         PEAK(4, pk);
         PEAK(150, pk);
         check(pk < 1e-4f, "the delay off: muted is silent");
-        acid1_button(&A, BTN_FINE, 0, ms + 3000); ms += 3100;
+        acid1_button(&A, BTN_MUTE, 0, ms + 3000); ms += 3100;
+        while (A.muted) acid1_render(&A, b, 64);
+
+        /* the gates: SELECT while EDIT is held. The 303 heard only where the gate is open, on the bar's grid */
+        float spd = A.kv[KN_SPEED];
+        acid1_button(&A, BTN_MUTE, 1, ms);
+        check(A.gate == 0, "EDIT pressed: the plain mute first");
+        acid1_encoder(&A, EN_SELECT, 1, ms + 10); acid1_encoder(&A, EN_SELECT, 1, ms + 20);
+        check(A.gate == 2 && !strcmp(acid1_gate_name[A.gate], "1/4") && A.kv[KN_SPEED] == spd,
+              "  SELECT 2 clicks: the 1/4 gate (the knob speed untouched)");
+        for (int g = 2; g <= 3; g++) {                    /* 1/4: each beat's first half; OFFBEAT: its second */
+            A.gate = g;
+            double e_open = 0.0, e_shut = 0.0; int n_open = 0, n_shut = 0;
+            for (int blk = 0; blk < 16 * 40; blk++) {
+                float p0 = acid1_gate_pos(&A);
+                acid1_render(&A, b, 64);
+                float p1 = p0 + 64.f / A.step_len, m = 0.f;
+                for (int i = 0; i < 64; i++) m = fmaxf(m, fabsf(b[i]));
+                /* blocks well inside one part of the gate (clear of the 2 ms ramps and the step's edge) */
+                float q0 = p0 - 0.12f, q1 = p1 + 0.12f;
+                int o0 = acid1_gate_open(g, q0 < 0.f ? q0 + 16.f : q0), o1 = acid1_gate_open(g, q1 >= 16.f ? q1 - 16.f : q1);
+                int om = acid1_gate_open(g, p0);
+                if (o0 == om && o1 == om && p1 < 16.f) { if (om) { e_open += m; n_open++; } else { e_shut += m; n_shut++; } }
+            }
+            char msg[120];
+            snprintf(msg, sizeof msg, "  the %s gate: open %.3f on average, shut %.5f (%d and %d blocks)", acid1_gate_name[g],
+                     n_open ? e_open / n_open : 0.0, n_shut ? e_shut / n_shut : 0.0, n_open, n_shut);
+            check(n_open > 40 && n_shut > 40 && e_open / n_open > 0.02 && e_shut / n_shut < 1e-4, msg);
+        }
+        A.gate = 7;
+        int cut_lit = 0, open_dark = 0, n_l = 0;
+        for (int blk = 0; blk < 400; blk++) {
+            acid1_render(&A, b, 64);
+            acid1_leds(&A, ms, kl, bl);
+            float p = acid1_gate_pos(&A), f = p - floorf(p);
+            if (f > 0.1f && f < 0.6f) { n_l++; if (acid1_gate_open(7, p)) open_dark += bl[BTN_MUTE] == LED_OFF; else cut_lit += bl[BTN_MUTE] == LED_FULL; }
+        }
+        check(cut_lit + open_dark == n_l && n_l > 50, "  EDIT's light follows the TRANCE gate: lit where it cuts");
+        acid1_midi_msg(&A, 0xB0, 27, 127, ms + 30);
+        PEAK(4, pk); PEAK(100, pk);
+        check(pk < 1e-4f, "  CC 27 on meanwhile: plain silence wins");
+        acid1_midi_msg(&A, 0xB0, 27, 0, ms + 40);
+        while ((float)(int32_t)(A.t - A.last_step_at) < 0.5f * A.step_len) acid1_render(&A, b, 64);
+        acid1_button(&A, BTN_MUTE, 0, ms + 2000); ms += 2100;
+        check(A.muted && A.unmute_pending && A.gate == 7, "  let go half way through a step: the gate runs on to the next step");
+        while (A.muted) acid1_render(&A, b, 64);
+        PEAK(20, pk);
+        check(pk > 0.02f && A.mute_g == 1.f, "  then the 303 whole again");
+        acid1_button(&A, BTN_MUTE, 1, ms);
+        check(A.gate == 0 && A.muted, "  pressed again: the plain mute again");
+        acid1_button(&A, BTN_MUTE, 0, ms + 100); ms += 200;
         press(&A, B_PLAY, &ms);
         acid1_render(&A, b, 64);
         check(!A.muted, "stopped: nothing left muted");
+        acid1_button(&A, BTN_MUTE, 1, ms); acid1_encoder(&A, EN_SELECT, 5, ms + 10);
+        float g0 = A.gate_pos; PEAK(100, pk);
+        check(A.gate == 1 && A.gate_pos != g0, "stopped: a gate still runs on the tempo (its own clock)");
+        acid1_button(&A, BTN_MUTE, 0, ms + 100); ms += 200;
+        acid1_render(&A, b, 64);
+        check(!A.muted, "  let go: at once (no step to wait for)");
     }
 
     /* --- the tuning knob: on a grid of cents, back in place after the ends and a change of speed --- */
@@ -527,7 +592,7 @@ int main(void)
         check(A.fx.throw_on, "CC 26 at 127: the throw");
         press(&A, BTN_WAVE, &ms);                                     /* LFO tapped on the 303's page: the wave */
         check(A.fx.throw_on, "  LFO tapped meanwhile: the throw stays (the CC still holds it)");
-        press(&A, BTN_DIGI, &ms); press(&A, BTN_DIGI, &ms);
+        acid1_button(&A, BTN_FX, 1, ms); tap(&A, acid1_white_key(2), &ms); acid1_button(&A, BTN_FX, 0, ms); ms += 50;
         acid1_button(&A, BTN_WAVE, 1, ms); acid1_midi_msg(&A, 0xB0, 26, 0, ms + 10);
         check(A.fx.throw_on, "  on the delay page LFO held, the CC let go: the throw stays (LFO holds it)");
         acid1_button(&A, BTN_WAVE, 0, ms + 50); ms += 100;

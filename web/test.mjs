@@ -57,29 +57,34 @@ T = 7800; check(e.screen() !== null, 'back to the meters after 1.5 s');
   e.render(new Float32Array(48000)); const mo = e.midiOut() || [];
   check(mo[0] === 0xFA && mo.filter(b => b === 0xF8).length > 40, 'on its own clock: START, then 24 ticks a beat out');
 }
-{ // the channel strip: Strip (ENV, 2) opens its page; Select picks the RAT; the knobs there move the strip's
+const WK = [0, 2, 4, 6, 7];                   // white keys 1-5 (acid1.c's WHITE_KEY)
+const tapBtn = (e, l) => { e.handle({ t: 'btn', l, d: 1 }); e.handle({ t: 'btn', l, d: 0 }); };
+const fxPage = (e, w) => {                    // FX (0) held, white key w + 1: that effect page
+  e.handle({ t: 'btn', l: 0, d: 1 }); e.handle({ t: 'key', k: WK[w], d: 1 }); e.handle({ t: 'key', k: WK[w], d: 0 }); e.handle({ t: 'btn', l: 0, d: 0 });
+};
+{ // the channel strip: FX (0) opens the drive page first; Select picks the RAT; the knobs there move the strip's
   const { e } = await demo(48000, 2);
-  T = 7000; e.handle({ t: 'btn', l: 2, d: 1 }); e.handle({ t: 'btn', l: 2, d: 0 });
+  T = 7000; tapBtn(e, 0);
   e.handle({ t: 'enc', r: 0, c: 1 }); T = 7100; e.handle({ t: 'enc', r: 3, c: 8 });
   let s = e.status();
-  check(s.page === 1 && s.fsel[0] === 1 && s.fk[2] > 0.5 && Math.abs(s.k[3] - 0.477) < 1e-6, 'Strip: its page, the RAT on, Drive moved, Cutoff untouched');
+  check(s.page === 1 && s.fsel[0] === 1 && s.fk[2] > 0.5 && Math.abs(s.k[3] - 0.477) < 1e-6, 'FX: the drive page, the RAT on, Drive moved, Cutoff untouched');
   e.handle({ t: 'fxk', i: 0, v: 0.8 });
   const o = new Float32Array(48000 * 2); e.render(o);
   let p2 = 0; for (const v of o) p2 = Math.max(p2, Math.abs(v));
   check(o.every(Number.isFinite) && p2 > 0.3 && p2 <= 3.41, `RAT into a hot BX channel: finite, peak ${p2.toFixed(2)} (limiter at 3.4)`);
   const sc = e.screen();
   check(sc && sc.some(v => v !== 0), 'the strip page draws');
-  T = 8000; e.handle({ t: 'btn', l: 2, d: 1 }); e.handle({ t: 'btn', l: 2, d: 0 });
-  check(e.status().page === 0, 'Strip again: back to the 303');
-  // the digital page (EDIT, 4) and the master page (ARP, 8)
-  T = 9000; e.handle({ t: 'btn', l: 4, d: 1 }); e.handle({ t: 'btn', l: 4, d: 0 });
+  T = 8000; tapBtn(e, 6);
+  check(e.status().page === 0, 'Home (6): back to the 303');
+  // FX again opens the page used last; FX on a page moves on: digital, then (FX + key 5) master
+  T = 9000; tapBtn(e, 0); tapBtn(e, 0);
   e.handle({ t: 'enc', r: 0, c: 1 }); e.handle({ t: 'fxk', i: 6, v: 0.7 }); e.handle({ t: 'fxk', i: 8, v: 0.2 });
   s = e.status();
-  check(s.page === 2 && s.fsel[1] === 1 && s.fk.length === 30 && s.fsel.length === 5, 'Digital: its page, the phaser on, 30 effect knobs, 5 choices');
-  T = 9100; e.handle({ t: 'btn', l: 8, d: 1 }); e.handle({ t: 'btn', l: 8, d: 0 });
+  check(s.page === 2 && s.fsel[1] === 1 && s.fk.length === 30 && s.fsel.length === 5, 'FX twice: the drive page again, then digital, the phaser on; 30 effect knobs, 5 choices');
+  T = 9100; fxPage(e, 4);
   e.handle({ t: 'enc', r: 0, c: 1 }); e.handle({ t: 'fxk', i: 12, v: 0.8 }); e.handle({ t: 'fxk', i: 13, v: 0.8 });
   s = e.status();
-  check(s.page === 3 && s.fsel[2] === 1, 'Master: its page, the pump on every beat');
+  check(s.page === 3 && s.fsel[2] === 1, 'FX held, white key 5: the master page, the pump on every beat');
   const o2 = new Float32Array(48000 * 2); e.render(o2);
   let p3 = 0; for (const v of o2) p3 = Math.max(p3, Math.abs(v));
   check(o2.every(Number.isFinite) && p3 > 0.1 && p3 <= 3.41, `everything on at once: finite, peak ${p3.toFixed(2)}`);
@@ -89,30 +94,45 @@ T = 7800; check(e.screen() !== null, 'back to the meters after 1.5 s');
   s = e.status();
   check(s.page === 4 && s.character > 0 && Math.abs(s.k[3] - 0.477) < 1e-6, `Settings: its page, Character ${s.character.toFixed(2)}, cutoff untouched`);
 }
-{ // the delay: Digital twice opens its page; Select picks a time; the echoes come a dotted eighth later
+{ // the delay: FX + key 3 opens its page; Select picks a time; Wave held throws, Mute (4) held with it cuts the 303
   const { e } = await demo(48000, 4);
-  T = 7000; e.handle({ t: 'btn', l: 4, d: 1 }); e.handle({ t: 'btn', l: 4, d: 0 });
-  T = 7100; e.handle({ t: 'btn', l: 4, d: 1 }); e.handle({ t: 'btn', l: 4, d: 0 });
+  T = 7000; fxPage(e, 2);
   for (let i = 0; i < 4; i++) e.handle({ t: 'enc', r: 0, c: 1 });   // a click a choice
   let s = e.status();
-  check(s.page === 5 && s.fsel[3] === 4, `Digital twice: the delay page, its time 3/16 (${s.fsel[3]})`);
+  check(s.page === 5 && s.fsel[3] === 4, `FX + key 3: the delay page, its time 3/16 (${s.fsel[3]})`);
   const o = new Float32Array(48000 * 2); e.render(o);
   let pk = 0; for (const v of o) pk = Math.max(pk, Math.abs(v));
   check(o.every(Number.isFinite) && pk <= 3.41, `the delay on: finite, peak ${pk.toFixed(2)}`);
-  T = 8000; e.handle({ t: 'btn', l: 3, d: 1 }); s = e.status(); T = 8300; e.handle({ t: 'btn', l: 3, d: 0 });
-  check(s.page === 5 && s.sq === 0, 'Wave held on the delay page: a throw, the wave untouched');
-  T = 9000; e.handle({ t: 'btn', l: 6, d: 1 }); T = 9100; e.handle({ t: 'btn', l: 6, d: 0 });
-  check(e.status().page === 0, 'Home tapped: back to the 303');
-  T = 9200; e.handle({ t: 'btn', l: 6, d: 1 }); T = 9210; e.handle({ t: 'enc', r: 3, c: 2 }); T = 9300; e.handle({ t: 'btn', l: 8, d: 1 }); e.handle({ t: 'btn', l: 8, d: 0 }); T = 9320; e.handle({ t: 'btn', l: 6, d: 0 });
-  check(e.status().page === 3, 'Home held while a knob turns: no jump back on release');
+  T = 8000; e.handle({ t: 'btn', l: 3, d: 1 }); e.handle({ t: 'btn', l: 4, d: 1 }); s = e.status();
+  check(s.page === 5 && s.sq === 0 && s.mute === 1, 'Wave and Mute held on the delay page: a throw and the mute, the wave untouched');
+  T = 8300; e.handle({ t: 'btn', l: 3, d: 0 }); e.handle({ t: 'btn', l: 4, d: 0 });
+  T = 9000; tapBtn(e, 6);
+  check(e.status().page === 0, 'Home: back to the 303');
 }
-{ // the hall: Digital three times opens its page; Select picks the size; it rings on after the pattern stops
+{ // the mute's gate: Mute held, Select turned; the 303 comes and goes on the grid, the hall fills the gaps
   const { e } = await demo(48000, 4);
-  for (let i = 0; i < 3; i++) { T = 7000 + 100 * i; e.handle({ t: 'btn', l: 4, d: 1 }); e.handle({ t: 'btn', l: 4, d: 0 }); }
+  T = 7000; e.handle({ t: 'btn', l: 4, d: 1 });
+  for (let i = 0; i < 2; i++) e.handle({ t: 'enc', r: 0, c: 1 });   // 1/2, then 1/4
+  let s = e.status();
+  check(s.mute === 1 && s.gate === 2 && s.page === 0, `Mute held, Select twice: the 1/4 gate (${s.gate}), on the 303's page`);
+  const o = new Float32Array(48000); e.render(o);
+  let pk = 0; for (const v of o) pk = Math.max(pk, Math.abs(v));
+  check(o.every(Number.isFinite) && pk > 0.05, `gated: still sounding in its open parts (peak ${pk.toFixed(2)})`);
+  T = 7500; e.handle({ t: 'btn', l: 4, d: 0 });
+  e.render(new Float32Array(9600));
+  s = e.status();
+  check(s.mute === 0, 'Mute let go: the gate ends on the next step');
+  T = 7600; e.handle({ t: 'btn', l: 4, d: 1 }); s = e.status();
+  check(s.gate === 0, '  pressed again: a plain mute');
+  T = 7700; e.handle({ t: 'btn', l: 4, d: 0 });
+}
+{ // the hall: FX on the delay page moves on to it; Select picks the size; it rings on after the pattern stops
+  const { e } = await demo(48000, 4);
+  T = 7000; fxPage(e, 2); T = 7100; tapBtn(e, 0);
   e.handle({ t: 'enc', r: 0, c: 1 }); e.handle({ t: 'enc', r: 0, c: 1 });   // off, room, hall
   T = 7400; e.handle({ t: 'enc', r: 2, c: 10 });                            // Tuning: a longer decay
   let s = e.status();
-  check(s.page === 6 && s.fsel[4] === 2 && s.fsel[3] === 0 && s.fk[25] > 0.5, `Digital three times: the hall page, a hall (${s.fsel[4]}), decay up, the delay still off`);
+  check(s.page === 6 && s.fsel[4] === 2 && s.fsel[3] === 0 && s.fk[25] > 0.5, `FX on the delay page: the hall page, a hall (${s.fsel[4]}), decay up, the delay still off`);
   const o = new Float32Array(48000 * 2); e.render(o);
   let pk = 0; for (const v of o) pk = Math.max(pk, Math.abs(v));
   check(o.every(Number.isFinite) && pk <= 3.41, `the hall on: finite, peak ${pk.toFixed(2)}`);
@@ -124,8 +144,8 @@ T = 7800; check(e.screen() !== null, 'back to the meters after 1.5 s');
   check(tail > 0.005, `stopped: the hall rings on (peak ${tail.toFixed(3)} 0.1 s later)`);
   T = 8200; e.handle({ t: 'btn', l: 3, d: 1 }); s = e.status(); T = 8500; e.handle({ t: 'btn', l: 3, d: 0 });
   check(s.page === 6 && s.sq === 0, 'Wave held on the hall page: its throw, the wave untouched');
-  T = 9000; e.handle({ t: 'btn', l: 4, d: 1 }); e.handle({ t: 'btn', l: 4, d: 0 });
-  check(e.status().page === 0, 'Digital a fourth time: back to the 303');
+  T = 9000; tapBtn(e, 0);
+  check(e.status().page === 3, 'FX on the hall page: the master page next');
 }
 const again = (await demo(48000, 4)).out;
 check(again.every((v, i) => v === out[i]), 'two renders of the demo are identical');

@@ -30,7 +30,8 @@ EXPORT(pos) int w_pos(void) { return A.running ? A.pos : -1; }
 EXPORT(running) int w_running(void) { return A.running; }
 EXPORT(playin) int w_playin(void) { return A.playin; }
 EXPORT(square) int w_square(void) { return A.p.square; }
-EXPORT(fine) int w_fine(void) { return A.fine; }
+EXPORT(muting) int w_muting(void) { return A.mute_btn; }
+EXPORT(gate) int w_gate(void) { return A.gate; }
 EXPORT(held_step) int w_held_step(void) { return A.held_step; }
 EXPORT(write_pos) int w_write_pos(void) { return A.write_pos; }
 EXPORT(entry_oct) int w_entry_oct(void) { return A.entry_oct; }

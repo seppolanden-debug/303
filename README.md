@@ -70,8 +70,13 @@ rate), so the same code can be full-weight on a computer and lean on the FM-1.
 | OCT- / OCT+ | the 303's down / up for a held step, or the octave the keys play in (play-in, free play) |
 | PLAY | run / stop; held while turning a knob: tempo |
 | REC | step mode, then play-in mode (lit), then free play (a slow blink), then step mode again |
-| HOME | on the 303's page, held: the mute (see below); on the other pages, a tap goes back to the 303's page |
+| ENV / SEL | accent / slide: held, the steps pressed get that mark (see below) |
+| FX | the effect pages: a tap opens the one used last, each tap after that the next; held, white key 1-5: drive, digital, delay, hall, master |
+| HOME | back to the 303's page |
+| EDIT | the mute, held, on any page; SELECT turned while it is held: a trance gate (see below) |
 | LFO | saw / square; on the settings page OSC START; on the delay and hall pages, held: that page's throw |
+| GLO | the settings page; held, a white key: the MIDI channel |
+| ARP | free |
 | SEQ | patterns: held, the white keys pick one of 16 (it starts after the current pattern's last step), copy one onto another (hold the first, press the second); a step held, then SEQ: the pattern ends there; SEQ held, OCT- / OCT+: a step shorter / longer |
 
 Patterns are 1 to 16 steps long; steps past the end keep their notes. A slide on the last step carries
@@ -138,17 +143,27 @@ decay on 75. A Digitakt's MIDI track sends notes, velocity and length (a trig lo
 overlaps the next: a slide), eight CCs of your choice (its LFO can move one), and Program Change when its
 pattern changes (SETTINGS > MIDI CONFIG > SYNC: PROG CH SEND, with PROG CHG OUT on ACID-1's channel).
 
-Accent and slide can also be set directly: hold ACCENT (or SLIDE, or both) and press steps to toggle
+Accent and slide can also be set directly: hold ACCENT (ENV) or SLIDE (SEL), or both, and press steps to toggle
 that mark; a held step takes it from a press of the button. While either is held, the step lights show
 that layer only. In play-in mode, a note played with ACCENT or SLIDE held gets the mark; a press on its
 own marks the note just played.
 
-The mute: hold HOME on the 303's page and the 303 goes silent within 3 ms, before the strip, so the sequencer
-keeps running (in time with a clock it follows) and a delay's echoes ring on and fade. Let go and it comes back
-at the start of the next step, a clean note's attack, or at once if let go in the first third of a step (a hair
-late on the one still lands on it). HOME is lit while muted and blinks while it waits for the step; the top
-line says MUTE. CC 27 at 64 and up mutes too, and back below 64 unmutes at once (a sequencer's trig is on
-time). Fine moves come from the knob speed (SELECT): at its slowest a sweep takes 1024 clicks. Tuning moves
+The mute: hold EDIT, on any page, and the 303 goes silent within 3 ms, before the strip, so the sequencer
+keeps running (in time with a clock it follows) and the delay's echoes and the hall ring on and fade. Let go and
+it comes back at the start of the next step, a clean note's attack, or at once if let go in the first third of a
+step (a hair late on the one still lands on it). EDIT is lit while muted and blinks while it waits for the step;
+the top line says MUTE. EDIT sits beside LFO, so on the delay or hall page both can be held: the last note thrown
+into the echoes and the 303 cut at the same moment. CC 27 at 64 and up mutes too, and back below 64 unmutes at
+once (a sequencer's trig is on time).
+
+Its gates (5 Dec 2026): turn SELECT while EDIT is held and the mute becomes a trance gate, the 303 let through
+only on parts of each bar, counted from PLAY (or on the tempo from the press, when stopped): 1/2, 1/4, offbeat,
+dotted 1/8, 1/8, 1/8 triplet, a trance pattern (x.xx.xx.x.xx.xx., each three quarters of its step), 1/16 and
+1/32, sparse to dense, so turning on builds. Its edges are 2 ms ramps. The top line draws the gate across the
+bar with a playhead, and EDIT's light is lit where it cuts. Let go and the gate runs on to the next step (or
+stops at once in a step's first third), then the 303 is whole again; each press starts as a plain mute. The
+gate comes before the strip, so the delay and the hall fill its gaps. CC 27 always mutes plainly, and wins over
+a gate. Fine moves come from the knob speed (SELECT): at its slowest a sweep takes 1024 clicks. Tuning moves
 on a grid of cents that divides the octave, its step set by the knob speed (1, 2, 5, 10, 25, 50 cents, a
 semitone), a fast turn whole steps of it, so it always lands back on the grid. The settings page's top line also shows the battery, three bars as the
 stock firmware reads it (amber when empty), or USB when a computer powers the unit.
@@ -261,7 +276,7 @@ play, MIDI notes and a delay ringing out all sound with it stopped (until 5 Dec 
 The late blocks an erase itself causes are not counted in XRUN, which is for dropouts that are heard. A delay
 fed back past 100 % never goes quiet on its own: the save waits until it is turned down.
 
-The effect pages run on the FM-1 too (ENV, EDIT, ARP). The render runs in the audio interrupt, so blocks past
+The effect pages run on the FM-1 too (FX). The render runs in the audio interrupt, so blocks past
 92 % of their slot would starve the screen and the buttons: two in a row turn the strip's oversampled part off
 (the pedal, the trim, the tilt) and count it as G. Until 5 Dec 2026 one was enough, and pressing SAVE to measure
 tripped it in the middle of a loud pattern, most likely on the profiler's first block (its code not yet in the
@@ -309,13 +324,16 @@ need the same headroom.
 
 `core/fx.c` is what a 303 goes through, in patch order: a pedal and a mixer channel (the drive page), a
 crusher, a DJ filter and a phaser or flanger (the digital page), a dub delay (the delay page), a hall
-(the hall page), a compressor, a pump and the output (the master page), then a limiter. ENV, EDIT and ARP
-(Drive, Digital and Master on the page; E, D and C on the computer) switch the knobs to a page; EDIT again
-opens the delay, and a third time the hall;
-the same button again, or a tap on HOME (Shift on the computer), goes back to the 303. PLAY, the keys and
-the patterns work on every page.
+(the hall page), a compressor, a pump and the output (the master page), then a limiter. FX (F on the
+computer) switches the knobs to the effects: its first tap opens the page used last, each tap after that the
+next, in the signal's order; held, white keys 1-5 jump to drive, digital, delay, hall and master (they light,
+and the screen lists the pages with what each is doing). HOME (H on the computer) goes back to the 303. Until
+5 Dec 2026 ENV, EDIT and ARP had a page each (EDIT twice the delay, three times the hall), FX was the accent and
+a held HOME the mute, on the 303's page only; the label printed on FX now says what it does, EDIT is free for a
+mute that works on every page, beside LFO's throw, and ARP is free. PLAY, the keys and the patterns work on
+every page.
 
-| FM-1 control | Drive (ENV) | Digital (EDIT) | Delay (EDIT twice) | Hall (EDIT three times) | Master (ARP) |
+| FM-1 control | Drive (FX + key 1) | Digital (key 2) | Delay (key 3) | Hall (key 4) | Master (key 5) |
 | --- | --- | --- | --- | --- | --- |
 | SELECT | pedal: off, RAT | modulation: off, phaser, flanger | time: off, 1/16, 1/8T, 1/8, 3/16, 1/4, 3/8, 1/2 | size: off, room, hall | pump: off, every 1/4, 1/8, 1/2 note |
 | ALGORITHM | BX gain, 0 to +40 dB | crush bits, 16 to 2 | send | send | compression: threshold 0 to -30 dB, with make-up |

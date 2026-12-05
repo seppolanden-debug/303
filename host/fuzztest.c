@@ -26,7 +26,7 @@ static void bad(const char *what, long ev)
     fails++;
 }
 
-static void check_state(long ev, int home_held)
+static void check_state(long ev, int mute_held)
 {
     const acid1_t *a = &A;
     if (a->cur < 0 || a->cur >= NPAT) bad("cur out of range", ev);
@@ -59,8 +59,13 @@ static void check_state(long ev, int home_held)
     if (!a->ext && !(a->bpm >= 40.f && a->bpm <= 300.f)) bad("tempo out of range on the internal clock", ev);
     if (!(a->bpm > 0.f && isfinite(a->bpm) && a->step_len > 0.f && isfinite(a->step_len))) bad("tempo not finite", ev);
     if (!(a->mute_g >= 0.f && a->mute_g <= 1.f)) bad("mute gain out of 0..1", ev);
-    if (a->muted && !a->mute_home && !a->mute_cc && !a->unmute_pending) bad("muted with nothing holding it", ev);
-    if (a->mute_home && !home_held) bad("mute_home with HOME up", ev);
+    if (a->muted && !a->mute_btn && !a->mute_cc && !a->unmute_pending) bad("muted with nothing holding it", ev);
+    if (a->mute_btn && !mute_held) bad("mute_btn with EDIT up", ev);
+    if (a->gate < 0 || a->gate >= NGATE) bad("gate out of range", ev);
+    if (!(a->gate_pos >= 0.f && a->gate_pos < 16.f)) bad("the gate's position outside the bar", ev);
+    { float gp = acid1_gate_pos(a); if (!(gp >= 0.f && gp < 16.f)) bad("the gate's position now outside the bar", ev); }
+    if (a->fx_last != 1 && a->fx_last != 2 && a->fx_last != 3 && a->fx_last != PAGE_DELAY && a->fx_last != PAGE_HALL)
+        bad("the last effect page not one", ev);
     if (a->fx.throw_on != (a->throw_btn || a->throw_cc)) bad("the throw not its sources' sum", ev);
     if (a->fx.rthrow_on != (a->rthrow_btn || a->rthrow_cc)) bad("the hall's throw not its sources' sum", ev);
     if (a->throw_btn && a->rthrow_btn) bad("both throws held by one button", ev);
@@ -129,7 +134,7 @@ int main(int argc, char **argv)
                 uint8_t mo[64]; acid1_midi_out(&A, mo, (int)sizeof mo);
                 last_ev = "render";
             }
-            check_state(ev, btn_dn[BTN_FINE]);
+            check_state(ev, btn_dn[BTN_MUTE]);
             if (rnd(50) == 0) {                      /* the lights and the screen, now and then */
                 uint8_t kl[27], bl[NB];
                 acid1_leds(&A, now, kl, bl);
