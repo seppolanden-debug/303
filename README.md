@@ -195,7 +195,9 @@ make demo     # 16 bars with knob moves: build/acid1_demo.wav
 `firmware/` builds ACID-1 for the FM-1 on X0X's hardware layer (see `firmware/BUILDING.md`). Every push
 to main builds the package on GitHub and puts it on the web installer:
 https://seppolanden-debug.github.io/303/ (Chrome or Edge, the FM-1 on USB). The page can also put
-M-VAVE's stock firmware back. It runs on a real FM-1 (3 Dec 2026: CPU 54 %, PEAK 57 % with the 303 alone).
+M-VAVE's stock firmware back. An Android phone with Chrome and a charged battery is a good place to flash
+from: it rides through a power cut that would stop a desktop half way, and it has flashed every build since
+the first. It runs on a real FM-1 (3 Dec 2026: CPU 54 %, PEAK 57 % with the 303 alone).
 Hold SAVE to see the load on the top line: CPU (the render's share of its time, smoothed), PEAK (the worst
 block since the last look), XRUN (late blocks since boot) and G (the strip's guard, below).
 
