@@ -318,15 +318,37 @@ int main(void)
         press(&A, BTN_DIGI, &ms);
         check(A.page == PAGE_DELAY, "EDIT again: the delay page");
         press(&A, BTN_DIGI, &ms);
-        check(A.page == 0, "EDIT a third time: back to the 303");
+        check(A.page == PAGE_HALL, "EDIT a third time: the hall page");
+        press(&A, BTN_DIGI, &ms);
+        check(A.page == 0, "EDIT a fourth time: back to the 303");
         press(&A, BTN_DIGI, &ms); press(&A, BTN_DIGI, &ms);
         int sq = A.p.square;
         acid1_button(&A, BTN_WAVE, 1, ms);
-        check(A.fx.throw_on == 1 && A.p.square == sq, "LFO held on the delay page: the throw, the wave untouched");
+        check(A.fx.throw_on == 1 && !A.fx.rthrow_on && A.p.square == sq, "LFO held on the delay page: the throw, the wave untouched");
         acid1_button(&A, BTN_WAVE, 0, ms + 300); ms += 400;
         check(A.fx.throw_on == 0, "  let go: the throw ends");
         acid1_encoder(&A, EN_SELECT, 1, ms); acid1_encoder(&A, EN_SELECT, 1, ms + 10); acid1_encoder(&A, EN_ALGO, 5, ms + 20); ms += 100;
         check(A.fx.sel[FXS_DTIME] == DLY_8T && A.fx.k[FX_DSEND] > 0.4f, "the delay page's Select: its time; Accent: the send");
+        press(&A, BTN_DIGI, &ms);
+        float send0 = A.fx.k[FX_RSEND], dec0 = A.fx.k[FX_RDECAY];
+        acid1_encoder(&A, EN_SELECT, 1, ms); acid1_encoder(&A, EN_SELECT, 1, ms + 10);
+        acid1_encoder(&A, EN_ALGO, 5, ms + 20); acid1_encoder(&A, EN_PRESET, -5, ms + 40); ms += 100;
+        check(A.page == PAGE_HALL && A.fx.sel[FXS_RSIZE] == REV_HALL && A.fx.k[FX_RSEND] > send0 && A.fx.k[FX_RDECAY] < dec0,
+              "the hall page's Select: its size; Accent: the send; Tuning: the decay");
+        check(A.fx.sel[FXS_DTIME] == DLY_8T, "  the delay's time untouched");
+        sq = A.p.square;
+        acid1_button(&A, BTN_WAVE, 1, ms);
+        check(A.fx.rthrow_on == 1 && !A.fx.throw_on && A.p.square == sq, "LFO held on the hall page: the hall's throw, not the delay's");
+        acid1_button(&A, BTN_WAVE, 0, ms + 300); ms += 400;
+        check(A.fx.rthrow_on == 0, "  let go: it ends");
+        uint32_t t0 = ms;
+        int lit = 0, dark = 0;
+        for (uint32_t t = t0; t < t0 + 1000u; t += 10u) {
+            uint8_t bl[NB], kl[27];
+            acid1_leds(&A, t, kl, bl);
+            if (bl[BTN_DIGI]) lit++; else dark++;
+        }
+        check(lit > 15 && lit < 35 && dark > 60, "  its light: EDIT flashes twice a second, then rests");
         press(&A, BTN_FINE, &ms);
     }
 
@@ -519,6 +541,7 @@ int main(void)
         acid1_init(&A, 44100.f, &Q); A.no_preview = 1;
         fx_init(&F, 44100.f); A.strip = strip_cb; A.strip_state = &F;
         A.fx.pedal = PEDAL_RAT; A.fx.sel[FXS_MOD] = MOD_FLANGER; A.fx.sel[FXS_DTIME] = DLY_8D; A.fx.k[FX_COMP] = 0.6f; A.fx.k[FX_DJF] = 0.3f;
+        A.fx.sel[FXS_RSIZE] = REV_HALL; A.fx.k[FX_RDECAY] = 1.f; A.fx.k[FX_RSEND] = 0.6f;   /* the longest hall */
         fill(&A, 0, 36); A.kv[KN_RESO] = 0.9f;
         press(&A, B_PLAY, &ms);
         for (int i = 0; i < 44100 * 3 / 64; i++) acid1_render(&A, b, 64);
@@ -528,13 +551,17 @@ int main(void)
         const float vs[] = { v->e, v->e1, v->ae, v->ae1, v->sw, v->vca, v->acv, v->acc_prev, v->o_hx1, v->o_hy1, v->o_ax1,
                              v->o_ay1, v->nt_x1, v->nt_x2, v->nt_y1, v->nt_y2, v->osc_x1, v->osc_y1, v->s[0], v->s[1], v->s[2], v->s[3], v->s[4] };
         const float fs[] = { F.hp_x, F.hp_y, F.vo, F.ih4, F.ih5, F.ih6, F.v, F.ih7, F.ih8, F.dc_x, F.dc_y, F.ls_x, F.ls_y, F.hs_x, F.hs_y,
-                             F.sv1, F.sv2, F.ph_fb, F.fl_fb, F.dl_hx, F.dl_hy, F.dl_lp, F.comp_env, A.fx.m_rat, A.fx.m_bx, A.fx.m_dly };
+                             F.sv1, F.sv2, F.ph_fb, F.fl_fb, F.dl_hx, F.dl_hy, F.dl_lp, F.comp_env, A.fx.m_rat, A.fx.m_bx, A.fx.m_dly,
+                             F.rv_hx, F.rv_hy, F.rv_ya, F.rv_yb, A.fx.m_rev };
         int dn = 0;
         for (size_t i = 0; i < sizeof vs / sizeof vs[0]; i++) dn += fpclassify(vs[i]) == FP_SUBNORMAL;
         for (size_t i = 0; i < sizeof fs / sizeof fs[0]; i++) dn += fpclassify(fs[i]) == FP_SUBNORMAL;
         for (int i = 0; i < 2 * FX_UPN; i++) dn += fpclassify(F.up[i]) == FP_SUBNORMAL;
         for (int i = 0; i < 2048; i++) dn += fpclassify(F.fl_buf[i]) == FP_SUBNORMAL;
-        check(dn == 0, "30 s of silence after the RAT, flanger and delay: no state denormal");
+        for (int i = 0; i < 8; i++) dn += (fpclassify(F.rv_lp[i]) == FP_SUBNORMAL) + (fpclassify(F.rv_dr[i]) == FP_SUBNORMAL);
+        for (int i = 0; i < FX_RV_AP; i++) dn += fpclassify(F.rv_ap[i]) == FP_SUBNORMAL;
+        check(dn == 0, "30 s of silence after the RAT, flanger, delay and a 12 s hall: no state denormal");
+        check(F.rv_idle == 0, "  and the hall has gone idle (it costs nothing in silence)");
     }
 
     printf(fails ? "%d failed\n" : "all passed\n", fails);

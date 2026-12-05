@@ -62,11 +62,13 @@ EXPORT(midi_in) void w_midi_in(int b, uint32_t ms) { acid1_midi_in(&A, (uint8_t)
 EXPORT(poll) void w_poll(uint32_t ms) { acid1_poll(&A, ms); }
 EXPORT(midi_out) int w_midi_out(void) { return acid1_midi_out(&A, mbuf, (int)sizeof mbuf); }
 EXPORT(mbuf) uint8_t *w_mbuf(void) { return mbuf; }
-/* the channel strip: its page (0-3), each page's choice (pedal, modulation, pump), its knobs (fx.h's order) */
+/* the channel strip: its page, each page's choice (pedal, modulation, pump, delay time, hall size), its knobs (fx.h's
+ * order) */
 EXPORT(page) int w_page(void) { return A.page; }
 EXPORT(pedal) int w_pedal(void) { return A.fx.pedal; }
 EXPORT(set_pedal) void w_set_pedal(int p) { if (p >= 0 && p < NPEDAL) A.fx.pedal = p; }
 EXPORT(nfx) int w_nfx(void) { return NFX; }
+EXPORT(nfxs) int w_nfxs(void) { return NFXS; }
 EXPORT(fx_sel) int w_fx_sel(int i) { return i == FXS_PEDAL ? A.fx.pedal : (i > 0 && i < NFXS) ? A.fx.sel[i] : 0; }
 EXPORT(set_fx_sel) void w_set_fx_sel(int i, int v)
 {

@@ -93,6 +93,7 @@ fuzz-san:
 	ASAN_OPTIONS=detect_leaks=0 ./build/san/fuzztest2x 200000 7 | tail -1
 	ASAN_OPTIONS=detect_leaks=0 ./build/san/fxfuzz 50000 | tail -1
 	ASAN_OPTIONS=detect_leaks=0 ./build/san/fxfuzz2x 50000 7 | tail -1
+	ASAN_OPTIONS=detect_leaks=0 ./build/san/fxfuzz 20000 9 192000 | tail -1
 
 screens: build/screenshot
 	./build/screenshot build/screens.ppm
@@ -106,6 +107,7 @@ test: build/sim build/seqtest build/fxtest build/fxtest2x build/fuzztest build/f
 	./build/fxtest2x
 	./build/fuzztest 400000
 	./build/fxfuzz 100000
+	./build/fxfuzz 20000 3 96000
 
 demo: build/sim
 	./build/sim demo build/acid1_demo.wav

@@ -50,6 +50,7 @@ static float bessel_i0(float x)
 #if FX_DIODE_TABLE
 static void diode_table(fx_t *f);
 #endif
+static void hall_init(fx_t *f);
 
 void fx_init(fx_t *f, float sr)
 {
@@ -76,6 +77,7 @@ void fx_init(fx_t *f, float sr)
 #endif
     f->lim_g = 1.f;
     f->comp_env = -120.f;
+    hall_init(f);
 #if FX_DIODE_TABLE
     diode_table(f);
 #endif
@@ -416,12 +418,180 @@ static float delay(fx_t *f, ycoef_t *y, float x, float *pk)
     int qi = (int)(q < 0.f ? q - 0.5f : q + 0.5f);
     f->dl[f->dl_w] = (int16_t)qi;
     f->dl_w = (f->dl_w + 1u) & DL_MASK;
-    if (qi > DL_QUIET || qi < -DL_QUIET) f->dl_idle = FX_DL_N; else f->dl_idle--;
+    if (qi > DL_QUIET || qi < -DL_QUIET) f->dl_idle = FX_DL_N; else if (f->dl_idle > 0) f->dl_idle--;   /* (stays at 0: no wrap) */
     float e = y->r0 * wet;
     y->s0 += y->ds; y->r0 += y->dr;
     float ae = e < 0.f ? -e : e;
     if (ae > *pk) *pk = ae;
     return x + e;
+}
+
+/* --------------------------------------------------------------------- hall --- */
+#define RV_Q 16000.f                  /* the lines' scale: 16 bits over +-2 (a little short of full scale) */
+#define RV_QUIET (3.f / RV_Q)         /* below 3 steps of the lines: silence */
+#define RV_IDLE (FX_RV_N + FX_RV_PRE) /* silent this long (half-rate samples): the hall holds only silence */
+#define RV_OUT 0.5f                   /* the lines' sum to the hall's level (LEVEL at 0 dB) */
+#define RV_H1 0.2849f                 /* the 7-tap half-band: 0.5 at its centre, these at 1 and 3 samples out */
+#define RV_H3 (-0.0349f)
+static const float RV_MS[8] = { 31.7f, 37.1f, 41.9f, 47.3f, 53.3f, 59.9f, 67.1f, 73.7f };   /* the HALL's lines */
+static const float RV_APMS[4] = { 4.771f, 3.595f, 12.735f, 9.307f };   /* the diffusers (Dattorro's, in ms) */
+static const float RV_APG[4] = { 0.75f, 0.75f, 0.625f, 0.625f };
+
+/* the lines laid out one after another, sized for this rate (lines 0 and 4 wander: room for it) */
+static void hall_init(fx_t *f)
+{
+    float hr = 0.5f * f->sr, m = 4.f * hr / 22050.f, need = 0.f, sc = 1.f;
+    int o = 0, marg = 0;
+    f->rv_m = m;
+    for (int i = 0; i < 8; i++) { need += RV_MS[i] * 0.001f * hr; marg += (i & 3) ? 2 : (int)(2.f * m) + 4; }
+    if (need + (float)marg > (float)FX_RV_N - 8.f)               /* (past 48 kHz: a smaller hall; the margins kept) */
+        sc = ((float)(FX_RV_N - marg) - 8.f) / need;
+    for (int i = 0; i < 8; i++) {
+        int L = (int)(RV_MS[i] * 0.001f * hr * sc + 0.5f);
+        f->rv_base[i] = f->rv_len[i] = L;
+        f->rv_cap[i] = L + ((i & 3) ? 2 : (int)(2.f * m) + 4);
+        f->rv_lo[i] = o; o += f->rv_cap[i];
+    }
+    need = 0.f; sc = 1.f; o = 0;
+    for (int j = 0; j < 4; j++) need += RV_APMS[j] * 0.001f * hr + 1.f;
+    if (need > (float)FX_RV_AP) sc = ((float)FX_RV_AP - 8.f) / need;
+    for (int j = 0; j < 4; j++) {
+        f->rv_apn[j] = (int)(RV_APMS[j] * 0.001f * hr * sc + 0.5f);
+        f->rv_apo[j] = o; o += f->rv_apn[j];
+    }
+    f->rv_size = REV_HALL; f->rv_gsize = -1; f->rv_gk = -1.f;
+    f->rv_pglide = 1.f - expf(-1.f / (0.05f * hr));             /* a change of PRE-DELAY glides over ~50 ms */
+}
+
+typedef struct {
+    int on;                           /* the hall runs this block */
+    float s0, ds, r0, dr;             /* the send's and the return's ramps (full rate) */
+    float ha, la, pre;                /* the low cut, the high cut, the pre-delay (half-rate samples) */
+    float wd0, wd4;                   /* how far lines 0 and 4 read past their length (the slow waves, a block) */
+} rcoef_t;
+
+static void rcoefs(fx_t *f, const fxp_t *p, int n, rcoef_t *r)
+{
+    const float *k = f->ks, sr = f->sr, hr = 0.5f * f->sr;
+    int sz = p->sel[FXS_RSIZE];
+    float s_t = sz == REV_OFF ? 0.f : p->rthrow_on ? 1.f : k[FX_RSEND];
+    float r_t = sz == REV_OFF ? 0.f : expf(fx_rlevel_db(k[FX_RLEVEL]) * 0.115129255f);
+    /* silent and fed nothing for a whole journey through it: nothing to do */
+    if (f->rv_idle <= 0 && s_t < 1e-4f && f->rv_send < 1e-4f) {
+        r->on = 0; f->rv_send = 0.f; f->rv_ret = r_t;
+        return;
+    }
+    r->on = 1;
+    if (sz != REV_OFF && sz != f->rv_size) {                     /* a new size: the lines' lengths */
+        f->rv_size = sz;
+        for (int i = 0; i < 8; i++) f->rv_len[i] = sz == REV_ROOM ? (f->rv_base[i] + 1) / 2 : f->rv_base[i];
+    }
+    if (f->rv_gsize != f->rv_size || f->rv_gk != k[FX_RDECAY]) { /* the decay gains: -60 dB in DECAY, each line */
+        float c = -6.90775528f / (fx_rdecay_s(k[FX_RDECAY]) * hr);
+        f->rv_gsize = f->rv_size; f->rv_gk = k[FX_RDECAY];
+        for (int i = 0; i < 8; i++)                              /* (with the lines' scale folded in) */
+            f->rv_gq[i] = expf(c * ((float)f->rv_len[i] + ((i & 3) ? 0.f : f->rv_m))) * (1.f / RV_Q);
+    }
+    if (n != f->rv_bn) { f->rv_bn = n; f->rv_bsm = 1.f - expf(-(float)n / (0.008f * sr)); }   /* ~8 ms ramps */
+    float s1 = f->rv_send + (s_t - f->rv_send) * f->rv_bsm, r1 = f->rv_ret + (r_t - f->rv_ret) * f->rv_bsm;
+    r->s0 = f->rv_send; r->ds = (s1 - f->rv_send) / (float)n; f->rv_send = s1;
+    r->r0 = f->rv_ret; r->dr = (r1 - f->rv_ret) / (float)n; f->rv_ret = r1;
+    r->ha = 1.f / (1.f + 6.2831853f * fx_rlow_hz(k[FX_RLOW]) / hr);
+    r->la = 1.f - expf(-6.2831853f * fx_rhigh_hz(k[FX_RHIGH]) / hr);
+    r->pre = clampf(fx_rpre_ms(k[FX_RPRE]) * 0.001f * hr, 0.f, (float)FX_RV_PRE - 2.f);
+    /* the waves (0.37 and 0.61 Hz) move a line's read point by under 0.02 samples a block: once a block will do */
+    if ((f->rv_ph1 += 0.37f * (float)n / sr) >= 1.f) f->rv_ph1 -= 1.f;
+    if ((f->rv_ph2 += 0.61f * (float)n / sr) >= 1.f) f->rv_ph2 -= 1.f;
+    r->wd0 = f->rv_m * (1.f + tri_s(f->rv_ph1)); r->wd4 = f->rv_m * (1.f + tri_s(f->rv_ph2));
+}
+
+/* 16 bits over +-2: straight up to 1, then a soft knee towards 2 (a long DECAY fed hard builds up past 1);
+ * truncated, so the last step of a tail falls to 0 */
+static inline int rv_q(float v)
+{
+    float a = v < 0.f ? -v : v;
+    if (a > 1.f) { float e = a - 1.f; a = 1.f + e / (1.f + e); v = v < 0.f ? -a : a; }
+    return (int)(v * RV_Q);
+}
+static inline float rv_tap(const fx_t *f, int i)                 /* a line's oldest sample */
+{
+    int ri = f->rv_lw[i] - f->rv_len[i];
+    if (ri < 0) ri += f->rv_cap[i];
+    return (float)f->rv_l[f->rv_lo[i] + ri];
+}
+static inline float rv_tap_w(const fx_t *f, int i, float wd)    /* the same, wd samples further (between two) */
+{
+    float d = (float)f->rv_len[i] + wd;
+    int dd = (int)d, ri = f->rv_lw[i] - dd, rj;
+    if (ri < 0) ri += f->rv_cap[i];
+    rj = ri ? ri - 1 : f->rv_cap[i] - 1;
+    const int16_t *l = f->rv_l + f->rv_lo[i];
+    return (float)l[ri] + (d - (float)dd) * (float)(l[rj] - l[ri]);
+}
+
+/* one sample of the hall at half the rate: the decimated send in, the tail out */
+static float hall_half(fx_t *f, const rcoef_t *r, float x)
+{
+    /* the low cut (two poles, 12 dB an octave: the 303's bass kept out of the tail), the pre-delay */
+    float h1 = r->ha * (f->rv_hy + x - f->rv_hx); f->rv_hx = x; f->rv_hy = h1;
+    float h = r->ha * (f->rv_hy2 + h1 - f->rv_hx2); f->rv_hx2 = h1; f->rv_hy2 = h;
+    f->rv_pre[f->rv_pw] = (int16_t)rv_q(h);
+    f->rv_pre_d += (r->pre - f->rv_pre_d) * f->rv_pglide;
+    int di = (int)f->rv_pre_d; float fr = f->rv_pre_d - (float)di;
+    uint32_t i0 = (f->rv_pw - (uint32_t)di) & (FX_RV_PRE - 1u), i1 = (i0 - 1u) & (FX_RV_PRE - 1u);
+    float a0 = (float)f->rv_pre[i0], in = (a0 + fr * ((float)f->rv_pre[i1] - a0)) * (1.f / RV_Q);
+    f->rv_pw = (f->rv_pw + 1u) & (FX_RV_PRE - 1u);
+    /* four all-pass diffusers: the input smeared into a cloud */
+    for (int j = 0; j < 4; j++) {
+        float *b = f->rv_ap + f->rv_apo[j], d = b[f->rv_apw[j]], g = RV_APG[j];
+        float u = in + g * d;
+        in = d - g * u;
+        b[f->rv_apw[j]] = u < 1e-15f && u > -1e-15f ? 0.f : u;  /* (no denormals in the cloud's tail) */
+        if (++f->rv_apw[j] >= f->rv_apn[j]) f->rv_apw[j] = 0;
+    }
+    /* the eight lines: read (0 and 4 wandering), darken and fade (the low-pass fed the faded sample) */
+    float y[8], sum = 0.f;
+    y[0] = rv_tap_w(f, 0, r->wd0);
+    y[4] = rv_tap_w(f, 4, r->wd4);
+    y[1] = rv_tap(f, 1); y[2] = rv_tap(f, 2); y[3] = rv_tap(f, 3);
+    y[5] = rv_tap(f, 5); y[6] = rv_tap(f, 6); y[7] = rv_tap(f, 7);
+    for (int i = 0; i < 8; i++) {
+        f->rv_lp[i] += r->la * (y[i] * f->rv_gq[i] - f->rv_lp[i]);
+        y[i] = f->rv_lp[i];
+        sum += y[i];
+    }
+    /* mixed (Householder: each line gets its own less a quarter of all), the input added with alternating signs */
+    float mix = -0.25f * sum, e = 0.5f * in, out = 0.f;
+    for (int i = 0; i < 8; i++) {
+        f->rv_l[f->rv_lo[i] + f->rv_lw[i]] = (int16_t)rv_q(y[i] + mix + ((i & 1) ? -e : e));
+        if (++f->rv_lw[i] >= f->rv_cap[i]) f->rv_lw[i] = 0;
+        out += (i & 1) ? -y[i] : y[i];
+    }
+    float lv = (y[0] < 0.f ? -y[0] : y[0]) + (y[3] < 0.f ? -y[3] : y[3]) + (h < 0.f ? -h : h);
+    if (lv > RV_QUIET) f->rv_idle = RV_IDLE; else if (f->rv_idle > 0) f->rv_idle--;
+    return out;
+}
+
+/* x in, x and the hall out (full rate): down by two, the hall every other sample, back up in a straight line */
+static float hall(fx_t *f, rcoef_t *r, float x, float *pk)
+{
+    f->rv_dr[f->rv_dw] = r->s0 * x;
+    f->rv_dw = (f->rv_dw + 1) & 7;
+    float o;
+    if ((f->rv_odd ^= 1)) {
+        const float *d = f->rv_dr;
+        int w = f->rv_dw;                                        /* the newest at w - 1 */
+        float xd = 0.5f * d[(w - 4) & 7] + RV_H1 * (d[(w - 3) & 7] + d[(w - 5) & 7]) + RV_H3 * (d[(w - 1) & 7] + d[(w - 7) & 7]);
+        f->rv_ya = f->rv_yb;
+        f->rv_yb = hall_half(f, r, xd);
+        o = f->rv_ya;
+    } else
+        o = 0.5f * (f->rv_ya + f->rv_yb);
+    o *= r->r0 * RV_OUT;
+    r->s0 += r->ds; r->r0 += r->dr;
+    float ao = o < 0.f ? -o : o;
+    if (ao > *pk) *pk = ao;
+    return x + o;
 }
 
 /* ------------------------------------------------------------------- master --- */
@@ -484,7 +654,8 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
     dcoef_t dc; dcoefs(f, p, &dc);
     mcoef_t mc; mcoefs(f, p, &mc);
     ycoef_t yc = { 0 }; ycoefs(f, p, n, &yc);
-    float pk_dly = 0.f;
+    rcoef_t rc = { 0 }; rcoefs(f, p, n, &rc);
+    float pk_dly = 0.f, pk_rev = 0.f;
     float beat = p->beat;
     float rel = f->lim_rel;
     /* the 4x part (the RAT, the mixer channel and the FIRs around them) only while it does something: the pedal
@@ -532,6 +703,7 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
       }
         out = digital(f, &dc, out);
         if (yc.on) out = delay(f, &yc, out, &pk_dly);
+        if (rc.on) out = hall(f, &rc, out, &pk_rev);
         if (mc.comp) out = compress(f, &mc, out, &gr_c); else f->comp_env = -120.f;
         if (mc.pump) {                                           /* the pump: down in 3 ms, back up over the rest */
             float ph = beat * mc.divs; ph -= floorf(ph);
@@ -566,6 +738,7 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
     p->m_comp = gr_c > p->m_comp * fall ? gr_c : p->m_comp * fall;
     p->m_pump = duck > p->m_pump * fall ? duck : p->m_pump * fall;
     p->m_dly = pk_dly > p->m_dly * fall ? pk_dly : p->m_dly * fall;
+    p->m_rev = pk_rev > p->m_rev * fall ? pk_rev : p->m_rev * fall;
     /* decaying states and meters below -300 dB: 0, before they turn denormal and slow every sample's maths
      * (v303.c says more). Once a block; the histories drain to exact zeros once their inputs are. */
     #define DZ(x) do { if ((x) < 1e-15f && (x) > -1e-15f) (x) = 0.f; } while (0)
@@ -574,6 +747,8 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
     DZ(f->sv1); DZ(f->sv2); DZ(f->ph_fb); DZ(f->fl_fb); DZ(f->dl_hx); DZ(f->dl_hy); DZ(f->dl_lp); DZ(f->comp_env);
     for (int j = 0; j < 4; j++) { DZ(f->ph_x[j]); DZ(f->ph_y[j]); }
     for (int j = 0; j < 2 * FX_UPN; j++) DZ(f->up[j]);
-    DZ(p->m_rat); DZ(p->m_bx); DZ(p->m_gr); DZ(p->m_comp); DZ(p->m_pump); DZ(p->m_dly);
+    for (int j = 0; j < 8; j++) { DZ(f->rv_lp[j]); DZ(f->rv_dr[j]); }
+    DZ(f->rv_hx); DZ(f->rv_hy); DZ(f->rv_hx2); DZ(f->rv_hy2); DZ(f->rv_ya); DZ(f->rv_yb);
+    DZ(p->m_rat); DZ(p->m_bx); DZ(p->m_gr); DZ(p->m_comp); DZ(p->m_pump); DZ(p->m_dly); DZ(p->m_rev);
     #undef DZ
 }

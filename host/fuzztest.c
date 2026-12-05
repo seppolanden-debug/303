@@ -36,7 +36,7 @@ static void check_state(long ev, int home_held)
     for (int i = 0; i < a->chain_n && i < 16; i++) if (a->chain[i] >= NPAT) bad("chain entry out of range", ev);
     if (a->chain_n >= 2 && (a->chain_i < 0 || a->chain_i >= a->chain_n)) bad("chain_i out of range", ev);
     if (a->chain_edit && !a->pat_down) bad("chain being made with SEQ up", ev);
-    if (a->page < 0 || a->page > PAGE_DELAY) bad("page out of range", ev);
+    if (a->page < 0 || a->page > PAGE_HALL) bad("page out of range", ev);
     if (!a->strip && acid1_fx_page(a->page) >= 0) bad("an effect page without a strip", ev);
     if (a->playin < 0 || a->playin > 2) bad("playin out of range", ev);
     if (a->playin != 2 && a->fp_down) bad("free-play keys held outside free play", ev);
@@ -62,6 +62,8 @@ static void check_state(long ev, int home_held)
     if (a->muted && !a->mute_home && !a->mute_cc && !a->unmute_pending) bad("muted with nothing holding it", ev);
     if (a->mute_home && !home_held) bad("mute_home with HOME up", ev);
     if (a->fx.throw_on != (a->throw_btn || a->throw_cc)) bad("the throw not its sources' sum", ev);
+    if (a->fx.rthrow_on != (a->rthrow_btn || a->rthrow_cc)) bad("the hall's throw not its sources' sum", ev);
+    if (a->throw_btn && a->rthrow_btn) bad("both throws held by one button", ev);
     if (a->mchan < 0 || a->mchan > 15) bad("MIDI channel out of range", ev);
     if (a->gen_scale < 0 || a->gen_scale >= NGEN) bad("scale out of range", ev);
     if (a->entry_oct < -3 || a->entry_oct > 3) bad("entry octave out of range", ev);
@@ -146,14 +148,15 @@ int main(int argc, char **argv)
         for (int b = 0; b < NB; b++) if (btn_dn[b]) acid1_button(&A, b, 0, now);
         acid1_midi_msg(&A, 0xB0 | A.mchan, 123, 0, now);          /* all notes off */
         acid1_midi_msg(&A, 0xB0 | A.mchan, 27, 0, now);           /* the mute's CC off */
-        acid1_midi_msg(&A, 0xB0 | A.mchan, 26, 0, now);           /* the throw's CC off */
+        acid1_midi_msg(&A, 0xB0 | A.mchan, 26, 0, now);           /* the throws' CCs off */
+        acid1_midi_msg(&A, 0xB0 | A.mchan, 29, 0, now);
         if (A.running) { acid1_button(&A, B_PLAY, 1, now); acid1_button(&A, B_PLAY, 0, now + 30); }
         now += 100;
         for (int i = 0; i < 2000; i++) acid1_render(&A, buf, 64);
         check_state(nev, 0);
         if (A.muted) bad("muted after everything was let go and stopped", nev);
         if (A.fp_down) bad("free-play keys still held after all were let go", nev);
-        if (A.fx.throw_on) bad("the throw still on after everything was let go", nev);
+        if (A.fx.throw_on || A.fx.rthrow_on) bad("a throw still on after everything was let go", nev);
         printf("%s: %ld events, output peak %.2f\n", pass == 0 ? "with the strip" : "without", nev, peak);
         if (peak > 60.f) bad("output peak implausibly high", nev);
     }

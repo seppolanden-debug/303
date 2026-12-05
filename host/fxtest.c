@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The channel strip (fx.c) on the desktop:
  *   fxtest            checks: transparent when off, the RAT's filter corners and gain against its circuit, bounded
- *                     and finite when driven flat out, levels, the cost
+ *                     and finite when driven flat out, levels, the delay, the hall, the cost
  *   fxtest wav OUT    the demo pattern through a few settings, 4 bars each, to a WAV */
 #include "acid1.h"
 #include <stdio.h>
@@ -273,7 +273,7 @@ int main(int argc, char **argv)
         static float c[SR]; memcpy(c, b, sizeof c);
         for (int i = 0; i < SR; i += 64) fx_process(&fx, &q, b + i, 64);
         float dd = 0.f; for (int i = 0; i < SR; i++) dd = fmaxf(dd, fabsf(b[i] - c[i]));
-        CHECK(dd < 1e-6f, "the delay off (its default): the strip passes the sound untouched (%.1e)", dd);
+        CHECK(dd < 1e-6f, "the delay and the hall off (their defaults): the strip passes the sound untouched (%.1e)", dd);
         /* the cost: the delay running against the strip without it */
         DSET(DLY_8D, 0.5f, 0.6f); q.k[FX_DWOW] = 0.3f; fx.ks[FX_DWOW] = 0.3f;
         for (int i = 0; i < N; i++) b[i] = 0.3f * sinf(6.2831853f * 110.f * (float)i / SR);
@@ -287,7 +287,118 @@ int main(int argc, char **argv)
         printf("      the delay's cost on this machine: %.1f ns a sample (the strip idle: %.1f ns)\n", on - off, off);
     }
 
-    /* 7. the cost */
+    /* 7. the hall: its decay against DECAY (ROOM and HALL), the pre-delay, the cuts, bounded flat out, the throw, its
+     *    level, idle again, the cost */
+    {
+        static fx_t fx; static fxp_t q; static float b[SR * 16], d[SR * 16];
+        static double E[SR * 16];
+        #define HSET(size, T, send) do { fx_defaults(&q); q.sel[FXS_RSIZE] = (size); q.k[FX_RSEND] = (send); \
+            q.k[FX_RDECAY] = logf((T) / 0.3f) / 3.68887945f; q.k[FX_RLEVEL] = 30.f / 36.f; q.k[FX_RLOW] = 0.f; \
+            q.k[FX_RHIGH] = 0.f; q.k[FX_RPRE] = 0.f; fx_init(&fx, SR); for (int i = 0; i < NFX; i++) fx.ks[i] = q.k[i]; } while (0)
+        #define HRUN(n) do { for (int i = 0; i < (n); i += 64) fx_process(&fx, &q, b + i, (n) - i < 64 ? (n) - i : 64); } while (0)
+        #define NOISE(n, amp) do { unsigned rg = 12345u; for (int i = 0; i < (n); i++) { rg = rg * 1664525u + 1013904223u; \
+            b[i] = ((float)(rg >> 8) / 16777216.f - 0.5f) * 3.464f * (amp); } } while (0)
+        /* the decay time: 0.5 s of noise cut off, the tail's energy summed from the end (Schroeder), -5 to -25 dB, x 3 */
+        float worst = 0.f; char line[160]; int pos = 0;
+        for (int sz = REV_ROOM; sz <= REV_HALL; sz++)
+            for (float T = 0.5f; T <= 8.1f; T *= 4.f) {
+                int B = SR / 2, N = B + (int)(SR * (1.2f * T + 0.5f));
+                HSET(sz, T, 1.f); memset(b, 0, sizeof b); NOISE(B, 0.3f); memcpy(d, b, sizeof d); HRUN(N);
+                double acc = 0.0;
+                for (int i = N - 1; i >= B; i--) { acc += (double)(b[i] - d[i]) * (b[i] - d[i]); E[i] = acc; }
+                int i5 = -1, i25 = -1;
+                for (int i = B; i < N; i++) { double dd = 10.0 * log10(E[i] / E[B] + 1e-30); if (i5 < 0 && dd <= -5.0) i5 = i; if (i25 < 0 && dd <= -25.0) i25 = i; }
+                float t = i5 > 0 && i25 > i5 ? 3.f * (float)(i25 - i5) / SR : -1.f, err = fabsf(t / T - 1.f);
+                if (!(t > 0.f) || err > worst) worst = t > 0.f ? err : 9.f;
+                pos += snprintf(line + pos, sizeof line - pos, "%s %.1f s: %.2f; ", sz == REV_ROOM ? "room" : "hall", T, t);
+            }
+        CHECK(worst < 0.2f, "the hall fades in the time DECAY says (asked: measured) %swithin %.0f %%", line, 100.f * worst);
+        /* the pre-delay: the tail's first sound 80 ms later at PRE fully up */
+        int on0 = -1, on1 = -1, at = SR / 5;                         /* (a click once the send has opened) */
+        for (int r = 0; r < 2; r++) {
+            HSET(REV_HALL, 1.f, 1.f); q.k[FX_RPRE] = fx.ks[FX_RPRE] = (float)r;
+            memset(b, 0, sizeof b); b[at] = 1.f; memcpy(d, b, sizeof d); HRUN(SR);
+            float m = 0.f; for (int i = at + 1; i < SR; i++) m = fmaxf(m, fabsf(b[i] - d[i]));
+            for (int i = at + 1; i < SR; i++) if (fabsf(b[i] - d[i]) > 0.05f * m) { if (r) on1 = i - at; else on0 = i - at; break; }
+        }
+        float pre = (float)(on1 - on0) * 1000.f / SR;
+        CHECK(on0 > 0 && fabsf(pre - 80.f) < 2.f, "PRE-DELAY fully up: the tail starts %.1f ms later (asked 80; at 0 it starts after %.1f ms)", pre, on0 * 1000.f / SR);
+        /* the cuts: LOW CUT on the way in keeps a 60 Hz tone out; HIGH CUT in the tail darkens it as it fades (a
+         * 4 kHz tone's tail, 0.2 to 0.5 s after it stops) */
+        double tl[2], th[2];
+        for (int r = 0; r < 2; r++) {
+            for (int w = 0; w < 2; w++) {
+                float hz = w ? 4000.f : 60.f;
+                HSET(REV_HALL, 2.f, 1.f);
+                if (w) q.k[FX_RHIGH] = fx.ks[FX_RHIGH] = r ? 0.7f : 0.f; else q.k[FX_RLOW] = fx.ks[FX_RLOW] = r ? 0.6f : 0.f;
+                memset(b, 0, sizeof b);
+                for (int i = 0; i < SR; i++) b[i] = 0.3f * sinf(6.2831853f * hz * (float)i / SR);
+                memcpy(d, b, sizeof d); HRUN(2 * SR);
+                double e = 0.0;
+                if (w) for (int i = SR + SR / 5; i < SR + SR / 2; i++) e += (double)b[i] * b[i];
+                else for (int i = SR / 2; i < SR; i++) e += (double)(b[i] - d[i]) * (b[i] - d[i]);
+                if (w) th[r] = e; else tl[r] = e;
+            }
+        }
+        float lc = (float)(10.0 * log10(tl[1] / tl[0])), hc = (float)(10.0 * log10(th[1] / th[0]));
+        CHECK(lc < -15.f && hc < -20.f, "LOW CUT at %.0f Hz: a 60 Hz tone's hall %.1f dB; HIGH CUT at %.0f Hz: a 4 kHz tail %.1f dB",
+              fx_rlow_hz(0.6f), lc, fx_rhigh_hz(0.7f), hc);
+        /* flat out: the longest decay, all of a loud buzz sent, 12 s: finite, the lines held by their soft ceiling */
+        HSET(REV_HALL, 12.f, 1.f); q.k[FX_RLEVEL] = fx.ks[FX_RLEVEL] = 1.f;
+        int fin = 1; float pk = 0.f, ph = 0.f;
+        for (int r = 0; r < 12; r++) {
+            for (int i = 0; i < SR; i++) { ph += 55.f / SR; if (ph >= 1.f) ph -= 1.f; b[i] = 3.f * (2.f * ph - 1.f); }
+            HRUN(SR);
+            for (int i = 0; i < SR; i++) { if (!isfinite(b[i])) fin = 0; pk = fmaxf(pk, fabsf(b[i])); }
+        }
+        CHECK(fin && pk <= 3.41f, "DECAY 12 s, send and level full, a 3.0 saw for 12 s: finite, peak %.2f (the limiter's 3.4)", pk);
+        /* the throw: the send at 0, held open for a burst */
+        HSET(REV_HALL, 1.f, 0.f); memset(b, 0, sizeof b); for (int i = 0; i < SR / 50; i++) b[i] = 0.5f * sinf(6.2831853f * 1000.f * (float)i / SR);
+        memcpy(d, b, sizeof d); HRUN(SR);
+        float none = 0.f; for (int i = 0; i < SR; i++) none = fmaxf(none, fabsf(b[i] - d[i]));
+        HSET(REV_HALL, 1.f, 0.f); memset(b, 0, sizeof b); for (int i = 0; i < SR / 50; i++) b[i] = 0.5f * sinf(6.2831853f * 1000.f * (float)i / SR);
+        memcpy(d, b, sizeof d); q.rthrow_on = 1;
+        for (int i = 0; i < SR; i += 64) { if (i >= SR / 10) q.rthrow_on = 0; fx_process(&fx, &q, b + i, 64); }
+        float thrown = 0.f; for (int i = SR / 10; i < SR; i++) thrown = fmaxf(thrown, fabsf(b[i] - d[i]));
+        CHECK(none < 1e-4f && thrown > 0.02f, "the hall's throw: send at 0, no tail (%.5f); held for a burst, a tail of %.3f", none, thrown);
+        /* its level: a held 110 Hz saw at the 303's level, the defaults (send 30 %%, level -3 dB) */
+        fx_defaults(&q); q.sel[FXS_RSIZE] = REV_HALL; fx_init(&fx, SR); for (int i = 0; i < NFX; i++) fx.ks[i] = q.k[i];
+        ph = 0.f; double sd = 0.0, sw = 0.0;
+        for (int r = 0; r < 3; r++) {
+            for (int i = 0; i < SR; i++) { ph += 110.f / SR; if (ph >= 1.f) ph -= 1.f; d[i] = b[i] = 2.f * ph - 1.f; }
+            HRUN(SR);
+            if (r) for (int i = 0; i < SR; i++) { sd += (double)d[i] * d[i]; sw += (double)(b[i] - d[i]) * (b[i] - d[i]); }
+        }
+        float lev = (float)(10.0 * log10(sw / sd));
+        CHECK(lev > -18.f && lev < -6.f, "at its defaults (%.1f s, send %.0f %%, %+.1f dB) the hall sits %.1f dB under the dry", fx_rdecay_s(q.k[FX_RDECAY]),
+              100.f * q.k[FX_RSEND], fx_rlevel_db(q.k[FX_RLEVEL]), lev);
+        /* idle: the send at 0 after a burst, the tail gone: the hall stops running */
+        HSET(REV_HALL, 2.f, 1.f); memset(b, 0, sizeof b); NOISE(SR / 10, 0.3f);
+        int idle_at = -1;
+        for (int r = 0; r < 12 && idle_at < 0; r++) {
+            for (int i = 0; i < SR; i += 64) {
+                if (r == 0 && i == SR / 10) q.k[FX_RSEND] = 0.f;
+                fx_process(&fx, &q, b + i, 64);
+                if (idle_at < 0 && r + i > 0 && fx.rv_idle <= 0) { idle_at = r * SR + i; break; }
+            }
+            memset(b, 0, sizeof b);
+        }
+        CHECK(idle_at > SR && idle_at < 8 * SR, "a 2 s hall faded out: idle %.1f s after the burst (nothing computed)", (float)idle_at / SR);
+        /* the cost: the hall running (a hall, a beat of clicks into it) against the strip without it */
+        HSET(REV_HALL, 2.f, 0.5f);
+        for (int i = 0; i < SR * 4; i++) b[i] = (float)(i % 5512 < 30) * 0.5f;
+        clock_t t0 = clock();
+        for (int r = 0; r < 10; r++) HRUN(SR * 4);
+        double on = (double)(clock() - t0) / CLOCKS_PER_SEC * 1e9 / (10.0 * SR * 4);
+        fx_defaults(&q); fx_init(&fx, SR); for (int i = 0; i < NFX; i++) fx.ks[i] = q.k[i];
+        for (int i = 0; i < SR * 4; i++) b[i] = (float)(i % 5512 < 30) * 0.5f;
+        t0 = clock();
+        for (int r = 0; r < 10; r++) HRUN(SR * 4);
+        double off = (double)(clock() - t0) / CLOCKS_PER_SEC * 1e9 / (10.0 * SR * 4);
+        printf("      the hall's cost on this machine: %.1f ns a sample (the strip idle: %.1f ns)\n", on - off, off);
+    }
+
+    /* 8. the cost */
     setup(&B, &F, 1); B.fx.pedal = PEDAL_RAT; B.fx.k[FX_DRIVE] = 1.f; B.fx.k[FX_GAIN] = .7f;
     acid1_button(&B, B_PLAY, 1, 0); acid1_button(&B, B_PLAY, 0, 1);
     clock_t t0 = clock();

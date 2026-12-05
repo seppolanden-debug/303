@@ -8,7 +8,7 @@
 static const int PN[16] = { 33, 33, 33, 45, -1, 36, 40, 33, 33, 45, 43, -1, 40, 36, 33, 33 };
 static const int PA[16] = { 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1 };
 static const int PS[16] = { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 };
-#define NSHOT 30
+#define NSHOT 33
 static uint16_t img[NSHOT][SCR_H * SCR_W];
 
 static void strip_cb(void *st, fxp_t *p, float *buf, int n) { fx_process((fx_t *)st, p, buf, n); }
@@ -99,8 +99,19 @@ int main(int argc, char **argv)
     for (int i = 0; i < 60; i++) acid1_render(&A, buf, 64);
     shoot(&A, t + 41500, 24);                                                    /* a throw */
     acid1_button(&A, BTN_WAVE, 0, t + 41600);
+    /* the hall page (EDIT a third time): a hall, its decay turned, a throw into it */
+    acid1_button(&A, BTN_DIGI, 1, t + 41700); acid1_button(&A, BTN_DIGI, 0, t + 41720);
+    acid1_encoder(&A, EN_SELECT, 1, t + 41730); acid1_encoder(&A, EN_SELECT, 1, t + 41740);
+    for (int i = 0; i < 3 * 120; i++) acid1_render(&A, buf, 64);
+    shoot(&A, t + 44000, 30);                                                    /* the hall page */
+    acid1_encoder(&A, EN_PRESET, 4, t + 44500); shoot(&A, t + 44600, 31);        /* its decay */
+    acid1_button(&A, BTN_WAVE, 1, t + 47000);
+    for (int i = 0; i < 60; i++) acid1_render(&A, buf, 64);
+    shoot(&A, t + 47500, 32);                                                    /* a throw into it */
+    acid1_button(&A, BTN_WAVE, 0, t + 47600);
+    t += 7000;                                                                   /* (the rest as it was, later) */
     acid1_button(&A, BTN_MASTER, 1, t + 42000); acid1_button(&A, BTN_MASTER, 0, t + 42020);
-    A.fx.sel[FXS_MOD] = MOD_FLANGER; shoot(&A, t + 43000, 25);                  /* the chain, the delay in it */
+    A.fx.sel[FXS_MOD] = MOD_FLANGER; shoot(&A, t + 43000, 25);                  /* the chain, the delay and the hall in it */
     acid1_button(&A, BTN_FINE, 1, t + 44000); acid1_button(&A, BTN_FINE, 0, t + 44050);   /* HOME: the 303 */
     acid1_button(&A, BTN_MODE, 1, t + 44100); acid1_button(&A, BTN_MODE, 0, t + 44120);
     acid1_button(&A, BTN_MODE, 1, t + 44140); acid1_button(&A, BTN_MODE, 0, t + 44160);

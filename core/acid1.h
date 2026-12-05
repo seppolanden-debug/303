@@ -30,24 +30,29 @@ enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
 #define KN_RESO    EN_K2
 #define KN_ENVMOD  EN_K3
 #define KN_DECAY   EN_K4
-#define BTN_WAVE   B_LFO          /* saw / square; on the settings page OSC START; on the delay page, held: the throw */
+#define BTN_WAVE   B_LFO          /* saw / square; on the settings page OSC START; on the delay and hall pages, held:
+                                     that page's throw */
 #define BTN_FINE   B_HOME         /* on the 303's page, held: the mute; elsewhere a tap (no knob turned): back to
                                      the 303's page */
 #define BTN_ACC    B_FX           /* held: steps pressed get an accent (step mode) or are played in with one;
                                      pressed on its own in play-in mode: accent on the note just entered */
 #define BTN_SLIDE  B_SCL          /* the same for slide */
 #define BTN_MODE   B_REC          /* step mode -> play-in mode -> free play -> step mode */
-#define BTN_STRIP  B_ENV          /* the channel strip's pages and back (only where the strip runs: the browser): */
+#define BTN_STRIP  B_ENV          /* the channel strip's pages and back (only where a host runs the strip):     */
 #define BTN_DIGI   B_EDIT         /*   ENV the drive page, EDIT the digital page, ARP the master page; the same */
-#define BTN_MASTER B_ARP          /*   button again goes back to the 303's knobs (EDIT: first to the delay page) */
+#define BTN_MASTER B_ARP          /*   button again goes back to the 303's knobs (EDIT: first to the delay page, then
+                                     the hall page) */
 #define BTN_MIDI   B_GLO          /* tapped: the settings page and back; held: the white keys set the MIDI channel
                                       (1-16) and the screen shows what arrives */
 #define PAGE_SETTINGS 4            /* a->page: the settings page (every host: it needs no strip) */
 #define PAGE_DELAY 5               /* a->page: the delay page (EDIT twice) */
-/* a page's place among the strip's pages (fx.h's FX_PAGES: drive, digital, master, delay), -1 for the others */
-static inline int acid1_fx_page(int page) { return page >= 1 && page <= 3 ? page - 1 : page == PAGE_DELAY ? 3 : -1; }
+#define PAGE_HALL 6                /* a->page: the hall page (EDIT three times) */
+/* a page's place among the strip's pages (fx.h's FX_PAGES: drive, digital, master, delay, hall), -1 for the others */
+static inline int acid1_fx_page(int page)
+{ return page >= 1 && page <= 3 ? page - 1 : page == PAGE_DELAY ? 3 : page == PAGE_HALL ? 4 : -1; }
 /* a strip page's Select, as fx.h's FXS_ index */
-static inline int acid1_page_sel(int page) { return page == 1 ? FXS_PEDAL : page == 2 ? FXS_MOD : page == 3 ? FXS_PUMP : FXS_DTIME; }
+static inline int acid1_page_sel(int page)
+{ return page == 1 ? FXS_PEDAL : page == 2 ? FXS_MOD : page == 3 ? FXS_PUMP : page == PAGE_HALL ? FXS_RSIZE : FXS_DTIME; }
 #define BTN_PAT    B_SEQ          /* held: the white keys are the 16 patterns. Press one: it plays next (after the
                                      current pattern's last step; at once when stopped). Hold one and press another:
                                      a copy onto the second. A step held, then this: the pattern ends at that step.
@@ -104,6 +109,7 @@ typedef struct {
      * CC 27; on at once, back on the next step (or now, if let go in a step's first third) */
     int muted, mute_home, mute_cc, unmute_pending;
     int throw_btn, throw_cc;           /* the delay's throw: LFO held on its page, CC 26 (fx.throw_on: either) */
+    int rthrow_btn, rthrow_cc;         /* the hall's: LFO held on its page, CC 29 (fx.rthrow_on: either) */
     float mute_g;                      /* the gain now, ramping 3 ms to 0 or 1 */
     int acc_down, slide_down;          /* BTN_ACC / BTN_SLIDE held: a step key pressed meanwhile gets that mark */
     int acc_used, slide_used;          /* a key was marked while it was held (no toggle on release) */
@@ -119,14 +125,16 @@ typedef struct {
     int64_t tick_at; int tick_k;       /* internal clock: the next tick to send, and its number in the step */
     uint8_t mout[64]; int mout_n;      /* MIDI bytes waiting to go out (acid1_midi_out drains them) */
     /* the channel strip (fx.h): its knobs and readouts are here; the strip itself runs where a host has hung it
-     * on (strip, strip_state: the browser). Without one (the FM-1 for now) its page never opens. */
+     * on (strip, strip_state: the browser's, the FM-1's second core). Without one its pages never open. */
     fxp_t fx;
     int page;                          /* 0 the 303's knobs; 1 drive: Select the pedal, Accent the mixer's gain, Tuning
                                           its EQ tilt, K1-K4 drive, filter, blend, level; 2 digital: Select phaser or
                                           flanger, Accent bits, Tuning rate, K1-K4 DJ filter, resonance, mod rate,
                                           depth; 3 master: Select the pump's beat, Accent compression, Tuning pump,
                                           K1-K4 attack, release, mix, output; 4 settings; 5 delay: Select the time,
-                                          Accent send, Tuning feedback, K1-K4 low cut, high cut, wow, level */
+                                          Accent send, Tuning feedback, K1-K4 low cut, high cut, wow, level; 6 hall:
+                                          Select the size, Accent send, Tuning decay, K1-K4 low cut, high cut,
+                                          pre-delay, level */
     int32_t nsteps;                    /* steps played since PLAY (the pump's beat) */
     void (*strip)(void *state, fxp_t *p, float *buf, int n);
     void *strip_state;

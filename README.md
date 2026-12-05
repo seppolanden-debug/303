@@ -71,7 +71,7 @@ rate), so the same code can be full-weight on a computer and lean on the FM-1.
 | PLAY | run / stop; held while turning a knob: tempo |
 | REC | step mode, then play-in mode (lit), then free play (a slow blink), then step mode again |
 | HOME | on the 303's page, held: the mute (see below); on the other pages, a tap goes back to the 303's page |
-| LFO | saw / square; on the settings page OSC START; on the delay page, held: a throw |
+| LFO | saw / square; on the settings page OSC START; on the delay and hall pages, held: that page's throw |
 | SEQ | patterns: held, the white keys pick one of 16 (it starts after the current pattern's last step), copy one onto another (hold the first, press the second); a step held, then SEQ: the pattern ends there; SEQ held, OCT- / OCT+: a step shorter / longer |
 
 Patterns are 1 to 16 steps long; steps past the end keep their notes. A slide on the last step carries
@@ -125,6 +125,7 @@ channel (one on another channel is marked "ch n", in grey), and the knobs' label
 | CC 74, 71, 12, 75, 16, 104 | cutoff, resonance, env mod, decay, accent, tuning (64 is the middle) |
 | CC 17, 18, 19, 20, 21, 22, 23 | the strip's drive, filter, blend, level, BX gain, EQ tilt, pedal (64 and up: RAT) |
 | CC 24, 25, 28; CC 26 | the delay's send, feedback, echo level; the throw (64 and up: held) |
+| CC 91, 30, 31; CC 29 | the hall's send, decay, level; its throw (64 and up: held) |
 | CC 27 | the mute (64 and up: muted) |
 | CC 70 | wave: 0-63 saw, 64-127 square |
 | Pitch bend | +-2 semitones |
@@ -269,10 +270,11 @@ digital and master pages cost little (on a computer, against the voice at 2x: +1
 mixer channel did not fit (the guard took them off at once, 3 Dec 2026), so the FM-1 builds them at 2x
 (-DFX_OS=2) with the RAT's diodes read from a table: on a computer about half the voice's cost instead of 1.7
 times, the same sound within -83 dB of the exact solve and 0.1 dB of 4x per octave up to 12 kHz. SAVE held
-shows the strip's own share as FX. The effects, the delay and a chain are saved with the project (4 Dec 2026, project
-versions 3 and 4; an older save loads, the newer parts at their defaults), and the guard still takes the
-pedal off at boot if a unit cannot carry it. The delay's line takes 128 KB of the pool (about 240 KB of
-its 336 KB in use) and runs on core 1 with the rest of the strip.
+shows the strip's own share as FX. The effects, the delay and a chain are saved with the project (project
+versions 3 and 4, 4 Dec 2026; 5 with the hall, 5 Dec 2026; an older save loads, the newer parts at their
+defaults), and the guard still takes the pedal off at boot if a unit cannot carry it. The delay's line takes
+128 KB of the pool and the hall 27 KB (about 263 KB of its 336 KB in use); both run on core 1 with the
+rest of the strip.
 
 Decaying states (the envelopes, the VCA, the output stage, the strip's filters and meters) are set to 0 once
 they fall below -300 dB, checked once a block. Left alone they sank to denormal numbers after a few seconds of
@@ -306,21 +308,22 @@ need the same headroom.
 ### The effect pages
 
 `core/fx.c` is what a 303 goes through, in patch order: a pedal and a mixer channel (the drive page), a
-crusher, a DJ filter and a phaser or flanger (the digital page), a dub delay (the delay page), a
-compressor, a pump and the output (the master page), then a limiter. ENV, EDIT and ARP (Drive, Digital and
-Master on the page; E, D and C on the computer) switch the knobs to a page; EDIT again opens the delay;
+crusher, a DJ filter and a phaser or flanger (the digital page), a dub delay (the delay page), a hall
+(the hall page), a compressor, a pump and the output (the master page), then a limiter. ENV, EDIT and ARP
+(Drive, Digital and Master on the page; E, D and C on the computer) switch the knobs to a page; EDIT again
+opens the delay, and a third time the hall;
 the same button again, or a tap on HOME (Shift on the computer), goes back to the 303. PLAY, the keys and
 the patterns work on every page.
 
-| FM-1 control | Drive (ENV) | Digital (EDIT) | Delay (EDIT twice) | Master (ARP) |
-| --- | --- | --- | --- | --- |
-| SELECT | pedal: off, RAT | modulation: off, phaser, flanger | time: off, 1/16, 1/8T, 1/8, 3/16, 1/4, 3/8, 1/2 | pump: off, every 1/4, 1/8, 1/2 note |
-| ALGORITHM | BX gain, 0 to +40 dB | crush bits, 16 to 2 | send | compression: threshold 0 to -30 dB, with make-up |
-| PRESETS | EQ tilt: 10 kHz one way, 100 Hz the other, up to 15 dB | crush rate, down to 800 Hz | feedback, to 110 % | pump depth, to -18 dB |
-| KNOB 1 | the RAT's DISTORTION | DJ filter: left low-pass (to 50 Hz), right high-pass (to 10 kHz) | low cut in the loop, 20 Hz-1 kHz | attack, 0.1-30 ms |
-| KNOB 2 | its FILTER | the DJ filter's resonance | high cut in the loop, 20 kHz-600 Hz | release, 50-1200 ms |
-| KNOB 3 | blend with the dry 303 | modulation speed, 0.05-8 Hz | tape wow, to +-3 ms | parallel mix |
-| KNOB 4 | its VOLUME | modulation depth | the echoes' level, -30 to +6 dB | output, -12 to +12 dB |
+| FM-1 control | Drive (ENV) | Digital (EDIT) | Delay (EDIT twice) | Hall (EDIT three times) | Master (ARP) |
+| --- | --- | --- | --- | --- | --- |
+| SELECT | pedal: off, RAT | modulation: off, phaser, flanger | time: off, 1/16, 1/8T, 1/8, 3/16, 1/4, 3/8, 1/2 | size: off, room, hall | pump: off, every 1/4, 1/8, 1/2 note |
+| ALGORITHM | BX gain, 0 to +40 dB | crush bits, 16 to 2 | send | send | compression: threshold 0 to -30 dB, with make-up |
+| PRESETS | EQ tilt: 10 kHz one way, 100 Hz the other, up to 15 dB | crush rate, down to 800 Hz | feedback, to 110 % | decay, 0.3-12 s | pump depth, to -18 dB |
+| KNOB 1 | the RAT's DISTORTION | DJ filter: left low-pass (to 50 Hz), right high-pass (to 10 kHz) | low cut in the loop, 20 Hz-1 kHz | low cut on the way in, 20 Hz-1 kHz | attack, 0.1-30 ms |
+| KNOB 2 | its FILTER | the DJ filter's resonance | high cut in the loop, 20 kHz-600 Hz | high cut in the tail, 20 kHz-600 Hz | release, 50-1200 ms |
+| KNOB 3 | blend with the dry 303 | modulation speed, 0.05-8 Hz | tape wow, to +-3 ms | pre-delay, 0-80 ms | parallel mix |
+| KNOB 4 | its VOLUME | modulation depth | the echoes' level, -30 to +6 dB | the hall's level, -30 to +6 dB | output, -12 to +12 dB |
 
 The delay comes after the digital page's effects and before the compressor, so the pump and the limiter
 take the echoes too. Its time is a share of the beat, from the sequencer's tempo or the MIDI clock's, and
@@ -334,6 +337,24 @@ echoes ringing on. CC 24, 25 and 28 move the send, the feedback and the echoes' 
 is the throw. Once the send is closed and a whole line's length of silence has gone through, the delay
 stops computing until something is sent again. `build/fxtest` checks the echo's timing (a 1/4 at 120 BPM
 lands 0.5 s on), the feedback's decay, the spiral's bounds, the throw, the glide and the idling.
+
+The hall comes after the delay, so the echoes go into it, and before the compressor, so the pump ducks its
+tail too. It runs at half the sample rate, as the digital halls of the 1980s did: a 7-tap half-band filter
+down, a straight line between samples back up, so nothing above about 10 kHz rings and it costs half as much.
+The send goes through a low cut (two poles, 12 dB an octave, so the 303's bass stays out of the tail) and a
+pre-delay, then four all-pass diffusers (Dattorro's lengths, 3.6 to 12.7 ms) smear it into a cloud. Eight
+16-bit lines (32 to 74 ms; ROOM halves them) feed each other through a Householder mix, each darkened by its
+own one-pole high cut and faded so the whole tail falls 60 dB in the DECAY time. Two of them wander, slowly
+and a little (0.37 and 0.61 Hz, 0.2 ms), so a long tail does not ring like metal. A long DECAY fed hard builds
+up past full scale, and a soft ceiling on the lines holds it. Hold LFO on the hall page for a throw. CC 91
+(the usual reverb send), 30 and 31 move the send, the decay and the level; CC 29 at 64 and up is the throw.
+When the send is closed and the tail has gone quiet for as long as a trip through the hall takes, it stops
+computing. `build/fxtest` checks the decay against DECAY (ROOM and HALL from 0.5 to 8 s, within 16 %: the
+16-bit lines truncate on every pass, so long tails come out a little short), the pre-delay, both cuts, the
+bounds flat out, the throw, its level at the defaults (about 13 dB under a held saw) and the idling. On a
+computer it costs about a fifth of the voice's instructions; on the FM-1 that should be about 10 % of the
+slot, on the second core, which had about 14 points to spare with everything else on (5 Dec 2026, to be
+measured).
 
 The digital page runs at 1x: the crusher holds samples and drops bits as a crusher should (its aliasing
 is the point); the DJ filter is a resonant state-variable filter (12 dB an octave) that fades in over the
@@ -368,8 +389,9 @@ the 303 through within -71 dB. `build/fxtest wav OUT.wav` plays the demo through
 ## Status
 
 Done: the voice, the instrument core, desktop tests, the browser version, the FM-1 build and its web installer, the
-channel strip (RAT and BX) and the dub delay, in the browser and on the FM-1's second core. Next: one install run
-from a Windows PC, the knob calibration against an Acidlab Bassline, the Boss BD-2 as a second pedal, a reverb.
+channel strip (RAT and BX), the dub delay and the hall, in the browser and on the FM-1's second core. Next: the
+hall's cost measured on the FM-1, one install run from a Windows PC, the knob calibration against an Acidlab
+Bassline, the Boss BD-2 as a second pedal.
 
 ## Credits and licence
 

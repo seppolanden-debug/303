@@ -23,6 +23,14 @@
  *            each repeat comes back thinner and darker, a tape's gentle saturation (so feedback past 100 % spirals
  *            instead of blowing up) and wow (the read point wobbling, the repeats' pitch with it). A change of
  *            time or tempo glides, as a tape's speed would. A throw opens the send fully while it is held.
+ *   hall     (after the delay: the echoes go in too) a hall reverb at half the sample rate (as the 1980s'
+ *            digital halls ran, 20-32 kHz; its tail has nothing above 11 kHz, and it costs half): the send down
+ *            through a 7-tap half-band, a low cut and a pre-delay into four all-pass diffusers, then a feedback
+ *            delay network of eight lines (31-74 ms, half that for ROOM) mixed by a Householder matrix, each
+ *            with its decay gain for the DECAY time and a low-pass (HIGH CUT) so the tail darkens as it fades;
+ *            two lines wander a few samples (slow waves) so it never rings metallic; back up to the full rate
+ *            in a straight line between samples. The lines are 16 bits, with a soft knee past half their
+ *            range. A throw opens the send fully while it is held.
  *   master   a compressor (4:1, soft knee, attack, release, parallel mix, its threshold and make-up set by one
  *            knob), a pump that ducks every 1/4, 1/8 or 1/2 note on the sequencer's own beat (a sidechain without
  *            a kick), the output level, then a peak limiter, its ceiling just above the 303's loudest accent.
@@ -46,17 +54,21 @@ enum { DLY_OFF, DLY_16, DLY_8T, DLY_8, DLY_8D, DLY_4, DLY_4D, DLY_2, NDTIME };  
 enum { FX_GAIN, FX_TILT, FX_DRIVE, FX_FILTER, FX_BLEND, FX_LEVEL,         /* the drive page */
        FX_BITS, FX_RATE, FX_DJF, FX_DJRES, FX_MRATE, FX_MDEPTH,          /* the digital page */
        FX_COMP, FX_PUMPAMT, FX_ATT, FX_REL, FX_PMIX, FX_OUT,             /* the master page */
-       FX_DSEND, FX_DFB, FX_DLOW, FX_DHIGH, FX_DWOW, FX_DLEVEL, NFX };   /* the delay page */
+       FX_DSEND, FX_DFB, FX_DLOW, FX_DHIGH, FX_DWOW, FX_DLEVEL,          /* the delay page */
+       FX_RSEND, FX_RDECAY, FX_RLOW, FX_RHIGH, FX_RPRE, FX_RLEVEL, NFX };   /* the hall page */
 #define FX_V3_N 18                    /* the knobs before the delay's (what the FM-1's project version 3 saved) */
-enum { FXS_PEDAL, FXS_MOD, FXS_PUMP, FXS_DTIME, NFXS };   /* each page's Select: a choice */
-#define FX_PAGES 4                    /* drive, digital, master, delay */
+#define FX_V4_N 24                    /* the knobs before the hall's (project version 4) */
+enum { REV_OFF, REV_ROOM, REV_HALL, NREV };             /* the hall's size */
+enum { FXS_PEDAL, FXS_MOD, FXS_PUMP, FXS_DTIME, FXS_RSIZE, NFXS };   /* each page's Select: a choice */
+#define FX_PAGES 5                    /* drive, digital, master, delay, hall */
 #define FX_SCOPE 512                  /* the output for the screen's scope: every 4th sample, a ring */
 
 typedef struct {
     int pedal;                        /* the drive page's Select */
-    int sel[NFXS];                    /* [FXS_MOD], [FXS_PUMP], [FXS_DTIME]: the other pages' ([FXS_PEDAL] unused: pedal) */
+    int sel[NFXS];                    /* [FXS_MOD], [FXS_PUMP], [FXS_DTIME], [FXS_RSIZE]: the other pages' ([FXS_PEDAL] unused) */
     float k[NFX];                     /* the knobs, 0..1 */
     int throw_on;                     /* the delay's send fully open while held (the instrument sets it) */
+    int rthrow_on;                    /* the hall's, the same */
     /* the sequencer, for the pump: beats at the block's start, beats a sample; run 0 when stopped */
     float beat, beat_inc; int run;
     /* readouts, written by fx_process */
@@ -65,6 +77,7 @@ typedef struct {
     float m_gr;                       /* the limiter's gain reduction, dB */
     float m_comp, m_pump;             /* the compressor's and the pump's gain reduction, dB */
     float m_dly;                      /* the echoes' peak (the 303's 1.0 scale) */
+    float m_rev;                      /* the hall's peak, the same */
     int8_t scope[FX_SCOPE]; int scope_w;
 } fxp_t;
 
@@ -73,12 +86,13 @@ static inline void fx_defaults(fxp_t *p)
     static const float D[NFX] = { 0.f, .5f, .5f, .35f, 1.f, .7f,     /* gain, tilt, drive, filter, blend, level */
                                   0.f, 0.f, .5f, .3f, .3f, .5f,      /* bits, rate, DJ filter, its resonance, mod rate, depth */
                                   0.f, .5f, .3f, .4f, 1.f, .5f,      /* comp, pump amount, attack, release, mix, output */
-                                  .4f, .5f, .3f, .45f, .2f, .75f };  /* delay send, feedback, low cut, high cut, wow, level */
+                                  .4f, .5f, .3f, .45f, .2f, .75f,    /* delay send, feedback, low cut, high cut, wow, level */
+                                  .4f, .5f, .45f, .35f, .25f, .75f };   /* hall send, decay, low cut, high cut, pre-delay, level */
     p->pedal = PEDAL_OFF;
     for (int i = 0; i < NFXS; i++) p->sel[i] = 0;
     for (int i = 0; i < NFX; i++) p->k[i] = D[i];
-    p->m_rat = p->m_bx = p->m_gr = p->m_comp = p->m_pump = p->m_dly = 0.f;
-    p->throw_on = 0;
+    p->m_rat = p->m_bx = p->m_gr = p->m_comp = p->m_pump = p->m_dly = p->m_rev = 0.f;
+    p->throw_on = p->rthrow_on = 0;
     p->beat = p->beat_inc = 0.f; p->run = 0;
     for (int i = 0; i < FX_SCOPE; i++) p->scope[i] = 0;
     p->scope_w = 0;
@@ -106,8 +120,9 @@ static inline float fx_dtime_beats(int d)        /* in quarter notes */
     static const float B[NDTIME] = { 0.f, 0.25f, 1.f / 3.f, 0.5f, 0.75f, 1.f, 1.5f, 2.f };
     return d > 0 && d < NDTIME ? B[d] : 0.f;
 }
+static inline const char *fx_rsize_name(int r) { return r == REV_ROOM ? "ROOM" : r == REV_HALL ? "HALL" : "OFF"; }
 static inline int fx_nsel(int fxs)                 /* the choices of a page's Select, by its FXS_ index */
-{ return fxs == FXS_PEDAL ? NPEDAL : fxs == FXS_MOD ? NMOD : fxs == FXS_PUMP ? NPUMP : NDTIME; }
+{ return fxs == FXS_PEDAL ? NPEDAL : fxs == FXS_MOD ? NMOD : fxs == FXS_PUMP ? NPUMP : fxs == FXS_DTIME ? NDTIME : NREV; }
 /* digital */
 static inline float fx_bits(float k) { return 16.f - 14.f * k; }                      /* 16 (off) .. 2 bits */
 static inline float fx_rate_hz(float k, float sr) { return sr * expf(k * logf(800.f / sr)); }   /* sr (off) .. 800 Hz */
@@ -131,6 +146,12 @@ static inline float fx_dlow_hz(float k) { return 20.f * expf(k * 3.91202301f); }
 static inline float fx_dhigh_hz(float k) { return 20000.f * expf(-k * 3.5065579f); }         /* 20 kHz .. 600 Hz */
 static inline float fx_dwow_ms(float k) { return 3.f * k; }     /* the read point's wobble, +- ms */
 static inline float fx_dlevel_db(float k) { return 36.f * k - 30.f; }   /* the echoes' level: -30 .. +6 dB */
+/* hall */
+static inline float fx_rdecay_s(float k) { return 0.3f * expf(k * 3.68887945f); }   /* 0.3 .. 12 s (RT60, low notes) */
+static inline float fx_rlow_hz(float k) { return fx_dlow_hz(k); }                   /* 20 Hz .. 1 kHz, on the way in */
+static inline float fx_rhigh_hz(float k) { return fx_dhigh_hz(k); }                 /* 20 kHz .. 600 Hz, in the tail */
+static inline float fx_rpre_ms(float k) { return 80.f * k; }                         /* 0 .. 80 ms */
+static inline float fx_rlevel_db(float k) { return 36.f * k - 30.f; }               /* -30 .. +6 dB */
 
 /* ------------------------------------------------------------------ fx.c --- */
 /* the RAT and the mixer channel run oversampled: 4x on a computer; the FM-1 builds them at 2x (-DFX_OS=2, set for
@@ -157,6 +178,10 @@ static inline float fx_dlevel_db(float k) { return 36.f * k - 30.f; }   /* the e
 #define FX_DT_KNEE 1.5f
 #define FX_DT_MAX 12.f
 #define FX_DL_N 65536                 /* the delay's line, samples (a power of two) */
+/* the hall runs at half the rate: its sizes are in those samples, for up to 48 kHz (24 kHz inside) */
+#define FX_RV_PRE 2048                /* the hall's pre-delay line (a power of two: 85 ms) */
+#define FX_RV_AP 800                  /* its four diffusers (4.8, 3.6, 12.7, 9.3 ms) */
+#define FX_RV_N 10000                 /* its eight lines (31.7 .. 73.7 ms, and room to wander) */
 typedef struct {
     float sr, fs, T;                  /* 1x rate; the oversampled rate (FX_OS) and its period */
     float h[FX_FIR];
@@ -184,6 +209,16 @@ typedef struct {
      * filters, the send's and return's ramps, the wow's two slow waves, and samples left to the line's silence */
     int16_t dl[FX_DL_N]; uint32_t dl_w; float dl_d, dl_hx, dl_hy, dl_lp, dl_send, dl_ret, dl_ph1, dl_ph2; int32_t dl_idle;
     int blk_dn; float blk_dsm, dl_glide;
+    /* hall: the pre-delay (16 bits), the diffusers (float), the eight lines (16 bits) one after another, each
+     * with its start, length now and write point; the tail's low-passes; the input's low cut (two poles); the send's and
+     * return's ramps; the two slow waves; the decay gains (for the size and DECAY they were worked out for);
+     * and samples left to the hall's silence */
+    int16_t rv_pre[FX_RV_PRE]; uint32_t rv_pw; float rv_pre_d;
+    float rv_ap[FX_RV_AP]; int rv_apo[4], rv_apn[4], rv_apw[4];
+    int16_t rv_l[FX_RV_N]; int rv_lo[8], rv_cap[8], rv_base[8], rv_len[8], rv_lw[8];
+    float rv_lp[8], rv_gq[8], rv_hx, rv_hy, rv_hx2, rv_hy2, rv_send, rv_ret, rv_ph1, rv_ph2, rv_gk, rv_m, rv_bsm, rv_pglide;
+    float rv_dr[8], rv_ya, rv_yb;     /* the half-band's input, the last two half-rate outputs */
+    int rv_size, rv_gsize, rv_bn, rv_dw, rv_odd; int32_t rv_idle;
     /* master */
     float comp_env;
     /* limiter, meters, scope */

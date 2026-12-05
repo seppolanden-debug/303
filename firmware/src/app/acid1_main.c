@@ -685,13 +685,13 @@ static void diag_service(void)
 /* ------------------------------------------------------------ the project --- */
 /* the 16 patterns, the knobs, the tempo, the wave, the MIDI channel and Character (in what were spare bytes, so
  * older saves load as channel 1 and Character 0), and the effects (version 3, at the end: a version 2 save is the
- * same layout without them and loads with the effects at their defaults), as one storage object (CRC'd, A/B
- * copies: storage.c).
+ * same layout without them and loads with the effects at their defaults; versions 4 and 5 add the delay and the
+ * hall the same way), as one storage object (CRC'd, A/B copies: storage.c).
  * Saved when it has changed and the sequencer is stopped (a flash erase stops the audio for a moment), or at once
  * on SAVE when stopped. The SAVE button lights while there are changes not yet saved. */
 #define PROJ_MAGIC 0x4A525031u                      /* "1PRJ" */
-#define PROJ_VERSION 4u                             /* 2: the settings page (Character, MIDI channel, new lines, vary);
-                                                     * 3: the effects; 4: the delay and the chain */
+#define PROJ_VERSION 5u                             /* 2: the settings page (Character, MIDI channel, new lines, vary);
+                                                     * 3: the effects; 4: the delay and the chain; 5: the hall */
 typedef struct {
     uint32_t magic;
     uint16_t version, size;
@@ -706,14 +706,19 @@ typedef struct {
     float fx_k[FX_V3_N];
     uint8_t fx_pedal, fx_mod, fx_pump, fx_res;
     /* version 4: the delay (its knobs, its time) and the chain */
-    float fx_k4[NFX - FX_V3_N];
+    float fx_k4[FX_V4_N - FX_V3_N];
     uint8_t fx_dtime, chain_n, res4[2];
     uint8_t chain[16];
+    /* version 5: the hall (its knobs, its size) */
+    float fx_k5[NFX - FX_V4_N];
+    uint8_t fx_rsize, res5[3];
 } proj_t;
 #define PROJ_V2_SIZE ((uint32_t)__builtin_offsetof(proj_t, fx_k))     /* a version 2 save: all before the effects */
 #define PROJ_V3_SIZE ((uint32_t)__builtin_offsetof(proj_t, fx_k4))    /* a version 3 save: all before the delay */
+#define PROJ_V4_SIZE ((uint32_t)__builtin_offsetof(proj_t, fx_k5))    /* a version 4 save: all before the hall */
 _Static_assert(__builtin_offsetof(proj_t, fx_k) == 588u, "proj_t: a version 2 save is the first 588 bytes");
 _Static_assert(__builtin_offsetof(proj_t, fx_k4) == 664u, "proj_t: a version 3 save is the first 664 bytes");
+_Static_assert(__builtin_offsetof(proj_t, fx_k5) == 708u, "proj_t: a version 4 save is the first 708 bytes");
 static proj_t proj_saved, proj_now, proj_prev;
 static uint32_t proj_changed_ms;
 static uint8_t save_req;
@@ -742,12 +747,15 @@ static void proj_take(proj_t *p)                    /* main loop: a snapshot of 
     memcpy(p->pat, A.pat, sizeof A.pat);
     for (r = 0; r < FX_V3_N; r++)
         p->fx_k[r] = A.fx.k[r];
-    for (r = FX_V3_N; r < NFX; r++)
+    for (r = FX_V3_N; r < FX_V4_N; r++)
         p->fx_k4[r - FX_V3_N] = A.fx.k[r];
+    for (r = FX_V4_N; r < NFX; r++)
+        p->fx_k5[r - FX_V4_N] = A.fx.k[r];
     p->fx_pedal = (uint8_t)A.fx.pedal;
     p->fx_mod = (uint8_t)A.fx.sel[FXS_MOD];
     p->fx_pump = (uint8_t)A.fx.sel[FXS_PUMP];
     p->fx_dtime = (uint8_t)A.fx.sel[FXS_DTIME];
+    p->fx_rsize = (uint8_t)A.fx.sel[FXS_RSIZE];
     p->chain_n = (uint8_t)A.chain_n;
     memcpy(p->chain, A.chain, sizeof p->chain);
 }
@@ -762,10 +770,11 @@ static void project_load(void)                      /* before the audio starts *
 {
     int n = plat_store_load(OBJ_PAT0, &proj_now, sizeof proj_now);
     uint32_t p, s, r;
-    int v4 = n == (int)sizeof proj_now && proj_now.version == PROJ_VERSION && proj_now.size == sizeof proj_now;
+    int v5 = n == (int)sizeof proj_now && proj_now.version == PROJ_VERSION && proj_now.size == sizeof proj_now;
+    int v4 = v5 || (n == (int)PROJ_V4_SIZE && proj_now.version == 4u && proj_now.size == PROJ_V4_SIZE);
     int v3 = n == (int)PROJ_V3_SIZE && proj_now.version == 3u && proj_now.size == PROJ_V3_SIZE;
     int v2 = n == (int)PROJ_V2_SIZE && proj_now.version == 2u && proj_now.size == PROJ_V2_SIZE;
-    if (proj_now.magic == PROJ_MAGIC && (v4 || v3 || v2)) {
+    if (proj_now.magic == PROJ_MAGIC && (v4 || v3 || v2)) {   /* (v4: a version 4 or 5 save) */
         for (r = 0; r < NE; r++)
             acid1_set_knob(&A, (int)r, (r == KN_DECAY && proj_now.cal < 2u) ? v303_decay_from_law(proj_now.kv[r], proj_now.cal) : proj_now.kv[r]);
         acid1_set_tempo(&A, proj_now.bpm);
@@ -784,8 +793,9 @@ static void project_load(void)                      /* before the audio starts *
                 A.pat[p].len = SEQ_STEPS;
         acid1_select(&A, proj_now.cur < NPAT ? proj_now.cur : 0);
         if (v3 || v4) {                             /* the effects as they were (a version 2 save: their defaults) */
-            for (r = 0; r < NFX; r++) {
-                float k = r < FX_V3_N ? proj_now.fx_k[r] : v4 ? proj_now.fx_k4[r - FX_V3_N] : -1.f;
+            for (r = 0; r < NFX; r++) {             /* (an older save: the newer pages at their defaults) */
+                float k = r < FX_V3_N ? proj_now.fx_k[r] : r < FX_V4_N ? (v4 ? proj_now.fx_k4[r - FX_V3_N] : -1.f)
+                        : v5 ? proj_now.fx_k5[r - FX_V4_N] : -1.f;
                 if (k >= 0.f && k <= 1.f)           /* (and a NaN fails both) */
                     A.fx.k[r] = k;
             }
@@ -793,6 +803,7 @@ static void project_load(void)                      /* before the audio starts *
             A.fx.sel[FXS_MOD] = proj_now.fx_mod < NMOD ? proj_now.fx_mod : MOD_OFF;
             A.fx.sel[FXS_PUMP] = proj_now.fx_pump < NPUMP ? proj_now.fx_pump : PUMP_OFF;
             if (v4) A.fx.sel[FXS_DTIME] = proj_now.fx_dtime < NDTIME ? proj_now.fx_dtime : DLY_OFF;
+            if (v5) A.fx.sel[FXS_RSIZE] = proj_now.fx_rsize < NREV ? proj_now.fx_rsize : REV_OFF;
             for (r = 0; r < NFX; r++)
                 FX.ks[r] = A.fx.k[r];               /* the strip starts on them, not gliding up from 0 */
         }

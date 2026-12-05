@@ -252,7 +252,8 @@ void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now)
             { -1, FX_GAIN, FX_TILT, FX_DRIVE, FX_FILTER, FX_BLEND, FX_LEVEL },
             { -1, FX_BITS, FX_RATE, FX_DJF, FX_DJRES, FX_MRATE, FX_MDEPTH },
             { -1, FX_COMP, FX_PUMPAMT, FX_ATT, FX_REL, FX_PMIX, FX_OUT },
-            { -1, FX_DSEND, FX_DFB, FX_DLOW, FX_DHIGH, FX_DWOW, FX_DLEVEL } };
+            { -1, FX_DSEND, FX_DFB, FX_DLOW, FX_DHIGH, FX_DWOW, FX_DLEVEL },
+            { -1, FX_RSEND, FX_RDECAY, FX_RLOW, FX_RHIGH, FX_RPRE, FX_RLEVEL } };
         if (role == EN_SELECT) {                          /* the page's choice: a click a choice */
             int fs = acid1_page_sel(a->page);
             int *sel = fs == FXS_PEDAL ? &a->fx.pedal : &a->fx.sel[fs];
@@ -516,17 +517,23 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
         }
         return;
     case BTN_WAVE:                                        /* on the settings page: the oscillator's start; on the delay
-                                                             page, held: the throw */
-        if (!down) { a->throw_btn = 0; a->fx.throw_on = a->throw_cc; return; }
+                                                             and hall pages, held: that one's throw */
+        if (!down) {
+            a->throw_btn = 0; a->fx.throw_on = a->throw_cc;
+            a->rthrow_btn = 0; a->fx.rthrow_on = a->rthrow_cc;
+            return;
+        }
         if (a->page == PAGE_DELAY) { a->throw_btn = 1; a->fx.throw_on = 1; }
+        else if (a->page == PAGE_HALL) { a->rthrow_btn = 1; a->fx.rthrow_on = 1; }
         else if (a->page == PAGE_SETTINGS) a->p.osc_reset = !a->p.osc_reset;
         else a->p.square = !a->p.square;
         return;
     case BTN_STRIP: case BTN_DIGI: case BTN_MASTER:
         if (down && a->strip) {
             int pg = label == BTN_STRIP ? 1 : label == BTN_DIGI ? 2 : 3;
-            if (pg == 2 && a->page == 2) a->page = PAGE_DELAY;            /* EDIT again: the delay */
-            else a->page = a->page == pg || (pg == 2 && a->page == PAGE_DELAY) ? 0 : pg;
+            if (pg == 2 && a->page == 2) a->page = PAGE_DELAY;            /* EDIT again: the delay, */
+            else if (pg == 2 && a->page == PAGE_DELAY) a->page = PAGE_HALL;   /* again: the hall */
+            else a->page = a->page == pg || (pg == 2 && a->page == PAGE_HALL) ? 0 : pg;
             a->focus = -1;
         }
         return;
@@ -639,7 +646,9 @@ const acid1_cc_t acid1_cc_map[] = {
     { 17, -1, FX_DRIVE, "DRIVE" }, { 18, -1, FX_FILTER, "FILTER" }, { 19, -1, FX_BLEND, "BLEND" },
     { 20, -1, FX_LEVEL, "LEVEL" }, { 21, -1, FX_GAIN, "BX GAIN" }, { 22, -1, FX_TILT, "EQ TILT" },
     { 24, -1, FX_DSEND, "DLY SEND" }, { 25, -1, FX_DFB, "DLY FDBK" }, { 28, -1, FX_DLEVEL, "DLY LEVEL" },
-    { 70, -1, -1, "WAVE" }, { 23, -1, -1, "PEDAL" }, { 26, -1, -1, "THROW" }, { 27, -1, -1, "MUTE" } };
+    { 91, -1, FX_RSEND, "HALL SEND" }, { 30, -1, FX_RDECAY, "HALL DECAY" }, { 31, -1, FX_RLEVEL, "HALL LEVEL" },
+    { 70, -1, -1, "WAVE" }, { 23, -1, -1, "PEDAL" }, { 26, -1, -1, "THROW" }, { 29, -1, -1, "HALL THROW" },
+    { 27, -1, -1, "MUTE" } };
 const int acid1_cc_n = (int)(sizeof acid1_cc_map / sizeof acid1_cc_map[0]);
 
 static void mnote_drop(acid1_t *a, int i)
@@ -720,6 +729,7 @@ void acid1_midi_msg(acid1_t *a, uint8_t st, uint8_t d1, uint8_t d2, uint32_t now
             else if (c->fx >= 0) a->fx.k[c->fx] = v;
             else if (c->cc == 70) a->p.square = d2 >= 64;
             else if (c->cc == 26) { a->throw_cc = d2 >= 64; a->fx.throw_on = a->throw_cc || a->throw_btn; }
+            else if (c->cc == 29) { a->rthrow_cc = d2 >= 64; a->fx.rthrow_on = a->rthrow_cc || a->rthrow_btn; }
             else if (c->cc == 27) {                       /* the mute from a sequencer: on its trig, both ways */
                 a->mute_cc = d2 >= 64;
                 if (a->mute_cc) { a->muted = 1; a->unmute_pending = 0; }
@@ -902,9 +912,14 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     if (a->acc_down) btn_led[BTN_ACC] = LED_FULL;
     if (a->slide_down) btn_led[BTN_SLIDE] = LED_FULL;
     if (a->pat_down) btn_led[BTN_PAT] = LED_FULL;
-    if (a->page) btn_led[a->page == 1 ? BTN_STRIP : a->page == 2 || a->page == PAGE_DELAY ? BTN_DIGI : a->page == 3 ? BTN_MASTER : BTN_MIDI] = LED_FULL;
-    if (a->page == PAGE_DELAY && !blink_on) btn_led[BTN_DIGI] = LED_OFF;           /* the delay: EDIT blinks */
-    if (a->fx.throw_on) btn_led[BTN_WAVE] = LED_FULL;
+    if (a->page) btn_led[a->page == 1 ? BTN_STRIP : a->page == 2 || a->page == PAGE_DELAY || a->page == PAGE_HALL ? BTN_DIGI
+                         : a->page == 3 ? BTN_MASTER : BTN_MIDI] = LED_FULL;
+    if (a->page == PAGE_DELAY && !blink_on) btn_led[BTN_DIGI] = LED_OFF;           /* the delay: EDIT blinks, */
+    if (a->page == PAGE_HALL) {                                                    /* the hall: twice, then a rest */
+        uint32_t ph = now % 1000u;
+        if (!(ph < 120u || (ph >= 240u && ph < 360u))) btn_led[BTN_DIGI] = LED_OFF;
+    }
+    if (a->fx.throw_on || a->fx.rthrow_on) btn_led[BTN_WAVE] = LED_FULL;
     if (a->mdown) btn_led[BTN_MIDI] = LED_FULL;
     if (!a->pat_down && a->next >= 0) btn_led[BTN_PAT] = blink_on ? LED_FULL : LED_OFF;   /* a pattern is queued */
 }

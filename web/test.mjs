@@ -75,7 +75,7 @@ T = 7800; check(e.screen() !== null, 'back to the meters after 1.5 s');
   T = 9000; e.handle({ t: 'btn', l: 4, d: 1 }); e.handle({ t: 'btn', l: 4, d: 0 });
   e.handle({ t: 'enc', r: 0, c: 1 }); e.handle({ t: 'fxk', i: 6, v: 0.7 }); e.handle({ t: 'fxk', i: 8, v: 0.2 });
   s = e.status();
-  check(s.page === 2 && s.fsel[1] === 1 && s.fk.length === 24, 'Digital: its page, the phaser on, 24 effect knobs');
+  check(s.page === 2 && s.fsel[1] === 1 && s.fk.length === 30 && s.fsel.length === 5, 'Digital: its page, the phaser on, 30 effect knobs, 5 choices');
   T = 9100; e.handle({ t: 'btn', l: 8, d: 1 }); e.handle({ t: 'btn', l: 8, d: 0 });
   e.handle({ t: 'enc', r: 0, c: 1 }); e.handle({ t: 'fxk', i: 12, v: 0.8 }); e.handle({ t: 'fxk', i: 13, v: 0.8 });
   s = e.status();
@@ -105,6 +105,27 @@ T = 7800; check(e.screen() !== null, 'back to the meters after 1.5 s');
   check(e.status().page === 0, 'Home tapped: back to the 303');
   T = 9200; e.handle({ t: 'btn', l: 6, d: 1 }); T = 9210; e.handle({ t: 'enc', r: 3, c: 2 }); T = 9300; e.handle({ t: 'btn', l: 8, d: 1 }); e.handle({ t: 'btn', l: 8, d: 0 }); T = 9320; e.handle({ t: 'btn', l: 6, d: 0 });
   check(e.status().page === 3, 'Home held while a knob turns: no jump back on release');
+}
+{ // the hall: Digital three times opens its page; Select picks the size; it rings on after the pattern stops
+  const { e } = await demo(48000, 4);
+  for (let i = 0; i < 3; i++) { T = 7000 + 100 * i; e.handle({ t: 'btn', l: 4, d: 1 }); e.handle({ t: 'btn', l: 4, d: 0 }); }
+  e.handle({ t: 'enc', r: 0, c: 1 }); e.handle({ t: 'enc', r: 0, c: 1 });   // off, room, hall
+  T = 7400; e.handle({ t: 'enc', r: 2, c: 10 });                            // Tuning: a longer decay
+  let s = e.status();
+  check(s.page === 6 && s.fsel[4] === 2 && s.fsel[3] === 0 && s.fk[25] > 0.5, `Digital three times: the hall page, a hall (${s.fsel[4]}), decay up, the delay still off`);
+  const o = new Float32Array(48000 * 2); e.render(o);
+  let pk = 0; for (const v of o) pk = Math.max(pk, Math.abs(v));
+  check(o.every(Number.isFinite) && pk <= 3.41, `the hall on: finite, peak ${pk.toFixed(2)}`);
+  const sc = e.screen();
+  check(sc && sc.some(v => v !== 0), 'the hall page draws');
+  T = 8000; e.handle({ t: 'btn', l: 10, d: 1 }); e.handle({ t: 'btn', l: 10, d: 0 });   // stop
+  const t1 = new Float32Array(4800); e.render(new Float32Array(4800)); e.render(t1);  // 0.1 to 0.2 s after
+  let tail = 0; for (const v of t1) tail = Math.max(tail, Math.abs(v));
+  check(tail > 0.005, `stopped: the hall rings on (peak ${tail.toFixed(3)} 0.1 s later)`);
+  T = 8200; e.handle({ t: 'btn', l: 3, d: 1 }); s = e.status(); T = 8500; e.handle({ t: 'btn', l: 3, d: 0 });
+  check(s.page === 6 && s.sq === 0, 'Wave held on the hall page: its throw, the wave untouched');
+  T = 9000; e.handle({ t: 'btn', l: 4, d: 1 }); e.handle({ t: 'btn', l: 4, d: 0 });
+  check(e.status().page === 0, 'Digital a fourth time: back to the 303');
 }
 const again = (await demo(48000, 4)).out;
 check(again.every((v, i) => v === out[i]), 'two renders of the demo are identical');

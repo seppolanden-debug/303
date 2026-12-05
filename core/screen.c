@@ -215,6 +215,9 @@ static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
         } else if (a->page == PAGE_DELAY) {
             int on = a->fx.sel[FXS_DTIME] != DLY_OFF;
             text(c, 30, 6, &FONT_M, a->fx.throw_on ? "THROW" : on ? "DELAY" : "NO DELAY", a->fx.throw_on ? C_ACC : on ? C_NOTE : C_N3);
+        } else if (a->page == PAGE_HALL) {
+            int sz = a->fx.sel[FXS_RSIZE], on = sz != REV_OFF;
+            text(c, 30, 6, &FONT_M, a->fx.rthrow_on ? "THROW" : on ? fx_rsize_name(sz) : "NO HALL", a->fx.rthrow_on ? C_ACC : on ? C_NOTE : C_N3);
         } else text(c, 30, 6, &FONT_M, a->page == 2 ? "DIGITAL" : a->page == 3 ? "MASTER" : "SETTINGS", C_WHITE);
         char *e = put_i(b, (int)(a->bpm + 0.5f));
         e = put_s(e, a->ext ? " EXT  P" : "  P");
@@ -420,7 +423,7 @@ static void scope(cv_t *c, const fxp_t *p)
 }
 
 /* which parts of the chain are doing something */
-enum { CH_303, CH_DRIVE, CH_CRUSH, CH_FILTER, CH_MOD, CH_DELAY, CH_COMP, CH_PUMP, CH_LIMIT, NCH };
+enum { CH_303, CH_DRIVE, CH_CRUSH, CH_FILTER, CH_MOD, CH_DELAY, CH_HALL, CH_COMP, CH_PUMP, CH_LIMIT, NCH };
 static int chain_on(const fxp_t *p, int i)
 {
     const float *k = p->k;
@@ -431,6 +434,7 @@ static int chain_on(const fxp_t *p, int i)
     case CH_FILTER: return dj > 0.004f || dj < -0.004f;
     case CH_MOD: return p->sel[FXS_MOD] != MOD_OFF;
     case CH_DELAY: return p->sel[FXS_DTIME] != DLY_OFF;
+    case CH_HALL: return p->sel[FXS_RSIZE] != REV_OFF;
     case CH_COMP: return k[FX_COMP] > 0.002f;
     case CH_PUMP: return p->sel[FXS_PUMP] != PUMP_OFF && k[FX_PUMPAMT] > 0.002f;
     default: return 1;
@@ -488,13 +492,13 @@ static void draw_digital(cv_t *c, const acid1_t *a)
 
 static void draw_master(cv_t *c, const fxp_t *p)
 {
-    static const char *const NAME[NCH] = { "303", "DRIVE", "CRUSH", "FILTER", "MOD", "DELAY", "COMP", "PUMP", "LIMIT" };
+    static const char *const NAME[NCH] = { "303", "DRIVE", "CRUSH", "FILTER", "MOD", "DELAY", "HALL", "COMP", "PUMP", "LIMIT" };
     char b[16];
     const int BW = 42, BH = 24, Y1 = 46, Y2 = 86, PITCH = 46;
-    for (int i = 0; i < NCH; i++) {                           /* the chain: five in the first row, four in the second */
+    for (int i = 0; i < NCH; i++) {                           /* the chain: five in each row */
         int row = i >= 5, col = row ? i - 5 : i, x = 6 + col * PITCH, y = row ? Y2 : Y1, on = chain_on(p, i);
         const char *nm = i == CH_MOD && p->sel[FXS_MOD] == MOD_FLANGER ? "FLANG" : i == CH_MOD && p->sel[FXS_MOD] == MOD_PHASER ? "PHASE"
-                       : NAME[i];
+                       : i == CH_HALL && p->sel[FXS_RSIZE] == REV_ROOM ? "ROOM" : NAME[i];
         if (on) rect(c, x, y, BW, BH, C_N1);
         frame(c, x, y, BW, BH, on ? (i == CH_303 ? C_N3 : C_NOTE) : C_N2);
         text_c(c, x + BW / 2, y + 5, &FONT_XS, nm, on ? C_WHITE : C_N3);
@@ -532,11 +536,39 @@ static void draw_delay(cv_t *c, const acid1_t *a)
     meter(c, MX, 124, p->throw_on ? "THROW" : "ECHOES", b, (d + 48.f) / 60.f, 0.f, p->throw_on ? C_ACC : C_SLIDE, C_SLIDE);
 }
 
+/* the hall: how long it takes to fade (its size is the top line), the band that goes in and rings (low cut to
+ * high cut, on 20 Hz .. 20 kHz), the tail's level */
+static void draw_hall(cv_t *c, const acid1_t *a)
+{
+    const fxp_t *p = &a->fx;
+    char b[24], *e;
+    const int MX = 140;
+    scope(c, p);
+    int sz = p->sel[FXS_RSIZE], on = sz != REV_OFF;
+    float dk = p->k[FX_RDECAY], dec = fx_rdecay_s(dk);
+    if (on) put_s(put_fixed(b, dec, dec < 9.95f ? 1 : 0, 0), " s"); else put_s(b, "off");
+    meter(c, MX, 48, "DECAY", b, dk, 0.f, on ? C_NOTE : C_N2, C_NOTE);
+    float lo = fx_rlow_hz(p->k[FX_RLOW]), hi = fx_rhigh_hz(p->k[FX_RHIGH]);
+    e = put_hz(b, lo); e = put_s(e, "-"); put_hz(e, hi);
+    text(c, MX, 86, &FONT_XS, "BAND", C_N3); text_r(c, MX + 92, 86, &FONT_XS, b, on ? C_WHITE : C_N3);
+    rect(c, MX, 104, 92, 8, C_N1);
+    {   /* log 20 Hz .. 20 kHz across the bar (3 decades); a crossed band (the low cut above the high) shows none */
+        int x0 = (int)(92.f * logf(lo / 20.f) / 6.9077553f + 0.5f), x1 = (int)(92.f * logf(hi / 20.f) / 6.9077553f + 0.5f);
+        if (x0 < 0) x0 = 0;
+        if (x1 > 92) x1 = 92;
+        if (x1 > x0) rect(c, MX + x0, 104, x1 - x0, 8, on ? C_SLIDE : C_N2);
+    }
+    float d = fx_db(p->m_rev);
+    if (d < -60.f) put_s(b, "-"); else put_s(put_fixed(b, d, 0, 0), " dB");
+    meter(c, MX, 124, p->rthrow_on ? "THROW" : "TAIL", b, (d + 48.f) / 60.f, 0.f, p->rthrow_on ? C_ACC : C_SLIDE, C_SLIDE);
+}
+
 static void draw_strip(cv_t *c, const acid1_t *a)
 {
     if (a->page == 1) draw_drive(c, &a->fx);
     else if (a->page == 2) draw_digital(c, a);
     else if (a->page == PAGE_DELAY) draw_delay(c, a);
+    else if (a->page == PAGE_HALL) draw_hall(c, a);
     else draw_master(c, &a->fx);
 }
 
@@ -559,7 +591,9 @@ static const fxm_t FXM[FX_PAGES][6] = {
     { { EN_ALGO, FX_COMP, "COMP", "COMPRESSION" }, { EN_PRESET, FX_PUMPAMT, "PUMP", "PUMP" }, { EN_K1, FX_ATT, "ATT", "ATTACK" },
       { EN_K2, FX_REL, "REL", "RELEASE" }, { EN_K3, FX_PMIX, "MIX", "PARALLEL MIX" }, { EN_K4, FX_OUT, "OUT", "OUTPUT" } },
     { { EN_ALGO, FX_DSEND, "SEND", "DELAY SEND" }, { EN_PRESET, FX_DFB, "FDBK", "FEEDBACK" }, { EN_K1, FX_DLOW, "LOW", "LOW CUT" },
-      { EN_K2, FX_DHIGH, "HIGH", "HIGH CUT" }, { EN_K3, FX_DWOW, "WOW", "TAPE WOW" }, { EN_K4, FX_DLEVEL, "LEVEL", "ECHO LEVEL" } } };
+      { EN_K2, FX_DHIGH, "HIGH", "HIGH CUT" }, { EN_K3, FX_DWOW, "WOW", "TAPE WOW" }, { EN_K4, FX_DLEVEL, "LEVEL", "ECHO LEVEL" } },
+    { { EN_ALGO, FX_RSEND, "SEND", "HALL SEND" }, { EN_PRESET, FX_RDECAY, "DECAY", "DECAY" }, { EN_K1, FX_RLOW, "LOW", "LOW CUT" },
+      { EN_K2, FX_RHIGH, "HIGH", "HIGH CUT" }, { EN_K3, FX_RPRE, "PRE", "PRE-DELAY" }, { EN_K4, FX_RLEVEL, "LEVEL", "HALL LEVEL" } } };
 
 static int fx_bipolar(int fx) { return fx == FX_TILT || fx == FX_DJF || fx == FX_OUT; }
 static int fx_dim(const fxp_t *p, int fx)                     /* a knob whose part is switched off */
@@ -570,6 +604,7 @@ static int fx_dim(const fxp_t *p, int fx)                     /* a knob whose pa
     if (fx == FX_ATT || fx == FX_REL || fx == FX_PMIX) return p->k[FX_COMP] <= 0.002f;
     if (fx == FX_PUMPAMT) return p->sel[FXS_PUMP] == PUMP_OFF;
     if (fx >= FX_DSEND && fx <= FX_DLEVEL) return p->sel[FXS_DTIME] == DLY_OFF;
+    if (fx >= FX_RSEND && fx <= FX_RLEVEL) return p->sel[FXS_RSIZE] == REV_OFF;
     return 0;
 }
 
@@ -602,6 +637,12 @@ static const char *fx_value(char *b, const acid1_t *a, int fx, float v)
     case FX_DHIGH:  put_hz(b, fx_dhigh_hz(v)); return "Hz high cut, each repeat";
     case FX_DWOW:   put_fixed(b, fx_dwow_ms(v), 1, 0); return "ms tape wobble";
     case FX_DLEVEL: put_fixed(b, fx_dlevel_db(v), 1, 1); return "dB echoes";
+    case FX_RSEND:  put_i(b, (int)(v * 100.f + 0.5f)); return "% into the hall";
+    case FX_RDECAY: { float t = fx_rdecay_s(v); put_fixed(b, t, t < 9.95f ? 1 : 0, 0); return "s to fade 60 dB"; }
+    case FX_RLOW:   put_i(b, (int)(fx_rlow_hz(v) + 0.5f)); return "Hz low cut, going in";
+    case FX_RHIGH:  put_hz(b, fx_rhigh_hz(v)); return "Hz high cut, in the tail";
+    case FX_RPRE:   put_i(b, (int)(fx_rpre_ms(v) + 0.5f)); return "ms before the hall";
+    case FX_RLEVEL: put_fixed(b, fx_rlevel_db(v), 1, 1); return "dB hall";
     default:        put_fixed(b, fx_out_db(v), 1, 1); return "dB output";
     }
 }
@@ -616,11 +657,13 @@ static void draw_fx_knobs(cv_t *c, const acid1_t *a, uint32_t now)
         int r = a->focus, i = -1;
         for (int j = 0; j < 6; j++) if (M[j].role == r) i = j;
         if (i < 0) {                                          /* Select: the page's choice */
-            static const char *const T[FX_PAGES] = { "PEDAL", "MODULATION", "PUMP", "DELAY TIME" };
+            static const char *const T[FX_PAGES] = { "PEDAL", "MODULATION", "PUMP", "DELAY TIME", "HALL SIZE" };
             int sel = fs == FXS_PEDAL ? p->pedal : p->sel[fs], n = fx_nsel(fs);
-            const char *nm = fs == FXS_PEDAL ? fx_pedal_name(sel) : fs == FXS_MOD ? fx_mod_name(sel) : fs == FXS_PUMP ? fx_pump_name(sel) : fx_dtime_name(sel);
+            const char *nm = fs == FXS_PEDAL ? fx_pedal_name(sel) : fs == FXS_MOD ? fx_mod_name(sel) : fs == FXS_PUMP ? fx_pump_name(sel)
+                           : fs == FXS_RSIZE ? fx_rsize_name(sel) : fx_dtime_name(sel);
             text(c, 10, 174, &FONT_S, T[fp], C_WHITE);
-            text(c, 10, 196, &FONT_XS, fs == FXS_PUMP ? "ducks on the beat" : fs == FXS_DTIME ? "locked to the tempo" : "a click a choice", C_N3);
+            text(c, 10, 196, &FONT_XS, fs == FXS_PUMP ? "ducks on the beat" : fs == FXS_DTIME ? "locked to the tempo"
+                                         : fs == FXS_RSIZE ? "ROOM: half the size" : "a click a choice", C_N3);
             text_r(c, 232, 176, &FONT_M, nm, sel ? C_NOTE : C_N3);
             int w = (220 - 4 * (n - 1)) / n;
             for (int k = 0; k < n; k++) rect(c, 10 + k * (w + 4), 222, w, 8, k == sel ? C_NOTE : C_N1);
@@ -809,12 +852,14 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
         r = mix32(r, 0x55u + (uint32_t)a->fx.scope_w); r = mix32(r, (uint32_t)a->fx.pedal);
         r = mix32(r, (uint32_t)(a->fx.sel[FXS_MOD] * 8 + a->fx.sel[FXS_PUMP])); r = mix32(r, (uint32_t)(a->fx.m_comp * 10.f));
         r = mix32(r, (uint32_t)(a->fx.sel[FXS_DTIME] * 2 + a->fx.throw_on)); r = mix32(r, (uint32_t)(a->fx.m_dly * 20.f));
+        r = mix32(r, (uint32_t)(a->fx.sel[FXS_RSIZE] * 2 + a->fx.rthrow_on)); r = mix32(r, (uint32_t)(a->fx.m_rev * 20.f));
         r = mix32(r, (uint32_t)(a->bpm * 10.f));
         r = mix32(r, (uint32_t)(a->fx.m_pump * 10.f));
         for (int i = 0; i < NFX; i++) r = mix32(r, (uint32_t)(a->fx.k[i] * 1000.f));
         r = mix32(r, (uint32_t)(a->fx.m_rat * 100.f)); r = mix32(r, (uint32_t)(a->fx.m_bx * 100.f)); r = mix32(r, (uint32_t)(a->fx.m_gr * 10.f));
         n = mix32(n, (uint32_t)a->fx.pedal); n = mix32(n, (uint32_t)(a->fx.sel[FXS_MOD] * 8 + a->fx.sel[FXS_PUMP]));
         n = mix32(n, (uint32_t)a->fx.sel[FXS_DTIME]); t = mix32(t, (uint32_t)(a->fx.sel[FXS_DTIME] * 2 + a->fx.throw_on));
+        n = mix32(n, 0x300u + (uint32_t)a->fx.sel[FXS_RSIZE]); t = mix32(t, (uint32_t)(a->fx.sel[FXS_RSIZE] * 2 + a->fx.rthrow_on));
     }
     if (focus_on(a, now)) {
         n = mix32(n, 0x1000u + (uint32_t)a->focus);
