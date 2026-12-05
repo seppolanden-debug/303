@@ -30,7 +30,7 @@ jobs:
       - name: Build the browser version
         run: sh web/build.sh
       - name: Check the browser engine
-        run: node web/test.mjs
+        run: node web/test.mjs && node web/install-test.mjs
       - name: Collect the page
         run: mkdir -p dist && cp web/index.html web/acid1-engine.js dist/
       - uses: actions/upload-artifact@v4

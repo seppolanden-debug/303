@@ -92,6 +92,7 @@ demo: build/sim
 web:
 	sh web/build.sh
 	node web/test.mjs
+	node web/install-test.mjs
 
 clean:
 	rm -rf build web/acid1.wasm web/acid1-engine.js

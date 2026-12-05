@@ -202,7 +202,8 @@ async function run(img, product, isStock) {
       if (k === "reboot") sayK("reboot");
       if (k === "done") { $("bar").value = 100; sayK(isStock ? "stockdone" : "done"); }
     };
-    const ota = await up.find((id) => /^ota-/i.test(id.model));
+    const ota = await up.find((id) => /^ota-/i.test(id.model), true);   /* an update left half way: its loader (deep:
+                                                                          Windows may name it generically) */
     if (ota) {
       ota.link.close();
       sayK((await up.resume(img, step)) ? (isStock ? "stockdone" : "done") : "stopped");

@@ -16,6 +16,9 @@ const UPGRADE = [0xF0, 0x22, 0x24, 0x35, 0x7F, 0xF7];
 const MAXDATA = 512;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const IS_OTA = (id) => /^ota-/i.test(id.model);
+// the MIDI ports probed first: the FM-1 under ACID-1 ("ACID-1 FM-1"), Felucca, the update loaders, and the
+// names Windows and macOS give the stock firmware
+export const FM1_PORT = /fm-1|acid|felucca|ota|composite|sinco|usb-midi/i;
 
 // errors carry a code the pages translate: notfound, model, stopped, noloader, lost, noreturn,
 // mismatch (detail: the identity the device reports), badreq
@@ -132,14 +135,16 @@ export class Updater {
     this.log = log || (() => {});
   }
 
-  // every in/out pair with the same port name that answers the handshake
-  async find(filter) {
-    const outs = [...this.access.outputs.values()];
-    for (const input of this.access.inputs.values()) {
-      if (input.state === "disconnected") continue;
-      if (!/fm-1|felucca|ota|composite|sinco|usb-midi/i.test(input.name || "")) continue;   // never probe other gear
-      const output = outs.find((o) => o.name === input.name) || (outs.length === 1 ? outs[0] : null);
-      if (!output) continue;
+  // one input against its outputs: the output named like it first (the same name, or one inside the other:
+  // Windows calls the output of a port "ACID-1 FM-1" "MIDIOUT2 (ACID-1 FM-1)" at times), else every live output
+  // (Windows always lists "Microsoft GS Wavetable Synth" too, so "the only output" never held there). A pair
+  // counts only when it answers the FM-1 handshake (SLOOP's installer, 2.8: found on Windows)
+  async probe(input, outs, filter) {
+    if (input.state === "disconnected") return null;
+    const live = outs.filter((o) => o.state !== "disconnected");
+    const nm = input.name || "";
+    const named = live.filter((o) => o.name === nm || (nm && o.name && (o.name.includes(nm) || nm.includes(o.name))));
+    for (const output of (named.length ? named : live)) {
       try { await input.open(); await output.open(); } catch (_) { continue; }
       const link = new Link(input, output);
       const id = await handshake(link, 2);
@@ -149,10 +154,37 @@ export class Updater {
     return null;
   }
 
-  async waitFor(filter, ms) {
+  // the FM-1 (or its update loader) among the MIDI ports: those named like it first; with deep, then the rest,
+  // taken only when they answer the FM-1 handshake (other gear answers nothing). Windows may give the update
+  // loader a generic port name, so the loader is looked for deep
+  async find(filter, deep = false) {
+    const outs = [...this.access.outputs.values()];
+    const inputs = [...this.access.inputs.values()].filter((i) => i.state !== "disconnected");
+    for (const input of inputs)
+      if (FM1_PORT.test(input.name || "")) {
+        const dev = await this.probe(input, outs, filter);
+        if (dev) return dev;
+      }
+    if (deep)
+      for (const input of inputs)
+        if (!FM1_PORT.test(input.name || "")) {
+          const dev = await this.probe(input, outs, filter);
+          if (dev) return dev;
+        }
+    return null;
+  }
+
+  // the MIDI inputs the browser sees, for a "not found" message: " (MIDI: a, b)" or " (MIDI: none)". None on
+  // Windows means it set no driver up for the FM-1; a port with another name, that the FM-1 did not answer there
+  seen() {
+    const names = [...this.access.inputs.values()].filter((p) => p.state !== "disconnected").map((p) => p.name || "?");
+    return names.length ? ` (MIDI: ${names.join(", ")})` : " (MIDI: none)";
+  }
+
+  async waitFor(filter, ms, deep = false) {
     const end = Date.now() + ms;
     while (Date.now() < end) {
-      const dev = await this.find(filter);
+      const dev = await this.find(filter, deep);
       if (dev) return dev;
       await sleep(1000);
     }
@@ -192,7 +224,7 @@ export class Updater {
   async install(image, product, onStep) {
     const step = onStep || (() => {});
     const dev = await this.find((id) => !IS_OTA(id));
-    if (!dev) throw fail("notfound", "FM-1 not found (USB cable, and no other app using it?)");
+    if (!dev) throw fail("notfound", "FM-1 not found (USB cable, and no other app using it?)", this.seen());
     const [model] = product.split("_");
     if (dev.id.model !== model) { dev.link.close(); throw fail("model", `the device is ${dev.id.text}, the package is for ${product}`); }
     step("start", dev.id.text);
@@ -203,8 +235,8 @@ export class Updater {
     if (!s1.finished) throw Object.assign(fail(s1.lost ? "lost" : "stopped", `the device ${s1.lost ? "was disconnected" : "stopped"} after ${s1.served} requests: nothing was written`), { step: 1 });
     step("loader");
     await sleep(3000);
-    const ota = await this.waitFor(IS_OTA, 30000);
-    if (!ota) throw fail("noloader", "the update loader did not appear. Replug the USB cable and press Install again: the device stays in update mode until it is finished.");
+    const ota = await this.waitFor(IS_OTA, 60000, true);
+    if (!ota) throw fail("noloader", "the update loader did not appear. Replug the USB cable and press Install again: the device stays in update mode until it is finished.", this.seen());
     const s2 = await this.write(ota, image, step);
     if (!s2.finished) throw fail(s2.lost ? "lost" : "stopped", `the loader ${s2.lost ? "was disconnected" : "stopped"} after ${s2.served} requests. Replug and press Install again to resume.`);
     step("reboot");
@@ -228,7 +260,7 @@ export class Updater {
 
   // resume: the device is already in update mode (loader) -> true when the write finished
   async resume(image, onStep) {
-    const ota = await this.find(IS_OTA);
+    const ota = await this.find(IS_OTA, true);
     if (!ota) return false;
     return (await this.write(ota, image, onStep || (() => {}))).finished;
   }
