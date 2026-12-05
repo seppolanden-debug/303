@@ -165,11 +165,12 @@ static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
     if (a->pat_down) {                                    /* SEQ held: the keys pick, copy or end a pattern */
         if (a->chain_edit) {                              /* making a chain: the patterns so far, the last few */
             text(c, 10, 6, &FONT_M, "CHAIN", C_SLIDE);
-            if (!a->chain_n) { text_r(c, 230, 11, &FONT_S, "press patterns in order", C_N3); return; }
+            int nn = a->chain_new_n;
+            if (!nn) { text_r(c, 230, 11, &FONT_S, "press patterns in order", C_N3); return; }
             char *e = b;
-            int from = a->chain_n > 8 ? a->chain_n - 8 : 0;
+            int from = nn > 6 ? nn - 6 : 0;
             if (from) e = put_s(e, ".. ");
-            for (int i = from; i < a->chain_n; i++) { e = put_i(e, a->chain[i] + 1); if (i + 1 < a->chain_n) e = put_s(e, " "); }
+            for (int i = from; i < nn; i++) { e = put_i(e, a->chain_new[i] + 1); if (i + 1 < nn) e = put_s(e, " "); }
             text_r(c, 230, 11, &FONT_S, b, C_WHITE);
             return;
         }
@@ -782,6 +783,7 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
     t = mix32(t, (uint32_t)(a->pat_down ? 1 + a->pat_src + 1 : 0)); t = mix32(t, a->pat[a->cur].len);
     t = mix32(t, (uint32_t)(a->chain_edit * 64 + a->chain_n)); t = mix32(t, (uint32_t)a->chain_i);
     for (int i = 0; i < a->chain_n; i++) t = mix32(t, a->chain[i]);
+    if (a->chain_edit) { t = mix32(t, 0xC4u + (uint32_t)a->chain_new_n); for (int i = 0; i < a->chain_new_n; i++) t = mix32(t, a->chain_new[i]); }
     t = mix32(t, (uint32_t)(layer ? a->acc_down + 2 * a->slide_down + 1 : 0));
     t = mix32(t, (uint32_t)a->page); t = mix32(t, (uint32_t)a->fx.pedal); t = mix32(t, (uint32_t)a->cores);
     t = mix32(t, (uint32_t)(a->battery + 2)); t = mix32(t, (uint32_t)a->muted);

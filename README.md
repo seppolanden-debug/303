@@ -201,6 +201,13 @@ the first. It runs on a real FM-1 (3 Dec 2026: CPU 54 %, PEAK 57 % with the 303 
 Hold SAVE to see the load on the top line: CPU (the render's share of its time, smoothed), PEAK (the worst
 block since the last look), XRUN (late blocks since boot) and G (the strip's guard, below).
 
+The project saves itself (the SAVE light is lit while there are changes not yet saved; a tap on SAVE saves as
+soon as it may): 2 s after the last change, once the sequencer is stopped and the output has been quiet (below
+-60 dB) for 1 s. A flash erase stops the sound for about 40 ms, and a stopped sequencer is not silence: free
+play, MIDI notes and a delay ringing out all sound with it stopped (until 5 Dec 2026 a save could cut into them).
+The late blocks an erase itself causes are not counted in XRUN, which is for dropouts that are heard. A delay
+fed back past 100 % never goes quiet on its own: the save waits until it is turned down.
+
 The effect pages run on the FM-1 too (ENV, EDIT, ARP). The render runs in the audio interrupt, so a block past
 92 % of its slot would starve the screen and the buttons: the guard then turns the strip's oversampled part off
 (the pedal, the trim, the tilt) and counts it as G. That part is skipped whenever it would do nothing, so the

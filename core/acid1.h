@@ -103,6 +103,7 @@ typedef struct {
     /* the mute: the 303 silent before the strip (the delay's echoes ring on). Held BTN_FINE on the 303's page, or
      * CC 27; on at once, back on the next step (or now, if let go in a step's first third) */
     int muted, mute_home, mute_cc, unmute_pending;
+    int throw_btn, throw_cc;           /* the delay's throw: LFO held on its page, CC 26 (fx.throw_on: either) */
     float mute_g;                      /* the gain now, ramping 3 ms to 0 or 1 */
     int acc_down, slide_down;          /* BTN_ACC / BTN_SLIDE held: a step key pressed meanwhile gets that mark */
     int acc_used, slide_used;          /* a key was marked while it was held (no toggle on release) */
@@ -143,8 +144,10 @@ typedef struct {
     int transpose;                     /* live transpose, semitones: the black keys in step mode */
     uint32_t rnd, tool_at; int tool;   /* the random generator; the last tool or transpose, for the screen */
     acid1_undo_t undo[16]; int undo_n;
-    /* a chain: patterns played in turn (BTN_PAT held, the chain key, then the patterns in order); 0 or 1: none */
+    /* a chain: patterns played in turn (BTN_PAT held, the chain key, then the patterns in order); 0 or 1: none.
+     * A new one is made in chain_new while the old one plays on, and takes over when BTN_PAT is let go. */
     uint8_t chain[16]; int chain_n, chain_i, chain_edit;
+    uint8_t chain_new[16]; int chain_new_n;
     const char *version;               /* the firmware's build, shown on the settings page (NULL: not shown) */
     uint8_t cores;                     /* the firmware's cores in use, shown there too (0: not shown) */
     int8_t battery;                    /* 0..3 bars, 4 powered by a USB host, -1 not known (not shown) */

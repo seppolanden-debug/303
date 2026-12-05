@@ -240,7 +240,7 @@ int main(int argc, char **argv)
         DSET(DLY_4, 0.f, 0.3f); BURSTIN(); RUN();
         float none = 0.f; for (int i = SR / 4; i < N; i++) none = fmaxf(none, fabsf(b[i]));
         DSET(DLY_4, 0.f, 0.3f); BURSTIN(); q.throw_on = 1;
-        for (int i = 0; i < N; i += 64) { if (i >= SR / 10) q.throw_on = 0; fx_process(&fx, &q, b + i, 64); }
+        for (int i = 0; i < N; i += 64) { if (i >= SR / 10) q.throw_on = 0; fx_process(&fx, &q, b + i, N - i < 64 ? N - i : 64); }
         float thrown = 0.f; for (int i = SR / 4; i < 3 * SR / 4; i++) thrown = fmaxf(thrown, fabsf(b[i]));
         CHECK(none < 1e-3f && thrown > 0.3f, "the throw: send at 0, no echo (%.4f); held for the burst, an echo of %.2f", none, thrown);
         /* the glide: 1/8 to 1/4, the delay moves over ~0.25 s, not at once */
@@ -258,7 +258,7 @@ int main(int argc, char **argv)
         for (int r = 0; r < 3; r++) {                                /* 12 s: the echoes 40 % of the one before, each 0.5 s */
             for (int i = 0; i < N; i += 64) {
                 if (r == 0 && i == 64) fx.ks[FX_DSEND] = 0.f;
-                fx_process(&fx, &q, b + i, 64);
+                fx_process(&fx, &q, b + i, N - i < 64 ? N - i : 64);
                 if (idle_at < 0 && fx.dl_idle <= 0) idle_at = r * N + i;
             }
             memset(b, 0, sizeof b);
@@ -278,11 +278,11 @@ int main(int argc, char **argv)
         DSET(DLY_8D, 0.5f, 0.6f); q.k[FX_DWOW] = 0.3f; fx.ks[FX_DWOW] = 0.3f;
         for (int i = 0; i < N; i++) b[i] = 0.3f * sinf(6.2831853f * 110.f * (float)i / SR);
         clock_t t0 = clock();
-        for (int r = 0; r < 20; r++) for (int i = 0; i < N; i += 64) fx_process(&fx, &q, b + i, 64);
+        for (int r = 0; r < 20; r++) for (int i = 0; i < N; i += 64) fx_process(&fx, &q, b + i, N - i < 64 ? N - i : 64);
         double on = (double)(clock() - t0) / CLOCKS_PER_SEC * 1e9 / (20.0 * N);
         fx_defaults(&q); fx_init(&fx, SR); for (int i = 0; i < NFX; i++) fx.ks[i] = q.k[i];
         t0 = clock();
-        for (int r = 0; r < 20; r++) for (int i = 0; i < N; i += 64) fx_process(&fx, &q, b + i, 64);
+        for (int r = 0; r < 20; r++) for (int i = 0; i < N; i += 64) fx_process(&fx, &q, b + i, N - i < 64 ? N - i : 64);
         double off = (double)(clock() - t0) / CLOCKS_PER_SEC * 1e9 / (20.0 * N);
         printf("      the delay's cost on this machine: %.1f ns a sample (the strip idle: %.1f ns)\n", on - off, off);
     }

@@ -386,7 +386,7 @@ int main(void)
         fill(&A, 1, 40); fill(&A, 2, 50); A.pat[1].len = 4; A.pat[2].len = 3;
         acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk[BK_CHAIN], &ms);
         tap(&A, acid1_white_key(1), &ms); tap(&A, acid1_white_key(2), &ms); tap(&A, acid1_white_key(1), &ms);
-        check(A.chain_edit && A.chain_n == 3 && A.cur == 0, "SEQ + 7th, then patterns 2 3 2: a chain being made, nothing picked yet");
+        check(A.chain_edit && A.chain_new_n == 3 && A.chain_n == 0 && A.cur == 0, "SEQ + 7th, then patterns 2 3 2: a chain being made, nothing picked yet");
         acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
         check(!A.chain_edit && A.chain_n == 3 && A.cur == 1, "SEQ let go: the chain set, stopped: its first pattern at once");
         press(&A, B_PLAY, &ms);
@@ -487,6 +487,29 @@ int main(void)
             ok &= c >= -1200.01f && c <= 1200.01f && fabsf(c - roundf(c)) < 0.01f;
         }
         check(ok, "  400 turns at mixed speeds: always whole cents, within +-12 semitones");
+    }
+
+    /* --- a note held over a change of mode is let go; the throw's two sources apart --- */
+    {
+        acid1_init(&A, SR, &Q);
+        press(&A, BTN_MODE, &ms);                                     /* play-in, stopped: a key previews its note */
+        acid1_key(&A, acid1_white_key(3), 1, ms);
+        check(A.voice.gate, "play-in, stopped: a key held sounds its note");
+        press(&A, BTN_MODE, &ms);                                     /* free play, the key still held */
+        check(!A.voice.gate, "  REC pressed while it is held: the note let go (it would hang: the release goes to free play)");
+        acid1_key(&A, acid1_white_key(3), 0, ms); ms += 100;
+        press(&A, BTN_MODE, &ms);
+        static fx_t F2;
+        fx_init(&F2, SR); A.strip = strip_cb; A.strip_state = &F2;
+        acid1_midi_msg(&A, 0xB0, 26, 127, ms);
+        check(A.fx.throw_on, "CC 26 at 127: the throw");
+        press(&A, BTN_WAVE, &ms);                                     /* LFO tapped on the 303's page: the wave */
+        check(A.fx.throw_on, "  LFO tapped meanwhile: the throw stays (the CC still holds it)");
+        press(&A, BTN_DIGI, &ms); press(&A, BTN_DIGI, &ms);
+        acid1_button(&A, BTN_WAVE, 1, ms); acid1_midi_msg(&A, 0xB0, 26, 0, ms + 10);
+        check(A.fx.throw_on, "  on the delay page LFO held, the CC let go: the throw stays (LFO holds it)");
+        acid1_button(&A, BTN_WAVE, 0, ms + 50); ms += 100;
+        check(!A.fx.throw_on, "  LFO let go too: no throw");
     }
 
     /* --- after a silence no state is left denormal (they slow every sample's maths) --- */

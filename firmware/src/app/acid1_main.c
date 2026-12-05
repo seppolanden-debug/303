@@ -83,6 +83,12 @@ static int32_t abuf[2u * HALF_WORDS] __attribute__((aligned(4)));
 static float rbuf[REND_FRAMES];
 static volatile uint32_t in_audio;                  /* rendering: the timer ISR leaves USB alone meanwhile */
 static volatile uint32_t audio_late;
+/* when the output was last above -60 dB (fm1_ms): a save waits for the quiet, since a flash erase stops the sound
+ * for ~40 ms and the sequencer being stopped does not mean silence (free play, MIDI notes, a delay ringing out) */
+static volatile uint32_t audio_loud_ms;
+/* when the flash was last erased (fm1_ms): the late blocks it causes are not counted (it is never done while
+ * anything sounds, and XR is for dropouts that are heard) */
+static volatile uint32_t flash_ms;
 /* the output: the core peaks near 3 on hard accents at full resonance. x0.5 brings that to 1.5; above 1.5 a soft
  * knee towards 2.0, the codec's full scale at Felucca's level (4194303 per 1.0: -6 dBFS) */
 #define OUT_GAIN 0.5f
@@ -123,6 +129,8 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
             strip_here();
         for (i = 0; i < REND_FRAMES; i++) {
             int32_t s;
+            if (fm_fabsf(fx_wet[i]) > 0.001f)           /* (-60 dB of the 303's 1.0) */
+                audio_loud_ms = fm1_ms;
             vol_now += (vol - vol_now) * 0.0022651f;    /* the MASTER knob, with a ~10 ms glide */
             s = (int32_t)(out_soft(fx_wet[i] * OUT_GAIN) * vol_now * 4194303.0f);
             o[2u * (k + i)] = s;
@@ -175,7 +183,8 @@ void fm1_alnk0_irq(void)                            /* via isr_alnk0 (hal/fm1_is
         fm1_audio_ack_half();
         if (fm1_audio_free_half() != half) {
             audio_late++;                           /* the DMA moved on while we rendered */
-            audio_xruns++;
+            if (fm1_ms - flash_ms > 200u)           /* (a flash erase just held the interrupts off: not counted) */
+                audio_xruns++;
         }
     }
 }
@@ -192,6 +201,7 @@ static void audio_init(void)
 static void audio_silence(void)                     /* IRQs off (flash erase): the DMA would loop stale audio */
 {
     uint32_t i;
+    flash_ms = fm1_ms;
     for (i = 0; i < sizeof abuf / sizeof abuf[0]; i++)
         abuf[i] = 0;
 }
@@ -524,8 +534,8 @@ static void project_service(void)                   /* main loop, each frame */
         save_req = 0;
         return;
     }
-    if (A.running)
-        return;                                     /* never while playing: the erase would stop the sound */
+    if (A.running || fm1_ms - audio_loud_ms < 1000u)
+        return;                                     /* never while anything sounds: the erase stops the sound */
     if (save_req || fm1_ms - proj_changed_ms > 2000u) {
         if (plat_store_save(OBJ_PAT0, &proj_now, sizeof proj_now) == 0)
             proj_saved = proj_now;

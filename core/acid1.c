@@ -383,14 +383,15 @@ void acid1_key(acid1_t *a, int key, int down, uint32_t now)
                 undo_push(a, a->cur, 0, now);
                 for (int i = 0; i < SEQ_STEPS; i++) a->step[i].flags = 0;
                 tool(a, TOOL_CLEAR, now);
-            } else if (bi == BK_CHAIN) {                  /* a new chain: the patterns pressed next, in order */
-                a->chain_edit = 1; a->chain_n = 0; a->pat_src = -1;
+            } else if (bi == BK_CHAIN) {                  /* a new chain: the patterns pressed next, in order (the
+                                                             one playing plays on until SEQ is let go) */
+                a->chain_edit = 1; a->chain_new_n = 0; a->pat_src = -1;
             } else return;
             a->pat_src_used = 1; a->var_on = 0;
             return;
         }
         if (a->chain_edit) {                              /* making a chain: each pattern pressed joins it */
-            if (down && p >= 0 && a->chain_n < (int)sizeof a->chain) a->chain[a->chain_n++] = (uint8_t)p;
+            if (down && p >= 0 && a->chain_new_n < (int)sizeof a->chain_new) a->chain_new[a->chain_new_n++] = (uint8_t)p;
             return;
         }
         if (down && p >= 0) {
@@ -498,20 +499,26 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
             }
         } else {
             a->pat_down = 0; a->pat_src = -1;
-            if (a->chain_edit) {                          /* the chain made: two or more play in turn; one is a pick */
+            if (a->chain_edit) {                          /* the chain made: two or more play in turn; one is a pick;
+                                                             none ends the chain */
+                int n = a->chain_new_n;
                 a->chain_edit = 0;
-                if (a->chain_n >= 2) {
-                    a->chain_i = 0;
+                if (n >= 2) {
+                    memcpy(a->chain, a->chain_new, (unsigned)n);
+                    a->chain_i = 0; a->chain_n = n;
                     pick(a, a->chain[0]);
                     tool(a, TOOL_CHAIN, now);
-                } else if (a->chain_n == 1) { a->chain_n = 0; pick(a, a->chain[0]); }
+                } else {
+                    a->chain_n = 0; a->chain_i = 0;
+                    if (n == 1) pick(a, a->chain_new[0]);
+                }
             }
         }
         return;
     case BTN_WAVE:                                        /* on the settings page: the oscillator's start; on the delay
                                                              page, held: the throw */
-        if (!down) { a->fx.throw_on = 0; return; }
-        if (a->page == PAGE_DELAY) a->fx.throw_on = 1;
+        if (!down) { a->throw_btn = 0; a->fx.throw_on = a->throw_cc; return; }
+        if (a->page == PAGE_DELAY) { a->throw_btn = 1; a->fx.throw_on = 1; }
         else if (a->page == PAGE_SETTINGS) a->p.osc_reset = !a->p.osc_reset;
         else a->p.square = !a->p.square;
         return;
@@ -533,6 +540,7 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
     case BTN_MODE:                                        /* step -> play-in -> free play -> step */
         if (down) {
             if (a->playin == 2) fp_release(a);
+            preview(a, 0, 0);                             /* a key's note held over the change: let go */
             a->playin = (a->playin + 1) % 3;
             a->write_pos = 0; a->last_written = -1; a->held_step = -1; a->acc_used = a->slide_used = 1;
         }
@@ -711,7 +719,7 @@ void acid1_midi_msg(acid1_t *a, uint8_t st, uint8_t d1, uint8_t d2, uint32_t now
             if (c->role >= 0) a->kv[c->role] = v;
             else if (c->fx >= 0) a->fx.k[c->fx] = v;
             else if (c->cc == 70) a->p.square = d2 >= 64;
-            else if (c->cc == 26) a->fx.throw_on = d2 >= 64;
+            else if (c->cc == 26) { a->throw_cc = d2 >= 64; a->fx.throw_on = a->throw_cc || a->throw_btn; }
             else if (c->cc == 27) {                       /* the mute from a sequencer: on its trig, both ways */
                 a->mute_cc = d2 >= 64;
                 if (a->mute_cc) { a->muted = 1; a->unmute_pending = 0; }
@@ -865,7 +873,7 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
             int has = 0;
             for (int i = 0; i < a->pat[s].len; i++) has |= a->pat[s].step[i].flags & ST_NOTE;
             int in_chain = 0;
-            for (int i = 0; i < a->chain_n; i++) in_chain |= a->chain[i] == s;
+            for (int i = 0; i < a->chain_new_n; i++) in_chain |= a->chain_new[i] == s;
             if (a->chain_edit) lv = in_chain ? LED_FULL : has ? LED_GLOW : LED_OFF;
             else lv = s == a->cur || s == a->pat_src ? LED_FULL : s == a->next ? (uint8_t)(LED_FULL | LED_BLINK) : has ? LED_GLOW : LED_OFF;
             if ((lv & LED_BLINK) && !blink_on) lv = LED_OFF;
