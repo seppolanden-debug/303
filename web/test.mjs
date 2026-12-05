@@ -123,7 +123,7 @@ const fxPage = (e, w) => {                    // FX (0) held, white key w + 1: t
   s = e.status();
   check(s.mute === 0, 'Mute let go: the gate ends on the next step');
   T = 7600; e.handle({ t: 'btn', l: 4, d: 1 }); s = e.status();
-  check(s.gate === 0, '  pressed again: a plain mute');
+  check(s.gate === 2, '  pressed again: the same gate');
   T = 7700; e.handle({ t: 'btn', l: 4, d: 0 });
 }
 { // the hall: FX on the delay page moves on to it; Select picks the size; it rings on after the pattern stops

@@ -36,8 +36,9 @@ enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
                                      the one used last; a tap on one: the next (drive, digital, delay, hall, master,
                                      the signal's order). Held, white key 1-5: that page */
 #define BTN_HOME   B_HOME         /* back to the 303's page, from any other */
-#define BTN_MUTE   B_EDIT         /* held: the 303 silent, on every page (the effects ring on). SELECT turned while
-                                     it is held: a trance gate instead. Let go: back on the next step */
+#define BTN_MUTE   B_EDIT         /* held: the 303 silent, on every page (the effects ring on), or cut by the trance
+                                     gate last picked; SELECT turned while it is held picks the gate (the left end:
+                                     silence). Let go: back on the next step */
 #define BTN_ACC    B_ENV          /* held: steps pressed get an accent (step mode) or are played in with one;
                                      pressed on its own in play-in mode: accent on the note just entered (beside
                                      SLIDE: the pair together) */
@@ -115,7 +116,7 @@ typedef struct {
     /* the mute: the 303 silent before the strip (the delay's echoes and the hall ring on). BTN_MUTE held, on any
      * page, or CC 27; on at once, back on the next step (or now, if let go in a step's first third). SELECT turned
      * while BTN_MUTE is held: a trance gate (gate 1..NGATE-1) on the bar's grid in its place, until the mute ends;
-     * each press starts as the plain mute */
+     * the gate picked stays for the next press (and is saved), 0 the plain mute */
     int muted, mute_btn, mute_cc, unmute_pending;
     int gate;
     float gate_pos;                    /* where in the bar the gate is, in steps, when the sequencer is stopped */

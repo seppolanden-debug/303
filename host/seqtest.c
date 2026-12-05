@@ -493,7 +493,7 @@ int main(void)
         /* the gates: SELECT while EDIT is held. The 303 heard only where the gate is open, on the bar's grid */
         float spd = A.kv[KN_SPEED];
         acid1_button(&A, BTN_MUTE, 1, ms);
-        check(A.gate == 0, "EDIT pressed: the plain mute first");
+        check(A.gate == 0, "EDIT pressed, no gate picked yet: the plain mute");
         acid1_encoder(&A, EN_SELECT, 1, ms + 10); acid1_encoder(&A, EN_SELECT, 1, ms + 20);
         check(A.gate == 2 && !strcmp(acid1_gate_name[A.gate], "1/4") && A.kv[KN_SPEED] == spd,
               "  SELECT 2 clicks: the 1/4 gate (the knob speed untouched)");
@@ -536,7 +536,13 @@ int main(void)
         PEAK(20, pk);
         check(pk > 0.02f && A.mute_g == 1.f, "  then the 303 whole again");
         acid1_button(&A, BTN_MUTE, 1, ms);
-        check(A.gate == 0 && A.muted, "  pressed again: the plain mute again");
+        check(A.gate == 7 && A.muted, "  pressed again: the same gate, straight back in");
+        for (int i = 0; i < 12; i++) acid1_encoder(&A, EN_SELECT, -1, ms + 10 + i);
+        check(A.gate == 0, "  SELECT to the left end: the plain mute");
+        acid1_button(&A, BTN_MUTE, 0, ms + 100); ms += 200;
+        while (A.muted) acid1_render(&A, b, 64);
+        acid1_button(&A, BTN_MUTE, 1, ms);
+        check(A.gate == 0, "  and that stays for the next press too");
         acid1_button(&A, BTN_MUTE, 0, ms + 100); ms += 200;
         press(&A, B_PLAY, &ms);
         acid1_render(&A, b, 64);

@@ -537,9 +537,9 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
     case BTN_HOME:                                        /* back to the 303's page */
         if (down) { a->page = 0; a->focus = -1; }
         return;
-    case BTN_MUTE:                                        /* held: silent at once, on any page; a plain mute until
-                                                             SELECT picks a gate */
-        if (down) { a->mute_btn = 1; a->gate = 0; a->muted = 1; a->unmute_pending = 0; }
+    case BTN_MUTE:                                        /* held: silent at once, on any page, or the gate last
+                                                             picked from the first sample */
+        if (down) { a->mute_btn = 1; a->muted = 1; a->unmute_pending = 0; }
         else if (a->mute_btn) { a->mute_btn = 0; if (!a->mute_cc) unmute_soon(a); }
         return;
     case BTN_PAT:

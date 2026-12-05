@@ -44,6 +44,7 @@ class AcidEngine {
       case 'pedal': x.set_pedal(m.v); break;
       case 'fxs': x.set_fx_sel(m.i, m.v); break;
       case 'char': x.set_character(m.v); break;
+      case 'gate': x.set_gate(m.v); break;
       case 'set': x.set_setting(m.i, m.v); break;
       case 'chain': m.v.forEach((p, i) => x.set_chain_at(i, p)); x.set_chain_n(m.v.length); break;
       case 'init': this.os = m.os; x.init(this.sr, m.os); break;

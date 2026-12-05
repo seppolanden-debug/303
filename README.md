@@ -161,9 +161,10 @@ only on parts of each bar, counted from PLAY (or on the tempo from the press, wh
 dotted 1/8, 1/8, 1/8 triplet, a trance pattern (x.xx.xx.x.xx.xx., each three quarters of its step), 1/16 and
 1/32, sparse to dense, so turning on builds. Its edges are 2 ms ramps. The top line draws the gate across the
 bar with a playhead, and EDIT's light is lit where it cuts. Let go and the gate runs on to the next step (or
-stops at once in a step's first third), then the 303 is whole again; each press starts as a plain mute. The
-gate comes before the strip, so the delay and the hall fill its gaps. CC 27 always mutes plainly, and wins over
-a gate. Fine moves come from the knob speed (SELECT): at its slowest a sweep takes 1024 clicks. Tuning moves
+stops at once in a step's first third), then the 303 is whole again. The gate picked stays: the next press
+brings it straight back in, from its first sample, and it is saved with the project (a byte that was spare in
+version 5); SELECT back to the left end gives the plain mute, which stays the same way. The gate comes before
+the strip, so the delay and the hall fill its gaps. CC 27 always mutes plainly, and wins over a gate. Fine moves come from the knob speed (SELECT): at its slowest a sweep takes 1024 clicks. Tuning moves
 on a grid of cents that divides the octave, its step set by the knob speed (1, 2, 5, 10, 25, 50 cents, a
 semitone), a fast turn whole steps of it, so it always lands back on the grid. The settings page's top line also shows the battery, three bars as the
 stock firmware reads it (amber when empty), or USB when a computer powers the unit.

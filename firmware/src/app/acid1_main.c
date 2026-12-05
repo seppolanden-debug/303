@@ -709,9 +709,10 @@ typedef struct {
     float fx_k4[FX_V4_N - FX_V3_N];
     uint8_t fx_dtime, chain_n, res4[2];
     uint8_t chain[16];
-    /* version 5: the hall (its knobs, its size) */
+    /* version 5: the hall (its knobs, its size); the mute's gate (in what was a spare byte: 0, the plain mute, in
+     * an early version 5 save) */
     float fx_k5[NFX - FX_V4_N];
-    uint8_t fx_rsize, res5[3];
+    uint8_t fx_rsize, gate, res5[2];
 } proj_t;
 #define PROJ_V2_SIZE ((uint32_t)__builtin_offsetof(proj_t, fx_k))     /* a version 2 save: all before the effects */
 #define PROJ_V3_SIZE ((uint32_t)__builtin_offsetof(proj_t, fx_k4))    /* a version 3 save: all before the delay */
@@ -756,6 +757,7 @@ static void proj_take(proj_t *p)                    /* main loop: a snapshot of 
     p->fx_pump = (uint8_t)A.fx.sel[FXS_PUMP];
     p->fx_dtime = (uint8_t)A.fx.sel[FXS_DTIME];
     p->fx_rsize = (uint8_t)A.fx.sel[FXS_RSIZE];
+    p->gate = (uint8_t)A.gate;
     p->chain_n = (uint8_t)A.chain_n;
     memcpy(p->chain, A.chain, sizeof p->chain);
 }
@@ -804,6 +806,7 @@ static void project_load(void)                      /* before the audio starts *
             A.fx.sel[FXS_PUMP] = proj_now.fx_pump < NPUMP ? proj_now.fx_pump : PUMP_OFF;
             if (v4) A.fx.sel[FXS_DTIME] = proj_now.fx_dtime < NDTIME ? proj_now.fx_dtime : DLY_OFF;
             if (v5) A.fx.sel[FXS_RSIZE] = proj_now.fx_rsize < NREV ? proj_now.fx_rsize : REV_OFF;
+            if (v5) A.gate = proj_now.gate < NGATE ? proj_now.gate : 0;
             for (r = 0; r < NFX; r++)
                 FX.ks[r] = A.fx.k[r];               /* the strip starts on them, not gliding up from 0 */
         }
