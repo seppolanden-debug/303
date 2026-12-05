@@ -293,6 +293,38 @@ def check(img, syms, dis, rt):
     bss = sym("_bss_end") - 0x01C08000
     pool = sym("_pool_end") - sym("_pool_start")
     notes.append(f"image {len(img)} B; RAM .data+.bss {bss} B of 98304; pool {pool} B of {0x54000}")
+    # the chip test's code block (acid1_main.c, diag_chip): how the compiler wrote a triple of shift-and-xor, so
+    # its time on the chip turns into cycles; and the hot paths' sizes, against the instruction cache it finds
+    def fn_lines(name):
+        out, on = [], False
+        for ln in dis.splitlines():
+            if re.match(r"^[0-9a-f]+ <" + re.escape(name) + r">:", ln):
+                on = True
+                continue
+            if on:
+                if re.match(r"^[0-9a-f]+ <", ln):
+                    break
+                mm = LINE.match(ln)
+                if mm:
+                    out.append(mm)
+        return out
+    cc = fn_lines("chip_code")
+    if cc:
+        ops = {}
+        for mm in cc:
+            op = mm.group(3).split()[0] if mm.group(3).split() else "?"
+            ops[op] = ops.get(op, 0) + 1
+        top = ", ".join(f"{k} {v}" for k, v in sorted(ops.items(), key=lambda kv: -kv[1])[:4])
+        nb = int(cc[-1].group(1), 16) + len(cc[-1].group(2).split()) - int(cc[0].group(1), 16)
+        notes.append(f"chip_code: {len(cc)} insns, {nb} B ({len(cc) / 4096:.2f} insns a triple; {top})")
+        notes.append("  a triple: " + " | ".join(mm.group(3) for mm in cc[200:206]))
+    sizes = []
+    for name in ("v303_render", "render_body", "fx_process", "hall_half", "hall", "acid1_render", "mute_apply"):
+        ln = fn_lines(name)
+        if ln:
+            sizes.append(f"{name} {int(ln[-1].group(1), 16) + len(ln[-1].group(2).split()) - int(ln[0].group(1), 16)} B")
+    if sizes:
+        notes.append("code: " + ", ".join(sizes))
     if bss > 96 * 1024:
         errors.append("RAM region overflow")
     if 0x54000 - pool < 8192:                     # keep >= 8 KiB of the pool spare

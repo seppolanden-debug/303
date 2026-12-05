@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The FM-1's load over USB (firmware/src/app/acid1_main.c, "the USB readout"): ACID-1 answers
 // F0 7D 41 31 cmd F7 with F0 7D 41 31 (0x10 + cmd) text F7. cmd 1: the load and the voice's profile since the last
-// ask (each ask keeps the profiler on for 2.5 s); cmd 2: what the FPU's operations cost. Used by load.html; tested
-// by web/load-test.mjs against Windows-like port lists.
+// ask (each ask keeps the profiler on for 2.5 s); cmd 2: what the FPU's operations cost; cmd 3: the chip (its
+// caches, memories and clock, timed). Used by load.html; tested by web/load-test.mjs against Windows-like port
+// lists.
 
 export const ASK_STATUS = [0xF0, 0x7D, 0x41, 0x31, 0x01, 0xF7];
 export const ASK_FPU = [0xF0, 0x7D, 0x41, 0x31, 0x02, 0xF7];
+export const ASK_CHIP = [0xF0, 0x7D, 0x41, 0x31, 0x03, 0xF7];
 export const FM1_NAME = /fm-1|acid|felucca|ota|composite|sinco|usb-midi/i;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -103,8 +105,8 @@ export function average(readings) {
   return m;
 }
 
-// the text to paste into a chat: the build, the averages and the worst, the FPU's costs if measured
-export function report(last, avg, fpu) {
+// the text to paste into a chat: the build, the averages and the worst, the FPU's costs and the chip if measured
+export function report(last, avg, fpu, chip) {
   const f = (v) => (Math.round(v * 10) / 10).toFixed(1);
   const out = [];
   if (last) out.push(`ACID-1 ${last.version}, ${last.cores} core${last.cores > 1 ? "s" : ""}; XR ${last.xr}, G ${last.g}`);
@@ -114,6 +116,7 @@ export function report(last, avg, fpu) {
     out.push(`Without the profiler's own cost: about ${f(avg.cpu - (avg.prof.PROF || 0))} %`);
   }
   if (fpu) out.push(fpu.trim().replace(/\n/g, "; "));
+  if (chip) out.push(chip.trim());
   return out.join("\n");
 }
 
