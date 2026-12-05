@@ -17,6 +17,13 @@ static inline float tanh_fast(float x)        /* Lambert's continued fraction, 7
     float b = 135135.f + x2 * (62370.f + x2 * (3150.f + 28.f * x2));
     return a / b;
 }
+static inline float tanh_fast_nd(float x, float *den)   /* tanh_fast(x) is this over *den */
+{
+    if (x > 4.97f) x = 4.97f; else if (x < -4.97f) x = -4.97f;
+    float x2 = x * x;
+    *den = 135135.f + x2 * (62370.f + x2 * (3150.f + 28.f * x2));
+    return x * (135135.f + x2 * (17325.f + x2 * (378.f + x2)));
+}
 static inline float th(const v303_t *v, float x) { return v->q.fast_tanh ? tanh_fast(x) : tanhf(x); }
 static inline float softplus(float x) { return x > 20.f ? x : log1pf(expf(x)); }
 /* V303_M_RING: full resonance's fraction of critical feedback, for a peak at hz. A real TB-303's ringing dies
@@ -35,12 +42,12 @@ static inline float ring_kf(float hz)
 }
 
 #define CURVE 0.6f                                 /* the capacitor curve of the saw (acid303.py CURVE) */
-static float curve_den, curve_mean;
+static float curve_den, curve_inv, curve_mean;
 static inline float curved(float p)                /* (1 - e^(-c p)) / (1 - e^(-c)), 5th-order series */
 {
     const float c = CURVE, c2 = c * c / 2.f, c3 = c * c * c / 6.f, c4 = c * c * c * c / 24.f,
                 c5 = c * c * c * c * c / 120.f;
-    return p * (c - p * (c2 - p * (c3 - p * (c4 - p * c5)))) / curve_den;
+    return p * (c - p * (c2 - p * (c3 - p * (c4 - p * c5)))) * curve_inv;
 }
 
 /* ---------------------------------------------------------------- set-up --- */
@@ -54,6 +61,7 @@ void v303_init(v303_t *v, float sr, const v303_quality_t *q)
     if (v->q.ctrl < 1) v->q.ctrl = 1;
     v->sr = sr; v->fso = sr * (float)v->q.os;
     curve_den = 1.f - expf(-CURVE);
+    curve_inv = 1.f / curve_den;
     curve_mean = 2.f * (1.f - curve_den / CURVE) / curve_den - 1.f;   /* mean of 2 curved(p) - 1 over 0..1 */
     v->osc_norm = 1.f; v->makeup = 1.f; v->res_gain = 1.f; v->out_gain = 1.f; v->top_drive = 1.f;
     v->k_kf = 0.55f; v->k_kstep = 0.f;
@@ -90,8 +98,43 @@ void v303_set_params(v303_t *v, const v303_params_t *p)
      * 0.105-0.92 s (2 Dec 2026), the first law (acid303.py) 0.05-0.5 s; the approved 0.3875 s is DECAY 0.7463. */
     float dec_tau = (p->meas & V303_M_DECAY) ? v303_decay_tau(p->decay) : (0.2f + p->decay * 1.8f) * 0.25f;
     v->nd = expf(-1.f / (dec_tau * sr));
-    /* accents: the 4066 (IC12) shorts the decay pot, so C62 drains through R138 alone: 68 ms, DECAY fully left */
-    v->ad = expf(-1.f / (((p->meas & V303_M_ACCDEC) ? 0.068f : 0.05f) * sr));
+    /* the constants (the rates, the oscillator's and the loop's high-pass, the square's shape, the output stage):
+     * the sample rate and the flags set them, not the knobs. This runs every block (the knobs glide), so they are
+     * computed once per set of flags: about 25 exp / tan / log fewer a block, the same values. */
+    if (!v->c_ok || v->c_meas != p->meas) {
+        const float dL = (float)(v->q.ctrl - 1);
+        /* accents: the 4066 (IC12) shorts the decay pot, so C62 drains through R138 alone: 68 ms, DECAY fully left */
+        v->ad = expf(-1.f / (((p->meas & V303_M_ACCDEC) ? 0.068f : 0.05f) * sr));
+        v->slide_c = expf(-1.f / (0.022f * sr));
+        v->sw_ch = 1.f - expf(-1.f / (0.04f * sr)); v->sw_dc = expf(-1.f / (0.35f * sr));
+        v->att = expf(-1.f / (0.002f * sr)); v->rel = expf(-1.f / (0.008f * sr));
+        v->a_osc = expf(-2.f * PI_F * ((p->meas & V303_M_OUT) ? 44.486f : 20.f) / v->fso);
+        v->gh = tanf(PI_F * ((p->meas & V303_M_TOP) ? 29.f : (p->meas & V303_M_FBHP) ? 150.f : 120.f) / v->fso);
+        v->inv_m44 = 1.f / (1.f + v->gh);
+        /* Open303's measured behaviours (rosic Open303.cpp, as ported in X0X's bass303.c) */
+        v->rc1 = expf(-1.f / (0.003f * sr));           /* normalAttack: the envelope's 3 ms RC follower */
+        v->rc2 = expf(-1.f / (0.015f * sr));           /* the accent path's 15 ms follower */
+        v->ampd_c = expf(-1.f / (((p->meas & V303_M_VEG) ? 1.5f : 1.23f) * sr));   /* the amp envelope: R123 1.5M x
+                                                       C42 1 uF in the circuit (the Bassline 1.44 s), Open303 1230 ms */
+        {   /* the measured square's mean over a cycle and the height of its jump at the reset */
+            const float F = 69.98419960f, O = 4.37f;
+            v->sq_dc = -(logf(coshf(F + O)) - logf(coshf(F - O))) / (2.f * F);
+            v->sq_h2 = 0.5f * (tanhf(F + O) + tanhf(F - O));
+        }
+        {   /* output stage at the host rate: high-pass 24 Hz, all-pass 14 Hz, notch 7.5 Hz (4.7 octaves) */
+            float a = expf(-2.f * PI_F * 24.167f / sr); v->o_hp_a = a; v->o_hp_b0 = 0.5f * (1.f + a);
+            float t = tanf(PI_F * 14.008f / sr); v->o_ap_c = (t - 1.f) / (t + 1.f);
+            float w = 2.f * PI_F * 7.5164f / sr, sn = sinf(w), cs = cosf(w);
+            float xx = 0.5f * 0.69314718f * 4.7f * w / sn, alpha = sn * 0.5f * (expf(xx) - expf(-xx));
+            float sc = 1.f / (1.f + alpha);
+            v->nt_b0 = sc; v->nt_b1 = -2.f * cs * sc; v->nt_a1 = 2.f * cs * sc; v->nt_a2 = (alpha - 1.f) * sc;
+        }
+        /* the control rate looks ctrl - 1 samples ahead along the decays (render_body): the powers, once */
+        v->ad_L = powf(v->ad, dL);
+        v->slide_L = powf(v->slide_c, dL);
+        v->c_meas = p->meas; v->c_ok = 1;
+    }
+    v->nd_L = powf(v->nd, (float)(v->q.ctrl - 1));
     /* The filter as the 303's circuit (V303_M_TOP, from the service notes, Feb 1982): the ladder's top pair Q22
      * has its bases on a fixed, decoupled voltage, so it drains the last stage too. That puts the resonant peak
      * 5 times above the passband's corner instead of 11.7, closer to the body, as an Acidlab Bassline shows. The
@@ -137,36 +180,12 @@ void v303_set_params(v303_t *v, const v303_params_t *p)
         float db = rg[i] + (r - (float)i) * (rg[i + 1] - rg[i]);
         v->res_gain = (p->meas & V303_M_RESLVL) ? exp2f(db * 0.16609640f) : 1.f;   /* 10^(dB/20) */
     }
-    v->slide_c = expf(-1.f / (0.022f * sr));
-    v->sw_ch = 1.f - expf(-1.f / (0.04f * sr)); v->sw_dc = expf(-1.f / (0.35f * sr));
-    v->att = expf(-1.f / (0.002f * sr)); v->rel = expf(-1.f / (0.008f * sr));
-    v->a_osc = expf(-2.f * PI_F * ((p->meas & V303_M_OUT) ? 44.486f : 20.f) / v->fso);
-    v->gh = tanf(PI_F * ((p->meas & V303_M_TOP) ? 29.f : (p->meas & V303_M_FBHP) ? 150.f : 120.f) / v->fso);
-    v->inv_m44 = 1.f / (1.f + v->gh);
-    /* Open303's measured behaviours (rosic Open303.cpp, as ported in X0X's bass303.c) */
-    v->rc1 = expf(-1.f / (0.003f * sr));           /* normalAttack: the envelope's 3 ms RC follower */
-    v->rc2 = expf(-1.f / (0.015f * sr));           /* the accent path's 15 ms follower */
-    v->ampd_c = expf(-1.f / (((p->meas & V303_M_VEG) ? 1.5f : 1.23f) * sr));   /* the amp envelope: R123 1.5M x
-                                                   C42 1 uF in the circuit (the Bassline 1.44 s), Open303 1230 ms */
-    {   /* the measured square's mean over a cycle and the height of its jump at the reset */
-        const float F = 69.98419960f, O = 4.37f;
-        v->sq_dc = -(logf(coshf(F + O)) - logf(coshf(F - O))) / (2.f * F);
-        v->sq_h2 = 0.5f * (tanhf(F + O) + tanhf(F - O));
-    }
     {   /* calculateEnvModScalerAndOffset: c = where the cutoff sits in the 303's own range */
         float base = 60.f * exp2f(p->cutoff * 6.f);
         float cc = log2f(base / 313.8152786f) / 2.931683907f; if (cc < 0.f) cc = 0.f; if (cc > 1.f) cc = 1.f;
         float slo = 3.773996325f * p->envmod + 0.736965594f, shi = 4.194548788f * p->envmod + 0.864344901f;
         v->em_scaler = (1.f - cc) * slo + cc * shi;
         v->em_offset = 0.048292931f * cc + 0.294391201f;
-    }
-    {   /* output stage at the host rate: high-pass 24 Hz, all-pass 14 Hz, notch 7.5 Hz (4.7 octaves) */
-        float a = expf(-2.f * PI_F * 24.167f / sr); v->o_hp_a = a; v->o_hp_b0 = 0.5f * (1.f + a);
-        float t = tanf(PI_F * 14.008f / sr); v->o_ap_c = (t - 1.f) / (t + 1.f);
-        float w = 2.f * PI_F * 7.5164f / sr, sn = sinf(w), cs = cosf(w);
-        float xx = 0.5f * 0.69314718f * 4.7f * w / sn, alpha = sn * 0.5f * (expf(xx) - expf(-xx));
-        float sc = 1.f / (1.f + alpha);
-        v->nt_b0 = sc; v->nt_b1 = -2.f * cs * sc; v->nt_a1 = 2.f * cs * sc; v->nt_a2 = (alpha - 1.f) * sc;
     }
     v->top = log2f(p->peak_max); v->top2 = v->top + p->acc_over;
     v->sw_rate = 1.f + p->resonance * (1.f + 2.f * p->res_link);
@@ -194,6 +213,9 @@ void v303_set_params(v303_t *v, const v303_params_t *p)
         if (rb < 100.f) rb = 100.f;
         v->acc_gx = 1.f / (47e3f + ra); v->acc_gb = 1.f / rb; v->acc_gm = 1.f / 100e3f;
         v->acc_k = 1.f / (sr * 1e-6f);               /* dt / C13 */
+        v->acc_isum = 1.f / (v->acc_gx + v->acc_gb + v->acc_gm);
+        v->acc_drain = v->acc_gb / (v->acc_gb + v->acc_gm);
+        v->acc_rate = v->acc_k * v->acc_gb * v->acc_gm / (v->acc_gb + v->acc_gm);
         v->acc_dir = 0.f; v->sw_amt = 1.01f;
     }
 }
@@ -318,6 +340,68 @@ static inline float diode_step(v303_t *v, float x, float g)
     return v->s[3];
 }
 
+/* The FM-1's ladder (and the browser's 2x): one Newton round, the end-of-step f(s) from its linearisation, the
+ * structured solve, the rational tanh. The same operations in the same order as diode_step and solve_fast with
+ * those settings, so the same samples to the bit, with the state in locals: diode_step keeps it in v->s and v->fp
+ * and walks arrays, which the compiler leaves in memory (on the FM-1 the ladder took 32 % of the audio slot, half
+ * the voice, 5 Dec 2026). */
+static inline float stage_fast(float x, float a, float *d)
+{
+    float h = tanh_fast(x), q = 1.f - h * h;
+    if (a == 0.f) { *d = q; return h; }
+    *d = q * (1.f - 2.f * a * h);
+    return h + a * q;
+}
+static inline float diode_step_lean(v303_t *v, float x, float g)
+{
+    const float a1 = V303_A1, k = v->k_fb, gh = v->gh, inv_m44 = v->inv_m44;
+    const float p0 = v->s[0], p1 = v->s[1], p2 = v->s[2], p3 = v->s[3], p4 = v->s[4];
+    const float q0 = v->fp[0], q1 = v->fp[1], q2 = v->fp[2], q3 = v->fp[3], q4 = v->fp[4];
+    float s0 = p0 + 2.f * q0, s1 = p1 + 2.f * q1, s2 = p2 + 2.f * q2, s3 = p3 + 2.f * q3, s4 = p4 + 2.f * q4;
+    /* f(s) and the stages' slopes (fhat) */
+    float d0, d1, d2, d3, d4 = 0.f;
+    float u = x - k * (s3 - s4);
+    float t0 = stage_fast(u - s0, v->asym[0], &d0), t1 = stage_fast(s0 - s1, v->asym[1], &d1);
+    float t2 = stage_fast(s1 - s2, v->asym[2], &d2), t3 = stage_fast(s2 - s3, v->asym[3], &d3);
+    float t4 = (v->p.meas & V303_M_TOP) ? stage_fast(s3, 0.f, &d4) : 0.f;
+    float f0 = g * a1 * (t0 - t1), f1 = g * (t1 - t2), f2 = g * (t2 - t3), f3 = g * (t3 - t4), f4 = gh * (s3 - s4);
+    float G0 = s0 - p0 - q0 - f0, G1 = s1 - p1 - q1 - f1, G2 = s2 - p2 - q2 - f2, G3 = s3 - p3 - q3 - f3;
+    float G4 = s4 - p4 - q4 - f4;
+    /* M = I - J */
+    float M00 = 1.f + g * a1 * (d0 + d1), M01 = -g * a1 * d1;
+    float M03 = g * a1 * k * d0, M04 = -g * a1 * k * d0;
+    float M10 = -g * d1, M11 = 1.f + g * (d1 + d2), M12 = -g * d2;
+    float M21 = -g * d2, M22 = 1.f + g * (d2 + d3), M23 = -g * d3;
+    float M32 = -g * d3, M33 = 1.f + g * (d3 + d4);
+    float M43 = -gh, M44 = 1.f + gh;
+    /* M e = G (solve_fast: Thomas on y0..y3, y4 by substitution, Sherman-Morrison for row 0's feedback) */
+    float id0 = 1.f / M00, cp0 = M01 * id0;
+    float id1 = 1.f / (M11 - M10 * cp0), cp1 = M12 * id1;
+    float id2 = 1.f / (M22 - M21 * cp1), cp2 = M23 * id2;
+    float id3 = 1.f / (M33 - M32 * cp2);
+    float ry0 = G0 * id0, ru0 = id0;
+    float ry1 = (G1 - M10 * ry0) * id1, ru1 = -M10 * ru0 * id1;
+    float ry2 = (G2 - M21 * ry1) * id2, ru2 = -M21 * ru1 * id2;
+    float ry3 = (G3 - M32 * ry2) * id3, ru3 = -M32 * ru2 * id3;
+    float y3 = ry3, u3 = ru3;
+    float y2 = ry2 - cp2 * y3, u2 = ru2 - cp2 * u3;
+    float y1 = ry1 - cp1 * y2, u1 = ru1 - cp1 * u2;
+    float y0 = ry0 - cp0 * y1, u0 = ru0 - cp0 * u1;
+    float y4 = (G4 - M43 * y3) * inv_m44, u4 = -M43 * u3 * inv_m44;
+    float wy = M03 * y3 + M04 * y4, wu = M03 * u3 + M04 * u4;
+    float sm = wy / (1.f + wu);
+    float e0 = y0 - u0 * sm, e1 = y1 - u1 * sm, e2 = y2 - u2 * sm, e3 = y3 - u3 * sm, e4 = y4 - u4 * sm;
+    v->s[0] = s0 - e0; v->s[1] = s1 - e1; v->s[2] = s2 - e2; v->s[3] = s3 - e3; v->s[4] = s4 - e4;
+    v->newton_rounds++;
+    /* the end-of-step f(s) from the linearisation: f - e + M e */
+    v->fp[0] = f0 - e0 + (M00 * e0 + M01 * e1 + M03 * e3 + M04 * e4);
+    v->fp[1] = f1 - e1 + (M10 * e0 + M11 * e1 + M12 * e2);
+    v->fp[2] = f2 - e2 + (M21 * e1 + M22 * e2 + M23 * e3);
+    v->fp[3] = f3 - e3 + (M32 * e2 + M33 * e3);
+    v->fp[4] = f4 - e4 + (M43 * e3 + M44 * e4);
+    return v->s[3];
+}
+
 /* ---------------------------------------------------------------- render --- */
 #ifdef V303_PROF
 volatile int v303_prof_on;
@@ -348,6 +432,8 @@ static inline __attribute__((always_inline)) void render_body(v303_t *v, float *
     const float slide_c = v->slide_c, sw_ch = v->sw_ch, sw_dc = v->sw_dc, att = v->att, rel = v->rel;
     const float a_osc = v->a_osc, top = v->top, top2 = v->top2, kn = 3.f, sw_rate = v->sw_rate, sw_amt = v->sw_amt;
     const int ring = (p->meas & (V303_M_TOP | V303_M_RING)) == (V303_M_TOP | V303_M_RING);
+    const int lean = v->q.newton_max == 1 && v->q.lin_fp && v->q.fast_solve && v->q.fast_tanh;   /* the FM-1's */
+    const float inv_os = 1.f / (float)os;            /* exact: os is 1, 2 or 4 (v303_init) */
     for (int i = 0; i < n; i++) {
         /* pitch: only slid notes glide */
         v->note = v->gliding ? slide_c * v->note + (1.f - slide_c) * v->target : v->target;
@@ -360,10 +446,16 @@ static inline __attribute__((always_inline)) void render_body(v303_t *v, float *
         } else { v->e1 = v->e; v->ae1 = v->ae; }
         if (p->meas & V303_M_ACCSW) {                      /* the circuit: sw is VR4b's wiper, in volts */
             float vs = p->accent * 9.8f * v->ae - 0.6f;        /* VR7's wiper less D24's drop */
-            float gx = v->acc_gx, gb = v->acc_gb, gm = v->acc_gm;
-            float w = (gx * vs + gb * v->acv) / (gx + gb + gm);
-            if (vs <= w) w = gb * v->acv / (gb + gm);          /* D24 off: C13 drains through R72 */
-            v->acv += v->acc_k * gb * (w - v->acv);
+            float gx = v->acc_gx, gb = v->acc_gb;
+            float w = (gx * vs + gb * v->acv) * v->acc_isum;
+            /* C13: acv += k gb (w - acv), with w - acv worked out first. Written as is, w and acv agree to 3
+             * digits with D24 off, and the difference kept only the rounding of w: at full resonance a change of
+             * w's last bit moved the ringing by -82 dB (the null test, 5 Dec 2026). Now no division a sample. */
+            if (vs <= w) {                                     /* D24 off: C13 drains through R72 */
+                w = v->acv * v->acc_drain;
+                v->acv -= v->acv * v->acc_rate;
+            } else
+                v->acv += v->acc_k * gb * (gx * (vs - v->acv) - v->acc_gm * v->acv) * v->acc_isum;
             v->sw = w;
         } else
             v->sw = v->sw * sw_dc + sw_ch * (v->ae1 - v->sw) * sw_rate;
@@ -378,10 +470,9 @@ static inline __attribute__((always_inline)) void render_body(v303_t *v, float *
             int L = v->q.ctrl;
             /* look L samples ahead along the envelopes' decays, so the ramp ends where they will be */
             float e_n = v->e1, ae_n = v->ae1, sw_n = v->sw, note_n = v->note;
-            if (L > 1) {
-                float nd_or_ad = (v->cur_acc > 0.f) ? v->ad : v->nd, dL = (float)(L - 1);
-                e_n *= powf(nd_or_ad, dL); ae_n *= powf(v->ad, dL);
-                if (v->gliding) note_n = v->target + (v->note - v->target) * powf(slide_c, dL);
+            if (L > 1) {                                  /* (the powers from v303_set_params) */
+                e_n *= (v->cur_acc > 0.f) ? v->ad_L : v->nd_L; ae_n *= v->ad_L;
+                if (v->gliding) note_n = v->target + (v->note - v->target) * v->slide_L;
             }
             float env_oct = (p->meas & V303_M_ENVMAP) ? v->em_scaler * (e_n - v->em_offset) : p->envmod * 4.f * e_n;
             float octs = 5.906890596f + p->cutoff * 6.f + sweep_oct + env_oct
@@ -423,13 +514,13 @@ static inline __attribute__((always_inline)) void render_body(v303_t *v, float *
         float g = v->g_cur, freq = v->f_cur;
         if (v->g_prev == 0.f) v->g_prev = g;
         float y_dec = 0.f;
+        const float dtp = freq / fso;                     /* the phase's step: the pitch holds over the sample */
         LAP(V303_PR_CTL);
         for (int j = 0; j < os; j++) {
-            float fr = (float)j / (float)os;
+            float fr = (float)j * inv_os;
             float gi = v->g_prev + fr * (g - v->g_prev);
             float acc_i = v->acc_prev + fr * (v->ae1 - v->acc_prev);
             /* oscillator */
-            float dtp = freq / fso;
             v->phase += dtp; if (v->phase >= 1.f) v->phase -= 1.f;
             float ph = v->phase;
             float saw = 2.f * curved(ph) - 1.f;
@@ -455,22 +546,34 @@ static inline __attribute__((always_inline)) void render_body(v303_t *v, float *
             }
             LAP(V303_PR_OSC);
             /* the diode ladder and the output stage, at the oversampled rate */
-            float y4 = (diode_step(v, x, gi) + v->thump * gi) * v->makeup * v->res_gain * v->top_drive;
+            float y4 = ((lean ? diode_step_lean(v, x, gi) : diode_step(v, x, gi)) + v->thump * gi) * v->makeup *
+                       v->res_gain * v->top_drive;
             LAP(V303_PR_LADDER);
             float gg = 1.f + v->acc_gr * acc_i;
-            float sig = th(v, 1.8f * y4 * gg) / (1.f + 0.5f * v->acc_gr * acc_i) * v->out_gain;
+            float z = 1.8f * y4 * gg, cg = 1.f + 0.5f * v->acc_gr * acc_i, sig;
+            if (v->q.fast_tanh) {                         /* tanh's fraction and the grit's: one division */
+                float den, num = tanh_fast_nd(z, &den);
+                sig = num / (den * cg) * v->out_gain;
+            } else
+                sig = tanhf(z) / cg * v->out_gain;
             if (os == 1) y_dec = sig;
             else {
                 v->hist[v->hpos] = sig; v->hist[v->hpos + v->firlen] = sig;
-                v->hpos = (v->hpos + 1) % v->firlen;
+                if (++v->hpos == v->firlen) v->hpos = 0;  /* (not %: an integer division a step) */
             }
             LAP(V303_PR_SAT);
         }
         if (os > 1) {                                     /* one output sample: the FIR over the history */
-            const float *h = &v->hist[v->hpos];
-            float acc = 0.f;
-            for (int t = 0; t < v->firlen; t++) acc += v->fir[t] * h[t];
-            y_dec = acc;
+            /* symmetric (linear phase): the pairs first, half the multiplications; two sums, so a pipelined
+             * FPU need not wait on each addition */
+            const float *h = &v->hist[v->hpos], *c = v->fir;
+            const int L = v->firlen;
+            float acc0 = 0.f, acc1 = 0.f;
+            for (int t = 0; t < L / 2; t += 2) {
+                acc0 += c[t] * (h[t] + h[L - 1 - t]);
+                acc1 += c[t + 1] * (h[t + 1] + h[L - 2 - t]);
+            }
+            y_dec = acc0 + acc1;
         }
         LAP(V303_PR_FIR);
         v->g_prev = g; v->acc_prev = v->ae1;

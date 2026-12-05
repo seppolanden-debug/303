@@ -62,6 +62,13 @@ build/usbdesc-loader: host/usbdesc.c firmware/src/usb.c firmware/hal/fm1_usb.h
 	@mkdir -p build
 	$(CC) $(USBT) -DFELUCCA_LOADER=1 -DFELUCCA_USB_PID=0x0002 -o $@ host/usbdesc.c
 
+# the voice's null test (host/vnull.c): did a change to the 303's code change its sound? Built with the FM-1's own
+# maths and no fused multiply-add, so it computes what the FM-1 does. build/vnull a.f32, change, build/vnull b.f32,
+# build/vnull --cmp a.f32 b.f32 (--dry: without the output stage)
+build/vnull: host/vnull.c $(CORE) core/*.h firmware/include/*.h
+	@mkdir -p build
+	$(CC) -O2 -fno-builtin -ffp-contract=off -Ifirmware/include -Icore -Wall -Wextra -Wno-unused-parameter -o $@ host/vnull.c $(CORE) -lm
+
 # where the 303 voice's time goes on this computer, at the FM-1's quality (the FM-1 shows the same while SAVE
 # is held)
 build/vprof: host/vprof.c $(CORE) core/*.h
@@ -107,6 +114,7 @@ web:
 	sh web/build.sh
 	node web/test.mjs
 	node web/install-test.mjs
+	node web/load-test.mjs
 
 clean:
 	rm -rf build web/acid1.wasm web/acid1-engine.js

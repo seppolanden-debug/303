@@ -84,6 +84,9 @@ typedef struct {
     /* envelopes */
     float e, ae, sw, vca;
     float acv, acc_gx, acc_gb, acc_gm, acc_k, acc_dir, acc_ov, acc_gr;      /* the circuit accent sweep: C13's volts, conductances */
+    float acc_isum, acc_drain, acc_rate;   /* 1 / (gx + gb + gm), gb / (gb + gm), C13's drain a sample with D24 off */
+    float nd_L, ad_L, slide_L;    /* nd, ad and slide_c to the power ctrl - 1: the control rate's look-ahead */
+    uint32_t c_meas; int c_ok;    /* the set-up's constants (the rates, the output stage) are for these flags */
     /* oscillator */
     float phase, osc_x1, osc_y1;
     /* filter: y1..y4, z (feedback high-pass state), and the previous step's (T/2)f */

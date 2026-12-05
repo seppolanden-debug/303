@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ACID-1 load meter</title>
+<style>
+  :root { --bg: #111; --fg: #eee; --dim: #8a8a8a; --hi: #ffcf3a; --ok: #6fdc8c; --bad: #ff6b5b; --line: #2a2a2a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 18px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 20px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: 0.02em; }
+  .sub { color: var(--dim); margin: 0 0 22px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+  button { font: inherit; font-weight: 600; padding: 12px 18px; border-radius: 10px; border: 1px solid #444;
+           background: #222; color: var(--fg); cursor: pointer; }
+  button.main { background: var(--hi); color: #111; border-color: var(--hi); }
+  button:disabled { opacity: 0.4; cursor: default; }
+  #state { font-size: 20px; margin: 10px 0 6px; }
+  #state.ok { color: var(--ok); } #state.bad { color: var(--bad); }
+  .big { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 18px 0; }
+  .big div { background: #1b1b1b; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .big b { display: block; font-size: 30px; color: var(--hi); font-variant-numeric: tabular-nums; }
+  .big span { color: var(--dim); font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; font-variant-numeric: tabular-nums; }
+  td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
+  td.n { text-align: right; width: 7em; }
+  tr.sum td { color: #fff; font-weight: 700; }
+  tr.dim td { color: var(--dim); }
+  pre { background: #1b1b1b; border: 1px solid var(--line); border-radius: 10px; padding: 12px; white-space: pre-wrap;
+        font-size: 15px; min-height: 3em; }
+  .note { color: var(--dim); font-size: 15px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ACID-1 load meter</h1>
+  <p class="sub">Reads the FM-1's load over the USB cable. Chrome or Edge; the FM-1 plugged in and running ACID-1.</p>
+
+  <div class="row">
+    <button id="connect" class="main">Connect</button>
+    <button id="measure" disabled>Start measuring</button>
+    <button id="fpu" disabled>Test the FPU</button>
+    <button id="copy" disabled>Copy for Claude</button>
+  </div>
+  <div id="state">Not connected.</div>
+  <p class="note">Start a pattern on the FM-1 with the sound you want to measure, then press Start measuring. Every
+    half second the FM-1 sends its numbers; the average builds up below. The measuring costs the FM-1 about 5 %,
+    shown as PROFILER.</p>
+
+  <div class="big">
+    <div><b id="cpu">-</b><span>CPU %</span></div>
+    <div><b id="pk">-</b><span>worst block %</span></div>
+    <div><b id="fx">-</b><span>effects %, core 2</span></div>
+    <div><b id="xr">-</b><span>dropouts (XR)</span></div>
+    <div><b id="g">-</b><span>guard trips (G)</span></div>
+  </div>
+
+  <table id="prof"></table>
+  <pre id="out"></pre>
+</main>
+<script type="module">
+/*LIB*/
+const $ = (id) => document.getElementById(id);
+const NAMES = { ENV: "Envelopes, VCA", CTL: "Control rate", OSC: "Oscillator", LAD: "Ladder (Newton)", SAT: "Saturation",
+                FIR: "Decimator FIR", OUT: "Output stage", VOICE: "303 voice", REST: "Rest of audio", PROF: "Profiler" };
+let access = null, dev = null, running = false, readings = [], last = null, fpu = "";
+
+function state(text, cls) { const s = $("state"); s.textContent = text; s.className = cls || ""; }
+
+function show() {
+  const avg = average(readings);
+  if (last) for (const k of ["cpu", "pk", "fx", "xr", "g"]) $(k).textContent = last[k];
+  const t = $("prof");
+  t.innerHTML = "";
+  if (avg) {
+    const head = t.insertRow();
+    head.innerHTML = `<td>Share of the 5.8 ms audio slot, average of ${avg.n}</td><td class="n">%</td>`;
+    head.className = "dim";
+    for (const k of Object.keys(NAMES)) {
+      if (!(k in avg.prof)) continue;
+      const r = t.insertRow();
+      if (k === "VOICE") r.className = "sum";
+      if (k === "REST" || k === "PROF") r.className = "dim";
+      r.innerHTML = `<td>${NAMES[k]}</td><td class="n">${avg.prof[k].toFixed(1)}</td>`;
+    }
+  }
+  $("out").textContent = report(last, avg, fpu);
+  $("copy").disabled = !last;
+}
+
+$("connect").onclick = async () => {
+  try {
+    access = access || await navigator.requestMIDIAccess({ sysex: true });
+  } catch (e) {
+    state("Chrome did not allow MIDI with SysEx. Allow it for this page and press Connect again.", "bad");
+    return;
+  }
+  state("Looking for the FM-1...");
+  dev = await findFM1(access) || await findFM1(access, true);
+  if (!dev) {
+    state(`FM-1 not found. MIDI ports: ${seen(access)}. Is ACID-1 running on it, with the newest build?`, "bad");
+    return;
+  }
+  last = dev.status;
+  state(`Connected: ACID-1 ${last.version} on "${dev.name}", ${last.cores} core${last.cores > 1 ? "s" : ""}.`, "ok");
+  $("measure").disabled = $("fpu").disabled = false;
+  show();
+};
+
+$("measure").onclick = async () => {
+  if (running) { running = false; return; }
+  running = true;
+  readings = [];
+  $("measure").textContent = "Stop measuring";
+  $("fpu").disabled = true;
+  state("Measuring. The first reading only starts the profile.", "ok");
+  const ok = await poll(dev.link, (s) => {
+    if (!s) return;
+    last = s;
+    if (s.prof) readings.push(s);
+    state(`Measuring: ${readings.length} reading${readings.length === 1 ? "" : "s"}.`, "ok");
+    show();
+  }, () => !running);
+  running = false;
+  $("measure").textContent = "Start measuring";
+  $("fpu").disabled = false;
+  if (!ok) state("The FM-1 went away (unplugged?). Press Connect.", "bad");
+  else state(`Stopped after ${readings.length} readings.`, "ok");
+};
+
+$("fpu").onclick = async () => {
+  $("fpu").disabled = true;
+  state("Testing the FPU (under a second)...");
+  const r = await dev.link.ask(ASK_FPU, 0x12, 3000);
+  fpu = r ? r.text : "";
+  state(r ? "FPU tested." : "No answer to the FPU test.", r ? "ok" : "bad");
+  $("fpu").disabled = false;
+  show();
+};
+
+$("copy").onclick = async () => {
+  const text = $("out").textContent;
+  try { await navigator.clipboard.writeText(text); state("Copied. Paste it into the chat.", "ok"); }
+  catch (_) { state("Copying was blocked: select the text below and copy it.", "bad"); }
+};
+</script>
+</body>
+</html>

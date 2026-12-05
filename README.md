@@ -188,6 +188,7 @@ Every button now has a job; what is left free is SEQ with the 8th to 11th black 
 make          # build/sim, wavetest, screenshot, seqtest and fxtest
 make test     # the keys, the sequencer and clock, the channel strip against its circuit, the USB descriptors
 make demo     # 16 bars with knob moves: build/acid1_demo.wav
+make build/vnull   # the voice's null test: did a change to the 303's code change its sound?
 ```
 
 ## On the FM-1
@@ -216,7 +217,31 @@ the saturation, the decimator's FIR, the output stage), their sum, the rest of t
 the mute, handing the strip to core 1 and waiting for it, the output), and the profiler's own cost. The voice
 reads a 24 MHz clock at the end of each part (10 readings a sample) only while SAVE is held; what a reading
 costs is measured each interrupt and taken off. The render is built twice (core/v303.c), so with SAVE up the
-loop is exactly the plain one. `make build/vprof` shows the same parts on a computer.
+loop is exactly the plain one. `make build/vprof` shows the same parts on a computer, but trust the FM-1's: on
+5 Dec 2026, with everything on and a lot of delay, the voice took 62 % of the slot, the ladder alone 32 % (half the
+voice), the oscillator and the decimator about 8 % each, the saturation 5 % (on a computer it had looked like 18 %
+of the voice), the envelopes 4, the control rate 3, the output stage 2, the rest of the interrupt 8 and the
+profiler 5. So the ladder went first. It now keeps its state in local variables through each step, with the same
+operations in the same order (the same samples to the bit); the oscillator's phase step and the oversampling
+fractions are worked out once a sample; the decimator adds its mirrored taps before multiplying (half the
+multiplications); the set-up's constants (the rates, the high-passes, the output stage) are computed once per set
+of flags instead of every block; the control rate's look-ahead powers come from the set-up; and a few divisions
+became multiplications. The accent sweep's capacitor (C13) is updated from the difference worked out first: as
+written before, w and C13's voltage agreed to 3 digits and their difference kept little more than w's rounding.
+On a computer the voice runs a third fewer instructions; the FM-1's own figures come next. `make build/vnull`
+renders six 20 s scenes as the FM-1 computes them (its maths, no fused multiply-add) and compares two renders:
+these changes differ from before by -98 dB without the output stage (-138 dB in the scenes away from full
+resonance). Through the output stage any change at all, even a rounding, shows as -60 dB below 20 Hz: its filters
+(a 7.5 Hz notch, a 14 Hz all-pass, a 24 Hz high-pass) are float with their poles next to 1, so their rounding noise
+moves with whatever comes in. That noise was always there and sits far below hearing.
+
+The load can also be read over the USB cable: https://seppolanden-debug.github.io/303/load.html (Chrome or Edge,
+the FM-1 plugged in). Start a pattern, press Start measuring, and the page averages the FM-1's figures every half
+second, with a button that copies them for pasting into a chat; Test the FPU measures what the chip's single
+operations cost (add, multiply, divide, an integer divide, a conversion, a load and multiply-add, the voice's
+tanh), for the next round of work on the voice. The FM-1 answers SysEx F0 7D 41 31 01 F7 (the load since the last
+ask and the profile, as text) and F0 7D 41 31 02 F7 (the FPU), as F0 7D 41 31 11 / 12 text F7; 7D is MIDI's
+non-commercial maker ID. Each ask keeps the profiler on for 2.5 s; the first only starts it.
 
 The project saves itself (the SAVE light is lit while there are changes not yet saved; a tap on SAVE saves as
 soon as it may): 2 s after the last change, once the sequencer is stopped and the output has been quiet (below
@@ -225,9 +250,11 @@ play, MIDI notes and a delay ringing out all sound with it stopped (until 5 Dec 
 The late blocks an erase itself causes are not counted in XRUN, which is for dropouts that are heard. A delay
 fed back past 100 % never goes quiet on its own: the save waits until it is turned down.
 
-The effect pages run on the FM-1 too (ENV, EDIT, ARP). The render runs in the audio interrupt, so a block past
-92 % of its slot would starve the screen and the buttons: the guard then turns the strip's oversampled part off
-(the pedal, the trim, the tilt) and counts it as G. That part is skipped whenever it would do nothing, so the
+The effect pages run on the FM-1 too (ENV, EDIT, ARP). The render runs in the audio interrupt, so blocks past
+92 % of their slot would starve the screen and the buttons: two in a row turn the strip's oversampled part off
+(the pedal, the trim, the tilt) and count it as G. Until 5 Dec 2026 one was enough, and pressing SAVE to measure
+tripped it in the middle of a loud pattern, most likely on the profiler's first block (its code not yet in the
+cache). That part is skipped whenever it would do nothing, so the
 digital and master pages cost little (on a computer, against the voice at 2x: +1 to +8 %). At 4x the RAT and the
 mixer channel did not fit (the guard took them off at once, 3 Dec 2026), so the FM-1 builds them at 2x
 (-DFX_OS=2) with the RAT's diodes read from a table: on a computer about half the voice's cost instead of 1.7

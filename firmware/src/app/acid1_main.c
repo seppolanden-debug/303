@@ -13,6 +13,7 @@ extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[], 
 static acid1_t A X0X_POOL;
 static fx_t FX X0X_POOL;                            /* the channel strip: the effect pages (ENV, EDIT, ARP) */
 static volatile uint32_t fx_guard_trips, audio_fx_pct;
+static volatile uint32_t diag_peak_pct;             /* the worst block since the USB readout last asked (diag_status) */
 static const v303_quality_t Q = { 2, 1, 1, 1, 8, 1 };   /* 2x oversampling, the lean filter (as the browser's "2x") */
 static screen_t scr;
 
@@ -155,12 +156,15 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
         f8 = (f8 * 15u + (fus * 256u) / budget) / 16u;
         audio_fx_pct = (f8 * 100u) >> 8;
     }
-    /* the guard (with core 1, this core's time includes waiting for it): the render runs in this interrupt, so a
-     * block past 92 % of its slot would starve the screen and
-     * the buttons. It turns the strip's 4x part off (the pedal, the trim, the tilt: nearly all of its cost) and
-     * counts it; SAVE held shows the count as G. */
-    if (us * 100u > budget * 92u && (A.fx.pedal != PEDAL_OFF || A.fx.k[FX_GAIN] > 0.002f ||
-                                     A.fx.k[FX_TILT] > 0.502f || A.fx.k[FX_TILT] < 0.498f)) {
+    /* the guard (with core 1, this core's time includes waiting for it): the render runs in this interrupt, so
+     * blocks past 92 % of their slot would starve the screen and the buttons. Two in a row turn the strip's 4x
+     * part off (the pedal, the trim, the tilt: nearly all of its cost) and count it; SAVE held shows the count
+     * as G. One was enough until 5 Dec 2026, and pressing SAVE alone tripped it in the middle of a loud pattern,
+     * most likely on the profiler's first block (its code not yet in the cache, its 5 % on top). */
+    static uint8_t over;
+    over = us * 100u > budget * 92u ? (uint8_t)(over < 255u ? over + 1u : over) : 0u;
+    if (over >= 2u && (A.fx.pedal != PEDAL_OFF || A.fx.k[FX_GAIN] > 0.002f ||
+                       A.fx.k[FX_TILT] > 0.502f || A.fx.k[FX_TILT] < 0.498f)) {
         A.fx.pedal = PEDAL_OFF;
         A.fx.k[FX_GAIN] = 0.0f;
         A.fx.k[FX_TILT] = 0.5f;
@@ -174,6 +178,8 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
         audio_cpu_pct = (q8 * 100u) >> 8;
         if (us * 100u / budget > audio_peak_pct)
             audio_peak_pct = us * 100u / budget;
+        if (us * 100u / budget > diag_peak_pct)
+            diag_peak_pct = us * 100u / budget;
     }
     audio_halves++;
     audio_isr_ticks += fm1_ticks() - t0;
@@ -419,64 +425,261 @@ static void put_pct10(char *p, uint32_t t10)        /* tenths of a percent: "12.
     *p++ = '%';
     *p = 0;
 }
-static void prof_frame(int first)
+/* the profile's counters are running totals; each reader keeps its own starting point (the SAVE screen, the USB
+ * readout) and takes the shares of the slot since then: pc[0..6] the voice's parts, pc[7] their sum, pc[8] the rest
+ * of the interrupt, pc[9] the profiler's own cost. 0: no audio interrupt since the last take */
+typedef struct { uint32_t t[V303_NPROF], n[V303_NPROF], h, isr; } prof_base_t;
+static void prof_mark(prof_base_t *b)
 {
-    static uint32_t t0[V303_NPROF], n0[V303_NPROF], h0, i0, last;
-    static const char *const NAME[V303_PR_CAL] = { "ENVELOPES, VCA", "CONTROL RATE", "OSCILLATOR", "LADDER (NEWTON)",
-                                                   "SATURATION", "DECIMATOR FIR", "OUTPUT STAGE" };
-    uint32_t t[V303_NPROF], n[V303_NPROF], h = audio_halves, isr = audio_isr_ticks, s, dh;
-    float slot, lap, voice = 0.f, raw = 0.f, prof = 0.f, rest, pc[V303_PR_CAL];
-    char b[16];
-    if (!first && fm1_ms - last < 500u)
-        return;
-    last = fm1_ms;
+    uint32_t s;
     for (s = 0; s < V303_NPROF; s++) {
-        t[s] = v303_prof_t[s];
-        n[s] = v303_prof_n[s];
+        b->t[s] = v303_prof_t[s];
+        b->n[s] = v303_prof_n[s];
     }
-    if (first) {                                    /* the profile only runs while SAVE is held: from now */
-        for (s = 0; s < V303_NPROF; s++) {
-            t0[s] = t[s];
-            n0[s] = n[s];
-        }
-        h0 = h;
-        i0 = isr;
-        lcd_fill(0, 40, 240, 124, C_BLACK);
-        draw_text_box(0, 90, 240, &FONT_T, "MEASURING...", C_GRAY, 1);
-        return;
-    }
-    dh = h - h0;
+    b->h = audio_halves;
+    b->isr = audio_isr_ticks;
+}
+static int prof_take(prof_base_t *b, float pc[V303_PR_CAL + 3u])
+{
+    prof_base_t now;
+    uint32_t s, dh;
+    float slot, lap, voice = 0.f, raw = 0.f, prof = 0.f, rest;
+    prof_mark(&now);
+    dh = now.h - b->h;
     if (!dh)
-        return;
+        return 0;
     slot = (float)dh * (float)(HALF_FRAMES * 1000000u / FS) * (float)FM1_TICKS_PER_US;   /* the slots' ticks */
-    lap = n[V303_PR_CAL] - n0[V303_PR_CAL] ? (float)(t[V303_PR_CAL] - t0[V303_PR_CAL]) / (float)(n[V303_PR_CAL] - n0[V303_PR_CAL]) : 0.f;
+    lap = now.n[V303_PR_CAL] - b->n[V303_PR_CAL] ?
+          (float)(now.t[V303_PR_CAL] - b->t[V303_PR_CAL]) / (float)(now.n[V303_PR_CAL] - b->n[V303_PR_CAL]) : 0.f;
     for (s = 0; s < V303_PR_CAL; s++) {
-        float dt = (float)(t[s] - t0[s]), dn = (float)(n[s] - n0[s]), c = dt - lap * dn;
+        float dt = (float)(now.t[s] - b->t[s]), dn = (float)(now.n[s] - b->n[s]), c = dt - lap * dn;
         pc[s] = c > 0.f ? c / slot : 0.f;
         voice += pc[s];
         raw += dt / slot;
         prof += lap * dn / slot;
     }
-    prof += (float)(t[V303_PR_CAL] - t0[V303_PR_CAL]) / slot;
-    rest = (float)(isr - i0) / slot - raw - (float)(t[V303_PR_CAL] - t0[V303_PR_CAL]) / slot;
-    if (rest < 0.f)
-        rest = 0.f;
+    prof += (float)(now.t[V303_PR_CAL] - b->t[V303_PR_CAL]) / slot;
+    rest = (float)(now.isr - b->isr) / slot - raw - (float)(now.t[V303_PR_CAL] - b->t[V303_PR_CAL]) / slot;
+    pc[V303_PR_CAL] = voice;
+    pc[V303_PR_CAL + 1u] = rest < 0.f ? 0.f : rest;
+    pc[V303_PR_CAL + 2u] = prof;
+    *b = now;
+    return 1;
+}
+static void prof_frame(int first)
+{
+    static prof_base_t base;
+    static uint32_t last;
+    static const char *const NAME[V303_PR_CAL] = { "ENVELOPES, VCA", "CONTROL RATE", "OSCILLATOR", "LADDER (NEWTON)",
+                                                   "SATURATION", "DECIMATOR FIR", "OUTPUT STAGE" };
+    float pc[V303_PR_CAL + 3u];
+    uint32_t s;
+    char b[16];
+    if (!first && fm1_ms - last < 500u)
+        return;
+    last = fm1_ms;
+    if (first) {                                    /* the profile only runs while SAVE is held: from now */
+        prof_mark(&base);
+        lcd_fill(0, 40, 240, 124, C_BLACK);
+        draw_text_box(0, 90, 240, &FONT_T, "MEASURING...", C_GRAY, 1);
+        return;
+    }
+    if (!prof_take(&base, pc))
+        return;
     lcd_fill(0, 40, 240, 124, C_BLACK);
     for (s = 0; s < V303_PR_CAL + 3u; s++) {
         uint32_t y = 42u + s * 12u;
-        float v = s < V303_PR_CAL ? pc[s] : s == V303_PR_CAL ? voice : s == V303_PR_CAL + 1u ? rest : prof;
         const char *nm = s < V303_PR_CAL ? NAME[s] : s == V303_PR_CAL ? "303 VOICE" : s == V303_PR_CAL + 1u ? "REST OF AUDIO" : "PROFILER";
         uint16_t col = s == V303_PR_CAL ? C_WHITE : s > V303_PR_CAL ? C_GRAY : C_HI;
-        put_pct10(b, (uint32_t)(v * 1000.f + 0.5f));
+        put_pct10(b, (uint32_t)(pc[s] * 1000.f + 0.5f));
         draw_text_box(8, y, 150, &FONT_T, nm, col, 0);
         draw_text_box(160, y, 72, &FONT_T, b, col, 2);
     }
-    for (s = 0; s < V303_NPROF; s++) {
-        t0[s] = t[s];
-        n0[s] = n[s];
+}
+
+/* ------------------------------------------------------- the USB readout --- */
+/* The load and the profile over the cable, for a page on a computer (the installer site's load.html), so nobody
+ * has to read them off the screen: SysEx F0 7D 41 31 cmd F7 (7D, the non-commercial maker; "A1"), answered as
+ * F0 7D 41 31 (0x10 + cmd) text F7.
+ *   cmd 1: version and cores; CPU, PK (the worst block since the last ask), FX, XR, G; then the profile since the
+ *          last ask (each ask keeps the profiler on for 2.5 s; the first only starts it)
+ *   cmd 2: what the FPU's operations cost, in ns (for the voice's next round; 5 Dec 2026)
+ * Frames that are not ours are left for ota_service (the installer's handshake). */
+#define DIAG_PROF_MS 2500u
+static uint32_t diag_prof_at;                       /* fm1_ms of the last ask; 0: none yet */
+static int diag_prof_on(void) { return diag_prof_at && fm1_ms - diag_prof_at < DIAG_PROF_MS; }
+static char *put_s(char *p, const char *t)
+{
+    while (*t)
+        *p++ = *t++;
+    return p;
+}
+static char *put_u(char *p, uint32_t v)
+{
+    char d[12];
+    int m = 0;
+    do {
+        d[m++] = (char)('0' + v % 10u);
+        v /= 10u;
+    } while (v && m < 11);
+    while (m)
+        *p++ = d[--m];
+    return p;
+}
+static char *put_t(char *p, float v)                /* one decimal: "12.3" */
+{
+    uint32_t t10 = v > 0.f ? (uint32_t)(v * 10.f + 0.5f) : 0u;
+    p = put_u(p, t10 / 10u);
+    *p++ = '.';
+    *p++ = (char)('0' + t10 % 10u);
+    return p;
+}
+static void diag_reply(uint8_t cmd, const char *t)
+{
+    static uint8_t m[400];
+    uint32_t n = 0;
+    m[n++] = 0xF0;
+    m[n++] = 0x7D;
+    m[n++] = 0x41;
+    m[n++] = 0x31;
+    m[n++] = cmd;
+    while (*t && n < sizeof m - 1u)
+        m[n++] = (uint8_t)(*t++ & 0x7Fu);
+    m[n++] = 0xF7;
+    ota_wire_send(m, n);
+}
+static void diag_status(void)
+{
+    static prof_base_t base;
+    static char t[320];
+    static const char *const K[V303_PR_CAL + 3u] = { "ENV", "CTL", "OSC", "LAD", "SAT", "FIR", "OUT", "VOICE", "REST",
+                                                    "PROF" };
+    float pc[V303_PR_CAL + 3u];
+    char *p = t;
+    uint32_t i;
+    int fresh = !diag_prof_on();
+    v303_prof_on = 1;
+    diag_prof_at = fm1_ms ? fm1_ms : 1u;
+    p = put_s(p, "ACID-1 " ACID1_VERSION " ");
+    p = put_u(p, A.cores);
+    p = put_s(p, "C\nCPU ");
+    p = put_u(p, audio_cpu_pct);
+    p = put_s(p, " PK ");
+    p = put_u(p, diag_peak_pct);
+    diag_peak_pct = 0;
+    p = put_s(p, " FX ");
+    p = put_u(p, audio_fx_pct);
+    p = put_s(p, " XR ");
+    p = put_u(p, audio_xruns);
+    p = put_s(p, " G ");
+    p = put_u(p, fx_guard_trips);
+    *p++ = '\n';
+    if (fresh || !prof_take(&base, pc)) {           /* the profiler was off: it counts from now */
+        prof_mark(&base);
+        p = put_s(p, "PROFILE STARTS\n");
+    } else
+        for (i = 0; i < V303_PR_CAL + 3u; i++) {
+            p = put_s(p, K[i]);
+            *p++ = ' ';
+            p = put_t(p, pc[i] * 100.f);
+            *p++ = i + 1u < V303_PR_CAL + 3u ? ' ' : '\n';
+        }
+    *p = 0;
+    diag_reply(0x11, t);
+}
+
+/* cmd 2: the FPU. Each test is a chain of 8 operations a loop turn (each waits for the one before), 128 turns; the
+ * fastest of 16 runs counts (an interrupt only makes a run longer), less the empty loop's. TIMER4 ticks 41.7 ns. */
+#define BENCH_TURNS 128u
+#define BENCH_RUNS 16u
+static volatile float bench_seed = 1.0000001f, bench_sink;
+static volatile uint32_t bench_useed = 1234567u, bench_div = 7u, bench_usink;
+static float bench_arr[64];
+static inline float bench_tanh(float x)             /* the voice's tanh_fast (core/v303.c), as a whole */
+{
+    if (x > 4.97f) x = 4.97f; else if (x < -4.97f) x = -4.97f;
+    float x2 = x * x;
+    float a = x * (135135.f + x2 * (17325.f + x2 * (378.f + x2)));
+    float b = 135135.f + x2 * (62370.f + x2 * (3150.f + 28.f * x2));
+    return a / b;
+}
+#define B8(op) do { op; op; op; op; op; op; op; op; } while (0)
+static __attribute__((noinline)) uint32_t bench_run(uint32_t k)
+{
+    float x = bench_seed, y = bench_seed, z = 1e-7f * bench_seed, x1 = x, x2 = x, x3 = x;
+    uint32_t u = bench_useed, d = bench_div, i, t0 = fm1_ticks();
+    for (i = 0; i < BENCH_TURNS; i++) {
+        switch (k) {
+        case 1: B8(x = x + z); break;                                   /* add */
+        case 2: B8(x = x * y); break;                                   /* multiply */
+        case 3: B8(x = y / x); break;                                   /* divide */
+        case 4: B8(x = x * y + z); break;                               /* multiply, then add */
+        case 5: B8(x = x * y; x1 = x1 * y; x2 = x2 * y; x3 = x3 * y); break;   /* 4 multiplies side by side */
+        case 6: B8(u = u / d + 12345u); break;                          /* integer divide */
+        case 7: B8(x = (float)(int32_t)x + z); break;                   /* float to int and back, then add */
+        case 8: {                                                       /* load, multiply, add (a FIR's tap) */
+            const float *a = &bench_arr[(i * 8u) & 63u];
+            x = x + a[0] * y; x = x + a[1] * y; x = x + a[2] * y; x = x + a[3] * y;
+            x = x + a[4] * y; x = x + a[5] * y; x = x + a[6] * y; x = x + a[7] * y;
+            break;
+        }
+        case 9: B8(x = bench_tanh(x)); break;                           /* the voice's tanh */
+        default: break;                                                 /* the loop alone */
+        }
+        __asm__ volatile("" ::: "memory");
     }
-    h0 = h;
-    i0 = isr;
+    t0 = fm1_ticks() - t0;
+    bench_sink = x + x1 + x2 + x3;
+    bench_usink = u;
+    return t0;
+}
+static void diag_bench(void)
+{
+    static const char *const K[10] = { "", "ADD", "MUL", "DIV", "MULADD", "MUL4", "IDIV", "CVT", "LOADMAC", "TANH" };
+    static char t[320];
+    uint32_t best[10], k, r;
+    char *p = t;
+    for (k = 0; k < 64u; k++)
+        bench_arr[k] = 1e-3f * (float)k;
+    for (k = 0; k < 10u; k++) {
+        best[k] = 0xFFFFFFFFu;
+        for (r = 0; r < BENCH_RUNS; r++) {
+            uint32_t v = bench_run(k);
+            if (v < best[k])
+                best[k] = v;
+        }
+    }
+    p = put_s(p, "FPU NS EACH (360 MHZ: X 0.36 = CYCLES)\n");
+    for (k = 1; k < 10u; k++) {
+        float ops = (float)(BENCH_TURNS * (k == 5u ? 32u : 8u));
+        float ns = best[k] > best[0] ? (float)(best[k] - best[0]) * (1000.f / (float)FM1_TICKS_PER_US) / ops : 0.f;
+        p = put_s(p, K[k]);
+        *p++ = ' ';
+        p = put_t(p, ns);
+        *p++ = k < 9u ? ' ' : '\n';
+    }
+    p = put_s(p, "TICKS");
+    for (k = 0; k < 10u; k++) {
+        *p++ = ' ';
+        p = put_u(p, best[k]);
+    }
+    *p++ = '\n';
+    *p = 0;
+    diag_reply(0x12, t);
+}
+static void diag_service(void)
+{
+    const uint8_t *f;
+    uint32_t n;
+    uint8_t cmd;
+    if (!ota_frame_get(&f, &n) || n < 4u || f[0] != 0x7Du || f[1] != 0x41u || f[2] != 0x31u)
+        return;                                     /* nothing, or not ours: ota_service's */
+    cmd = f[3];
+    ota_frame_done();
+    if (cmd == 1u)
+        diag_status();
+    else if (cmd == 2u)
+        diag_bench();
 }
 
 /* ------------------------------------------------------------ the project --- */
@@ -823,6 +1026,7 @@ static void fm1_main(void)
                 enter_uboot("UBOOT");
             }
         }
+        diag_service();                             /* the USB readout (load.html): before the installer's */
         ota_service();                              /* M-UPGRADE handshake: the web installer */
         if (usb.ota_req) {
             usb.ota_req = 0;
@@ -849,7 +1053,7 @@ static void fm1_main(void)
                 prof_frame(first);
                 screen_frame((1u << Z_TOP) | (1u << Z_ROLL));
             } else {
-                v303_prof_on = 0;
+                v303_prof_on = diag_prof_on();      /* off, unless the USB readout is asking */
                 if (stats_shown) {                  /* SAVE let go: the top line back */
                     stats_shown = 0;
                     screen_init(&scr);
