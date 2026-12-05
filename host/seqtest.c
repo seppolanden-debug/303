@@ -489,6 +489,31 @@ int main(void)
         check(ok, "  400 turns at mixed speeds: always whole cents, within +-12 semitones");
     }
 
+    /* --- after a silence no state is left denormal (they slow every sample's maths) --- */
+    {
+        static fx_t F;
+        float b[64];
+        acid1_init(&A, 44100.f, &Q); A.no_preview = 1;
+        fx_init(&F, 44100.f); A.strip = strip_cb; A.strip_state = &F;
+        A.fx.pedal = PEDAL_RAT; A.fx.sel[FXS_MOD] = MOD_FLANGER; A.fx.sel[FXS_DTIME] = DLY_8D; A.fx.k[FX_COMP] = 0.6f; A.fx.k[FX_DJF] = 0.3f;
+        fill(&A, 0, 36); A.kv[KN_RESO] = 0.9f;
+        press(&A, B_PLAY, &ms);
+        for (int i = 0; i < 44100 * 3 / 64; i++) acid1_render(&A, b, 64);
+        press(&A, B_PLAY, &ms);
+        for (int i = 0; i < 44100 * 30 / 64; i++) acid1_render(&A, b, 64);
+        const v303_t *v = &A.voice;
+        const float vs[] = { v->e, v->e1, v->ae, v->ae1, v->sw, v->vca, v->acv, v->acc_prev, v->o_hx1, v->o_hy1, v->o_ax1,
+                             v->o_ay1, v->nt_x1, v->nt_x2, v->nt_y1, v->nt_y2, v->osc_x1, v->osc_y1, v->s[0], v->s[1], v->s[2], v->s[3], v->s[4] };
+        const float fs[] = { F.hp_x, F.hp_y, F.vo, F.ih4, F.ih5, F.ih6, F.v, F.ih7, F.ih8, F.dc_x, F.dc_y, F.ls_x, F.ls_y, F.hs_x, F.hs_y,
+                             F.sv1, F.sv2, F.ph_fb, F.fl_fb, F.dl_hx, F.dl_hy, F.dl_lp, F.comp_env, A.fx.m_rat, A.fx.m_bx, A.fx.m_dly };
+        int dn = 0;
+        for (size_t i = 0; i < sizeof vs / sizeof vs[0]; i++) dn += fpclassify(vs[i]) == FP_SUBNORMAL;
+        for (size_t i = 0; i < sizeof fs / sizeof fs[0]; i++) dn += fpclassify(fs[i]) == FP_SUBNORMAL;
+        for (int i = 0; i < 2 * FX_UPN; i++) dn += fpclassify(F.up[i]) == FP_SUBNORMAL;
+        for (int i = 0; i < 2048; i++) dn += fpclassify(F.fl_buf[i]) == FP_SUBNORMAL;
+        check(dn == 0, "30 s of silence after the RAT, flanger and delay: no state denormal");
+    }
+
     printf(fails ? "%d failed\n" : "all passed\n", fails);
     return fails ? 1 : 0;
 }

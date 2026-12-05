@@ -211,6 +211,11 @@ versions 3 and 4; an older save loads, the newer parts at their defaults), and t
 pedal off at boot if a unit cannot carry it. The delay's line takes 128 KB of the pool (about 240 KB of
 its 336 KB in use) and runs on core 1 with the rest of the strip.
 
+Decaying states (the envelopes, the VCA, the output stage, the strip's filters and meters) are set to 0 once
+they fall below -300 dB, checked once a block. Left alone they sank to denormal numbers after a few seconds of
+silence, and the first notes after it ran 1.8 times slower on a computer (3.5 times for the voice alone); on the
+FM-1 that showed as late blocks on the first notes of free play (5 Dec 2026).
+
 The FM-1's chip has a second core, which X0X runs its drum machines on (its hardware layer is ACID-1's, with
 the hardening for units that misread on that core: a check word on every job, and one core from the first
 wrong one). ACID-1 runs the strip there: the audio interrupt hands core 1 the last 64-frame chunk of the 303

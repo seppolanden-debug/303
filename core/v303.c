@@ -455,4 +455,14 @@ void v303_render(v303_t *v, float *out, int n, float sweep_oct)
         }
         out[i] = yo;
     }
+    /* a decaying state below -300 dB is silence: 0, before it turns denormal. Left alone, the envelopes, the VCA
+     * and the output stage sink to denormals after a few seconds of silence, and every sample's maths with them
+     * runs slow (on a computer the next notes took 1.8 times as long for seconds; the FM-1 counted late blocks
+     * on the first notes of free play after a silence, 5 Dec 2026). Once a block: about 20 compares. */
+    #define DZ(x) do { if ((x) < 1e-15f && (x) > -1e-15f) (x) = 0.f; } while (0)
+    DZ(v->e); DZ(v->e1); DZ(v->ae); DZ(v->ae1); DZ(v->sw); DZ(v->vca); DZ(v->acv); DZ(v->acc_prev);
+    DZ(v->o_hx1); DZ(v->o_hy1); DZ(v->o_ax1); DZ(v->o_ay1); DZ(v->nt_x1); DZ(v->nt_x2); DZ(v->nt_y1); DZ(v->nt_y2);
+    DZ(v->osc_x1); DZ(v->osc_y1);
+    for (int j = 0; j < 5; j++) DZ(v->s[j]);
+    #undef DZ
 }

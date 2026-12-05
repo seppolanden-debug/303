@@ -342,7 +342,8 @@ static float digital(fx_t *f, const dcoef_t *d, float x)
     float rp = (float)f->fl_w - dl; while (rp < 0.f) rp += 2048.f;
     int i0 = (int)rp; float fr = rp - (float)i0;
     float dv = f->fl_buf[i0 & 2047] + fr * (f->fl_buf[(i0 + 1) & 2047] - f->fl_buf[i0 & 2047]);
-    f->fl_buf[f->fl_w] = x + 0.55f * dv;
+    float w = x + 0.55f * dv;
+    f->fl_buf[f->fl_w] = w < 1e-15f && w > -1e-15f ? 0.f : w;   /* the line's feedback never sinks to denormals */
     f->fl_w = (f->fl_w + 1) & 2047;
     return 0.5f * (x + dv);
 }
@@ -565,4 +566,14 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
     p->m_comp = gr_c > p->m_comp * fall ? gr_c : p->m_comp * fall;
     p->m_pump = duck > p->m_pump * fall ? duck : p->m_pump * fall;
     p->m_dly = pk_dly > p->m_dly * fall ? pk_dly : p->m_dly * fall;
+    /* decaying states and meters below -300 dB: 0, before they turn denormal and slow every sample's maths
+     * (v303.c says more). Once a block; the histories drain to exact zeros once their inputs are. */
+    #define DZ(x) do { if ((x) < 1e-15f && (x) > -1e-15f) (x) = 0.f; } while (0)
+    DZ(f->hp_x); DZ(f->hp_y); DZ(f->vo); DZ(f->ih4); DZ(f->ih5); DZ(f->ih6); DZ(f->v); DZ(f->ih7); DZ(f->ih8);
+    DZ(f->dc_x); DZ(f->dc_y); DZ(f->ls_x); DZ(f->ls_y); DZ(f->hs_x); DZ(f->hs_y); DZ(f->cr_hold);
+    DZ(f->sv1); DZ(f->sv2); DZ(f->ph_fb); DZ(f->fl_fb); DZ(f->dl_hx); DZ(f->dl_hy); DZ(f->dl_lp); DZ(f->comp_env);
+    for (int j = 0; j < 4; j++) { DZ(f->ph_x[j]); DZ(f->ph_y[j]); }
+    for (int j = 0; j < 2 * FX_UPN; j++) DZ(f->up[j]);
+    DZ(p->m_rat); DZ(p->m_bx); DZ(p->m_gr); DZ(p->m_comp); DZ(p->m_pump); DZ(p->m_dly);
+    #undef DZ
 }
