@@ -202,8 +202,8 @@ the first. It runs on a real FM-1 (3 Dec 2026: CPU 54 %, PEAK 57 % with the 303 
 On Windows (5 Dec 2026) the FM-1 sat in Device Manager under sound, video and game controllers with a yellow
 mark: Code 10, STATUS_DEVICE_DATA_ERROR, and Chrome saw no MIDI port, so the installer found nothing. ACID-1's
 USB name, "ACID-1 FM-1", said it was 26 bytes long and was 24. Linux (so Android) reads what arrives; Windows asks
-for exactly the length the name gives, gets less, and does not start the device. The name now says 24 (to be
-confirmed on a Windows PC), and `make test` reads every USB descriptor of the app and of the update loader the way
+for exactly the length the name gives, gets less, and does not start the device. The name now says 24 and Windows
+lists the FM-1 as a MIDI device, no yellow mark (confirmed the same day), and `make test` reads every USB descriptor of the app and of the update loader the way
 Windows does (host/usbdesc.c). Two smaller USB fixes came with it: a request Windows sends right after one the
 FM-1 refuses is no longer left waiting, and the MIDI endpoints restart in step with the computer when Windows
 selects the MIDI interface. The update loader is Felucca's, unchanged. If the yellow mark stays after the new
@@ -331,8 +331,8 @@ the 303 through within -71 dB. `build/fxtest wav OUT.wav` plays the demo through
 ## Status
 
 Done: the voice, the instrument core, desktop tests, the browser version, the FM-1 build and its web installer, the
-channel strip (RAT and BX) and the dub delay, in the browser and on the FM-1's second core. Next: the Windows USB
-fix confirmed on a PC, the knob calibration against an Acidlab Bassline, the Boss BD-2 as a second pedal, a reverb.
+channel strip (RAT and BX) and the dub delay, in the browser and on the FM-1's second core. Next: one install run
+from a Windows PC, the knob calibration against an Acidlab Bassline, the Boss BD-2 as a second pedal, a reverb.
 
 ## Credits and licence
 
