@@ -31,7 +31,8 @@ enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
 #define KN_ENVMOD  EN_K3
 #define KN_DECAY   EN_K4
 #define BTN_WAVE   B_LFO          /* saw / square; on the settings page OSC START; on the delay page, held: the throw */
-#define BTN_FINE   B_HOME         /* hold: every knob extra fine; a tap (no knob turned): back to the 303's page */
+#define BTN_FINE   B_HOME         /* on the 303's page, held: the mute (and fine knobs); elsewhere held: every knob
+                                     extra fine, a tap (no knob turned): back to the 303's page */
 #define BTN_ACC    B_FX           /* held: steps pressed get an accent (step mode) or are played in with one;
                                      pressed on its own in play-in mode: accent on the note just entered */
 #define BTN_SLIDE  B_SCL          /* the same for slide */
@@ -99,6 +100,10 @@ typedef struct {
     int play_down, play_used;          /* PLAY held: a knob turned meanwhile nudges the tempo */
     int fine, fine_used;               /* BTN_FINE held; a knob turned meanwhile (no tap on release) */
     uint32_t fine_at;
+    /* the mute: the 303 silent before the strip (the delay's echoes ring on). Held BTN_FINE on the 303's page, or
+     * CC 27; on at once, back on the next step (or now, if let go in a step's first third) */
+    int muted, mute_home, mute_cc, unmute_pending;
+    float mute_g;                      /* the gain now, ramping 3 ms to 0 or 1 */
     int acc_down, slide_down;          /* BTN_ACC / BTN_SLIDE held: a step key pressed meanwhile gets that mark */
     int acc_used, slide_used;          /* a key was marked while it was held (no toggle on release) */
     int focus;                         /* the control last turned, for the screen: an encoder role, FOCUS_TEMPO, -1 */
@@ -142,6 +147,7 @@ typedef struct {
     uint8_t chain[16]; int chain_n, chain_i, chain_edit;
     const char *version;               /* the firmware's build, shown on the settings page (NULL: not shown) */
     uint8_t cores;                     /* the firmware's cores in use, shown there too (0: not shown) */
+    int8_t battery;                    /* 0..3 bars, 4 powered by a USB host, -1 not known (not shown) */
     float character;                   /* 0..1: 0 the approved sound; 0.5 the ladder's pairs a little unequal and
                                           the cutoff's control leaking through (the listening test's B); 1 four
                                           times that */

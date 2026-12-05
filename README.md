@@ -70,7 +70,7 @@ rate), so the same code can be full-weight on a computer and lean on the FM-1.
 | OCT- / OCT+ | the 303's down / up for a held step, or the octave the keys play in (play-in, free play) |
 | PLAY | run / stop; held while turning a knob: tempo |
 | REC | step mode, then play-in mode (lit), then free play (a slow blink), then step mode again |
-| HOME | held: every knob extra fine; a tap (no knob turned): back to the 303's page from any page |
+| HOME | on the 303's page, held: the mute (see below); on the other pages, held: every knob extra fine, and a tap (no knob turned) goes back to the 303's page |
 | LFO | saw / square; on the settings page OSC START; on the delay page, held: a throw |
 | SEQ | patterns: held, the white keys pick one of 16 (it starts after the current pattern's last step), copy one onto another (hold the first, press the second); a step held, then SEQ: the pattern ends there; SEQ held, OCT- / OCT+: a step shorter / longer |
 
@@ -125,6 +125,7 @@ channel (one on another channel is marked "ch n", in grey), and the knobs' label
 | CC 74, 71, 12, 75, 16, 104 | cutoff, resonance, env mod, decay, accent, tuning (64 is the middle) |
 | CC 17, 18, 19, 20, 21, 22, 23 | the strip's drive, filter, blend, level, BX gain, EQ tilt, pedal (64 and up: RAT) |
 | CC 24, 25, 28; CC 26 | the delay's send, feedback, echo level; the throw (64 and up: held) |
+| CC 27 | the mute (64 and up: muted) |
 | CC 70 | wave: 0-63 saw, 64-127 square |
 | Pitch bend | +-2 semitones |
 | CC 120, 123; STOP | let go of any MIDI notes left hanging |
@@ -140,6 +141,15 @@ Accent and slide can also be set directly: hold ACCENT (or SLIDE, or both) and p
 that mark; a held step takes it from a press of the button. While either is held, the step lights show
 that layer only. In play-in mode, a note played with ACCENT or SLIDE held gets the mark; a press on its
 own marks the note just played.
+
+The mute: hold HOME on the 303's page and the 303 goes silent within 3 ms, before the strip, so the sequencer
+keeps running (in time with a clock it follows) and a delay's echoes ring on and fade. Let go and it comes back
+at the start of the next step, a clean note's attack, or at once if let go in the first third of a step (a hair
+late on the one still lands on it). HOME is lit while muted and blinks while it waits for the step; the top
+line says MUTE. Knobs turned while HOME is held move finely, to set up the way back in. CC 27 at 64 and up
+mutes too, and back below 64 unmutes at once (a sequencer's trig is on time). Fine knobs on the 303's page
+otherwise: turn Knob speed down. The settings page's top line also shows the battery, three bars as the
+stock firmware reads it (amber when empty), or USB when a computer powers the unit.
 
 Free play (REC a second time; its light blinks slowly, the top line says FREE): all 27 keys play the 303
 over the running pattern and nothing is written, the way a MIDI note does: a key held has the voice, a key

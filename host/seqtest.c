@@ -403,6 +403,65 @@ int main(void)
         check(A.chain_n == 0 && A.cur == 2, "a chain of one: just a pick");
     }
 
+    /* --- the mute: HOME held on the 303's page; on at once, back on a step; the delay's echoes ring on --- */
+    {
+        static fx_t F;
+        float b[64];
+        uint8_t kl[27], bl[NB];
+        #define PEAK(nb, pk) do { pk = 0.f; for (int j = 0; j < (nb); j++) { acid1_render(&A, b, 64); for (int i = 0; i < 64; i++) pk = fmaxf(pk, fabsf(b[i])); } } while (0)
+        acid1_init(&A, SR, &Q); A.no_preview = 1;
+        fx_init(&F, SR); A.strip = strip_cb; A.strip_state = &F;
+        fill(&A, 0, 36);
+        press(&A, B_PLAY, &ms);
+        run_steps(&A, 2, 64, NULL, NULL);
+        float pk; PEAK(40, pk);
+        check(pk > 0.05f, "playing: the 303 sounds");
+        acid1_button(&A, BTN_FINE, 1, ms);
+        acid1_leds(&A, ms, kl, bl);
+        acid1_render(&A, b, 64); acid1_render(&A, b, 64); acid1_render(&A, b, 64);   /* the 3 ms ramp */
+        PEAK(200, pk);
+        check(A.muted && pk == 0.f && bl[BTN_FINE] == LED_FULL, "HOME held on the 303's page: silent within 3 ms, HOME lit");
+        check(A.running && A.page == 0, "  the sequencer runs on, the page stays");
+        while ((float)(int32_t)(A.t - A.last_step_at) < 0.5f * A.step_len) acid1_render(&A, b, 64);
+        acid1_button(&A, BTN_FINE, 0, ms + 1500); ms += 1600;
+        check(A.muted && A.unmute_pending, "  let go half way through a step: still silent, waiting for the next step");
+        int64_t at = A.last_step_at;
+        while (A.muted) acid1_render(&A, b, 64);
+        check(A.last_step_at != at && (int32_t)(A.t - A.last_step_at) <= 64, "  back on the next step's first block");
+        acid1_button(&A, BTN_FINE, 1, ms); acid1_render(&A, b, 64);
+        at = A.last_step_at; while (A.last_step_at == at) acid1_render(&A, b, 64);   /* a step just began */
+        acid1_button(&A, BTN_FINE, 0, ms + 400); ms += 500;
+        check(!A.muted && !A.unmute_pending, "  let go in a step's first third: back at once");
+        press(&A, BTN_MASTER, &ms);
+        acid1_button(&A, BTN_FINE, 1, ms);
+        check(!A.muted, "HOME pressed on an effect page: no mute");
+        acid1_button(&A, BTN_FINE, 0, ms + 50); ms += 100;
+        check(A.page == 0, "  its tap goes back to the 303");
+        acid1_midi_msg(&A, 0xB0, 27, 127, ms);
+        check(A.muted, "CC 27 at 127: muted");
+        acid1_midi_msg(&A, 0xB0, 27, 0, ms + 10);
+        check(!A.muted && !A.unmute_pending, "CC 27 at 0: back at once (a sequencer's trig is on time)");
+        /* with the delay on, the echoes ring on through the mute; without it, silence */
+        A.fx.sel[FXS_DTIME] = DLY_8D; A.fx.k[FX_DSEND] = 1.f; A.fx.k[FX_DFB] = 0.6f;
+        PEAK(400, pk);
+        acid1_button(&A, BTN_FINE, 1, ms);
+        PEAK(4, pk);
+        float echoes; PEAK(150, echoes);
+        check(echoes > 0.02f, "the delay on: muted, the echoes ring on");
+        acid1_button(&A, BTN_FINE, 0, ms + 3000); ms += 3100;
+        while (A.muted) acid1_render(&A, b, 64);
+        A.fx.sel[FXS_DTIME] = DLY_OFF;
+        PEAK(400, pk);
+        acid1_button(&A, BTN_FINE, 1, ms);
+        PEAK(4, pk);
+        PEAK(150, pk);
+        check(pk < 1e-4f, "the delay off: muted is silent");
+        acid1_button(&A, BTN_FINE, 0, ms + 3000); ms += 3100;
+        press(&A, B_PLAY, &ms);
+        acid1_render(&A, b, 64);
+        check(!A.muted, "stopped: nothing left muted");
+    }
+
     printf(fails ? "%d failed\n" : "all passed\n", fails);
     return fails ? 1 : 0;
 }

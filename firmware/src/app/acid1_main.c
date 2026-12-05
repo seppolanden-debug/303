@@ -315,6 +315,7 @@ static void safe_main(void)
     for (;;) {
         fm1_wdt_feed();
         A.cores = fm1_c1_on ? 2u : 1u;              /* core 1 may have been given up: the settings page says */
+        A.battery = (int8_t)plat_battery();         /* and the battery: 0-3 bars, 4 on a USB host's power */
         usb_retry(fm1_ms);
         if (bootguard.pending && fm1_ms - t0 > 10000u)
             bootguard.pending = 0;                  /* safe mode itself is up: not another failed boot */
@@ -682,6 +683,7 @@ static void fm1_main(void)
     for (;;) {
         fm1_wdt_feed();
         A.cores = fm1_c1_on ? 2u : 1u;              /* core 1 may have been given up: the settings page says */
+        A.battery = (int8_t)plat_battery();         /* and the battery: 0-3 bars, 4 on a USB host's power */
         usb_retry(fm1_ms);
         if (fm1_ms > 30000u && bootguard.pending) {     /* a crash or hang in the first 30 s counts */
             bootguard.pending = 0;

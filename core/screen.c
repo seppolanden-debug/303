@@ -224,8 +224,16 @@ static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
             const char *v = a->version;
             for (const char *q = a->version; *q; q++) if (*q == ' ') v = q + 1;
             char cv[24], *e = put_s(cv, v);
-            if (a->cores) { e = put_s(e, "  "); e = put_i(e, a->cores); put_s(e, "C"); }   /* "2C": both cores */
-            text_r(c, 230, 13, &FONT_S, cv, C_N3);
+            if (a->cores) { e = put_s(e, " "); e = put_i(e, a->cores); put_s(e, "C"); }    /* "2C": both cores */
+            text_r(c, 230, 15, &FONT_XS, cv, C_N3);          /* small: room for the battery beside it */
+            int bx = 30 + text_w(&FONT_M, "SETTINGS") + 7;   /* the battery, just after the title */
+            if (a->battery == 4) text(c, bx, 15, &FONT_XS, "USB", C_NOTE);          /* on a USB host's power */
+            else if (a->battery >= 0) {                   /* three bars, as the stock firmware shows it */
+                int by = 16, col = a->battery == 0 ? C_ACC : C_WHITE;
+                frame(c, bx, by, 19, 11, col); rect(c, bx + 19, by + 3, 2, 5, col);
+                for (int k = 0; k < a->battery; k++) rect(c, bx + 2 + k * 5, by + 2, 4, 7, col);
+                if (a->battery == 0) rect(c, bx + 2, by + 2, 2, 7, col);              /* empty: a sliver, in amber */
+            }
         } else text_r(c, 230, 13, &FONT_S, b, C_N3);
         return;
     }
@@ -237,10 +245,10 @@ static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
     if (a->next >= 0) put_i(put_s(e, ">"), a->next + 1);    /* a pattern queued */
     else if (a->chain_n >= 2) put_i(put_s(e, ">"), a->chain[(a->chain_i + 1) % a->chain_n] + 1);   /* a chain: what is next */
     const char *unit = a->ext ? "EXT" : "BPM";             /* EXT: on a MIDI clock */
-    const char *mode = a->playin == 2 ? "FREE PLAY" : a->playin ? "PLAY-IN" : "STEP", *wave = a->p.square ? "SQUARE" : "SAW";
+    const char *mode = a->muted ? "MUTE" : a->playin == 2 ? "FREE PLAY" : a->playin ? "PLAY-IN" : "STEP", *wave = a->p.square ? "SQUARE" : "SAW";
     /* everything if it fits; else shorter words, then no BPM label, then no wave (its button's light shows it) */
     for (int fit = 0; fit < 4; fit++) {
-        if (fit == 1) { mode = a->playin == 2 ? "FREE" : a->playin ? "IN" : "STEP"; wave = a->p.square ? "SQR" : "SAW"; }
+        if (fit == 1) { mode = a->muted ? "MUTE" : a->playin == 2 ? "FREE" : a->playin ? "IN" : "STEP"; wave = a->p.square ? "SQR" : "SAW"; }
         if (fit == 2 && !a->ext) unit = "";
         if (fit == 3) wave = "";
         int w = 30 + text_w(&FONT_M, b) + 4 + text_w(&FONT_S, unit) + 10 + text_w(&FONT_M, pb)
@@ -250,7 +258,7 @@ static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
     int x = text(c, 30, 6, &FONT_M, b, C_WHITE) + 4;
     x = text(c, x, 13, &FONT_S, unit, a->ext ? C_SLIDE : C_N3);
     int mw = text_w(&FONT_S, mode);
-    text_r(c, 230, 13, &FONT_S, mode, a->playin == 2 ? C_SLIDE : a->playin ? C_NOTE : C_N3);
+    text_r(c, 230, 13, &FONT_S, mode, a->muted ? C_ACC : a->playin == 2 ? C_SLIDE : a->playin ? C_NOTE : C_N3);
     int xp = text(c, x + 10, 6, &FONT_M, pb, a->next >= 0 ? C_ACC : a->chain_n >= 2 ? C_SLIDE : C_WHITE);
     if (*wave) text_c(c, (xp + 230 - mw) / 2, 13, &FONT_S, wave, a->p.square ? C_WHITE : C_N3);
 }
@@ -776,6 +784,7 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
     for (int i = 0; i < a->chain_n; i++) t = mix32(t, a->chain[i]);
     t = mix32(t, (uint32_t)(layer ? a->acc_down + 2 * a->slide_down + 1 : 0));
     t = mix32(t, (uint32_t)a->page); t = mix32(t, (uint32_t)a->fx.pedal); t = mix32(t, (uint32_t)a->cores);
+    t = mix32(t, (uint32_t)(a->battery + 2)); t = mix32(t, (uint32_t)a->muted);
     if (a->mdown) { t = mix32(t, 0x4D00u + (uint32_t)a->mchan); t = mix32(t, (uint32_t)a->mlast_n); }
     if (held >= 0) { t = mix32(t, a->step[held].flags); t = mix32(t, a->step[held].pitch); t = mix32(t, (uint32_t)slid_into(a, held)); }
     for (int s = 0; s < SEQ_STEPS; s++) { r = mix32(r, a->step[s].flags); r = mix32(r, a->step[s].pitch); }

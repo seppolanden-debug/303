@@ -170,6 +170,7 @@ void acid1_init(acid1_t *a, float sr, const v303_quality_t *q)
     a->last_written = -1;
     a->gate_off_at = -1;
     a->focus = -1;
+    a->mute_g = 1.f; a->battery = -1;
     fx_defaults(&a->fx);
 }
 
@@ -286,6 +287,28 @@ static void fp_release(acid1_t *a)
     for (int k = 0; k < 27; k++) if (a->fp_down & (1u << k)) mnote_off(a, a->fp_pitch[k]);
     a->fp_down = 0;
 }
+/* the mute let go of: back now if stopped or still in the first third of a step, else at the next step */
+static void unmute_soon(acid1_t *a)
+{
+    int32_t since = (int32_t)(a->t - a->last_step_at);
+    if (!a->running || (since >= 0 && (float)since < a->step_len / 3.f)) { a->muted = 0; a->unmute_pending = 0; }
+    else a->unmute_pending = 1;
+}
+static void mute_apply(acid1_t *a, float *x, int n)        /* the 303's own output, before the strip */
+{
+    float tgt = a->muted ? 0.f : 1.f, g = a->mute_g;
+    if (g == tgt) {
+        if (g == 0.f) for (int i = 0; i < n; i++) x[i] = 0.f;
+        return;
+    }
+    float d = 1.f / (0.003f * a->sr);
+    for (int i = 0; i < n; i++) {
+        if (tgt > g) { g += d; if (g > 1.f) g = 1.f; } else { g -= d; if (g < 0.f) g = 0.f; }
+        x[i] *= g;
+    }
+    a->mute_g = g;
+}
+
 static uint8_t next_state(uint8_t f)                      /* the tap cycle */
 {
     if (!(f & ST_NOTE)) return ST_NOTE;
@@ -438,10 +461,15 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
         if (down) { a->play_down = 1; a->play_used = 0; }
         else { if (a->play_down && !a->play_used) transport(a, !a->running); a->play_down = 0; }
         return;
-    case BTN_FINE:                                        /* held: fine knobs; a tap: back to the 303's page */
-        if (down) { a->fine = 1; a->fine_used = 0; a->fine_at = now; }
-        else {
-            if (a->fine && !a->fine_used && now - a->fine_at < TAP_MS) { a->page = 0; a->focus = -1; }
+    case BTN_FINE:                                        /* on the 303's page held: the mute (and fine knobs, to set
+                                                             up the way back in); elsewhere held: fine knobs, a tap:
+                                                             back to the 303's page */
+        if (down) {
+            a->fine = 1; a->fine_used = 0; a->fine_at = now;
+            if (a->page == 0) { a->mute_home = 1; a->muted = 1; a->unmute_pending = 0; }
+        } else {
+            if (a->mute_home) { a->mute_home = 0; if (!a->mute_cc) unmute_soon(a); }
+            else if (a->fine && !a->fine_used && now - a->fine_at < TAP_MS) { a->page = 0; a->focus = -1; }
             a->fine = 0;
         }
         return;
@@ -587,7 +615,7 @@ const acid1_cc_t acid1_cc_map[] = {
     { 17, -1, FX_DRIVE, "DRIVE" }, { 18, -1, FX_FILTER, "FILTER" }, { 19, -1, FX_BLEND, "BLEND" },
     { 20, -1, FX_LEVEL, "LEVEL" }, { 21, -1, FX_GAIN, "BX GAIN" }, { 22, -1, FX_TILT, "EQ TILT" },
     { 24, -1, FX_DSEND, "DLY SEND" }, { 25, -1, FX_DFB, "DLY FDBK" }, { 28, -1, FX_DLEVEL, "DLY LEVEL" },
-    { 70, -1, -1, "WAVE" }, { 23, -1, -1, "PEDAL" }, { 26, -1, -1, "THROW" } };
+    { 70, -1, -1, "WAVE" }, { 23, -1, -1, "PEDAL" }, { 26, -1, -1, "THROW" }, { 27, -1, -1, "MUTE" } };
 const int acid1_cc_n = (int)(sizeof acid1_cc_map / sizeof acid1_cc_map[0]);
 
 static void mnote_drop(acid1_t *a, int i)
@@ -668,6 +696,11 @@ void acid1_midi_msg(acid1_t *a, uint8_t st, uint8_t d1, uint8_t d2, uint32_t now
             else if (c->fx >= 0) a->fx.k[c->fx] = v;
             else if (c->cc == 70) a->p.square = d2 >= 64;
             else if (c->cc == 26) a->fx.throw_on = d2 >= 64;
+            else if (c->cc == 27) {                       /* the mute from a sequencer: on its trig, both ways */
+                a->mute_cc = d2 >= 64;
+                if (a->mute_cc) { a->muted = 1; a->unmute_pending = 0; }
+                else if (!a->mute_home) { a->muted = 0; a->unmute_pending = 0; }
+            }
             else if (c->cc == 23) a->fx.pedal = d2 >= 64 ? PEDAL_RAT : PEDAL_OFF;
             return;
         }
@@ -700,6 +733,7 @@ int acid1_midi_out(acid1_t *a, uint8_t *buf, int max)
 /* ------------------------------------------------------------------ audio --- */
 static void step_event(acid1_t *a)
 {
+    if (a->unmute_pending) { a->muted = 0; a->unmute_pending = 0; }   /* the mute let go of: back on this step */
     if (a->pos + 1 >= pat_len(a)) {                       /* the pattern's last step has played */
         if (a->next >= 0) { a->cur = a->next; a->step = a->pat[a->cur].step; a->next = -1; }
         else if (a->chain_n >= 2) {                       /* a chain: its next pattern */
@@ -761,6 +795,7 @@ void acid1_render(acid1_t *a, float *out, int n)
         a->fx.beat_inc = 1.f / (4.f * a->step_len);
         a->fx.beat = a->fx.run ? ((float)(a->nsteps - 1) + (float)(int32_t)(a->t - a->last_step_at) / a->step_len) * 0.25f : 0.f;
     }
+    if (!a->running && a->unmute_pending) { a->muted = 0; a->unmute_pending = 0; }   /* stopped: no step to wait for */
     int i = 0;
     while (i < n) {
         int chunk = n - i;
@@ -770,7 +805,7 @@ void acid1_render(acid1_t *a, float *out, int n)
             if (a->tick_at < ev) ev = a->tick_at;
             if (ev - a->t < chunk) chunk = (int)(ev - a->t);
         }
-        if (chunk > 0) { v303_render(&a->voice, out + i, chunk, 0.f); i += chunk; a->t += chunk; }
+        if (chunk > 0) { v303_render(&a->voice, out + i, chunk, 0.f); mute_apply(a, out + i, chunk); i += chunk; a->t += chunk; }
         if (a->running) {
             if (a->gate_off_at >= 0 && a->t >= a->gate_off_at) { v303_gate_off(&a->voice); a->gate_off_at = -1; }
             if (a->t >= a->tick_at) {                     /* ... and its other five */
@@ -839,6 +874,7 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     if (a->playin == 2) btn_led[BTN_MODE] = (now / 500u) % 2u ? LED_OFF : LED_FULL;   /* free play: a slow blink */
     if (a->p.square) btn_led[BTN_WAVE] = LED_FULL;
     if (a->fine) btn_led[BTN_FINE] = LED_FULL;
+    if (a->muted) btn_led[BTN_FINE] = a->unmute_pending ? (uint8_t)(LED_FULL | LED_BLINK) : LED_FULL;
     if (a->acc_down) btn_led[BTN_ACC] = LED_FULL;
     if (a->slide_down) btn_led[BTN_SLIDE] = LED_FULL;
     if (a->pat_down) btn_led[BTN_PAT] = LED_FULL;

@@ -8,7 +8,7 @@
 static const int PN[16] = { 33, 33, 33, 45, -1, 36, 40, 33, 33, 45, 43, -1, 40, 36, 33, 33 };
 static const int PA[16] = { 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1 };
 static const int PS[16] = { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 };
-#define NSHOT 28
+#define NSHOT 30
 static uint16_t img[NSHOT][SCR_H * SCR_W];
 
 static void strip_cb(void *st, fxp_t *p, float *buf, int n) { fx_process((fx_t *)st, p, buf, n); }
@@ -78,8 +78,10 @@ int main(int argc, char **argv)
     shoot(&A, t + 29000, 15);
     acid1_encoder(&A, EN_SELECT, 1, t + 29500); shoot(&A, t + 29600, 16);       /* the pump's beat */
     acid1_button(&A, BTN_MIDI, 1, t + 30000); acid1_button(&A, BTN_MIDI, 0, t + 30100);   /* GLO tapped: settings */
-    A.character = .5f; shoot(&A, t + 31000, 17);
-    acid1_encoder(&A, EN_K1, 1, t + 31500); shoot(&A, t + 31600, 18);           /* Character turned */
+    A.character = .5f; A.version = "0.1-dev 804b0de"; A.cores = 2; A.battery = 2; shoot(&A, t + 31000, 17);
+    A.battery = 0; acid1_encoder(&A, EN_K1, 1, t + 31500); shoot(&A, t + 31600, 18);   /* Character turned, battery empty */
+    A.battery = 4; shoot(&A, t + 32000, 28);                                     /* on USB power */
+    A.battery = -1;
     acid1_button(&A, BTN_MIDI, 1, t + 33000); acid1_button(&A, BTN_MIDI, 0, t + 33100);   /* back to the 303 */
     A.vary = .5f;
     acid1_key(&A, 20, 1, t + 34000); acid1_key(&A, 20, 0, t + 34050); shoot(&A, t + 34100, 19);   /* transpose +5 */
@@ -110,6 +112,11 @@ int main(int argc, char **argv)
     acid1_key(&A, acid1_white_key(1), 1, t + 45300); acid1_key(&A, acid1_white_key(1), 0, t + 45310);
     shoot(&A, t + 45400, 27);                                                    /* making a chain: 1 4 2 */
     acid1_button(&A, BTN_PAT, 0, t + 45500);
+    acid1_button(&A, BTN_MODE, 1, t + 46000); acid1_button(&A, BTN_MODE, 0, t + 46020);   /* back to step mode */
+    acid1_button(&A, BTN_FINE, 1, t + 50000);
+    for (int i = 0; i < 4; i++) acid1_render(&A, buf, 64);
+    shoot(&A, t + 50100, 29);                                                    /* HOME held: muted */
+    acid1_button(&A, BTN_FINE, 0, t + 50200);
     FILE *f = fopen(argc > 1 ? argv[1] : "screens.ppm", "wb");
     if (!f) return 1;
     fprintf(f, "P6\n%d %d\n255\n", SCR_W * NSHOT + 8 * (NSHOT - 1), SCR_H);
