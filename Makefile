@@ -3,7 +3,8 @@ CC ?= cc
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter
 CORE = core/acid1.c core/v303.c core/screen.c core/fx.c
 
-all: build/sim build/wavetest build/screenshot build/seqtest build/fxtest build/fuzztest build/fxfuzz
+all: build/sim build/wavetest build/screenshot build/seqtest build/fxtest build/fuzztest build/fxfuzz build/usbdesc \
+     build/usbdesc-loader
 
 build/sim: host/sim.c $(CORE) core/*.h
 	@mkdir -p build
@@ -50,6 +51,17 @@ build/fxfuzz: host/fxfuzz.c core/fx.c core/fx.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Icore -o $@ host/fxfuzz.c core/fx.c -lm
 
+# the FM-1's USB descriptors read the way Windows reads them, from firmware/src/usb.c itself: the app, and the
+# update loader (-DFELUCCA_LOADER). Windows asks for exactly the length a string says (Code 10 when it is short)
+USBT = $(CFLAGS) -Wno-unused-function -Wno-int-to-pointer-cast
+build/usbdesc: host/usbdesc.c firmware/src/usb.c firmware/hal/fm1_usb.h
+	@mkdir -p build
+	$(CC) $(USBT) -o $@ host/usbdesc.c
+
+build/usbdesc-loader: host/usbdesc.c firmware/src/usb.c firmware/hal/fm1_usb.h
+	@mkdir -p build
+	$(CC) $(USBT) -DFELUCCA_LOADER=1 -DFELUCCA_USB_PID=0x0002 -o $@ host/usbdesc.c
+
 # where the 303 voice's time goes on this computer, at the FM-1's quality (the FM-1 shows the same while SAVE
 # is held)
 build/vprof: host/vprof.c $(CORE) core/*.h
@@ -78,7 +90,9 @@ fuzz-san:
 screens: build/screenshot
 	./build/screenshot build/screens.ppm
 
-test: build/sim build/seqtest build/fxtest build/fxtest2x build/fuzztest build/fxfuzz
+test: build/sim build/seqtest build/fxtest build/fxtest2x build/fuzztest build/fxfuzz build/usbdesc build/usbdesc-loader
+	./build/usbdesc
+	./build/usbdesc-loader
 	./build/sim verify
 	./build/seqtest
 	./build/fxtest

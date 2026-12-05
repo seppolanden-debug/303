@@ -214,7 +214,9 @@ static const uint8_t STR1[] = {14, 3, 'A', 0, 'C', 0, 'I', 0, 'D', 0, '-', 0, '1
 static const uint8_t STR2[] = {30, 3, 'F', 0, 'e', 0, 'l', 0, 'u', 0, 'c', 0, 'c', 0, 'a', 0, ' ', 0, 'U', 0, 'p', 0,
                                'd', 0, 'a', 0, 't', 0, 'e', 0};
 #else
-static const uint8_t STR2[] = {26, 3, 'A', 0, 'C', 0, 'I', 0, 'D', 0, '-', 0, '1', 0, ' ', 0, 'F', 0, 'M', 0, '-', 0, '1', 0};   /* ACID-1 */
+/* ACID-1: bLength must be the bytes sent (2 + 2 x 11 characters). It said 26: Linux reads what comes, Windows
+ * asks for exactly bLength, got 24 and would not start the device (Code 10). host/usbdesc.c checks them all. */
+static const uint8_t STR2[] = {24, 3, 'A', 0, 'C', 0, 'I', 0, 'D', 0, '-', 0, '1', 0, ' ', 0, 'F', 0, 'M', 0, '-', 0, '1', 0};
 #endif
 
 static int get_desc(uint32_t wvalue, const uint8_t **d, uint16_t *l)
@@ -403,7 +405,12 @@ static void ep0_service(void)
 #if FELUCCA_UAC
         uac.e0_rx = 0;
 #endif
+#ifdef FELUCCA_LOADER
         return;
+#else
+        if (!(csr & 0x01u))                             /* (ACID-1) a SETUP the host sent right after the stall */
+            return;                                     /* shares its interrupt: take it now, or the host waits */
+#endif                                                  /* until its timeout (Windows stalls first on string 0xEE) */
     }
     if (csr & 0x10u) {                                  /* SetupEnd: the host abandoned the transfer */
         sie_wr(S_CSR0, 0x80);
@@ -486,6 +493,14 @@ static void ep0_service(void)
             uac_ep4_reset();
             uac_stream(wvalue);
             goto ack;
+        }
+#endif
+#ifndef FELUCCA_LOADER
+        if (wvalue == 0 && s[4] == 1u && usb.config) {  /* (ACID-1) MIDI streaming: its endpoints restart at DATA0, as
+                                                         * the host's just did (USB 2.0 9.1.1.5; Windows selects it) */
+            sie_wr(S_INDEX, 1);
+            sie_wr(S_TXCSR1, 0x40);
+            sie_wr(S_RXCSR1, 0x80);
         }
 #endif
         if (wvalue == 0)
