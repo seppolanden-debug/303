@@ -315,7 +315,8 @@ def check(img, syms, dis, rt):
         top = ", ".join(f"{k} {v}" for k, v in sorted(ops.items(), key=lambda kv: -kv[1])[:4])
         nb = fn_at("chip_code")[1]
         notes.append(f"chip_code: {len(cc)} insns, {nb} B ({len(cc) / 4096:.2f} insns a triple; {top})")
-        notes.append("  a triple: " + " | ".join(mm.group(3) for mm in cc[200:206]))
+        mid = len(cc) // 2 if len(cc) > 200 else 0      # a short one (the compiler folded it): all of it
+        notes.append("  " + " | ".join(re.sub(r"\s+", " ", mm.group(3)) for mm in cc[mid:mid + (8 if mid else 40)]))
     sizes = []
     for name in ("v303_render", "render_body", "fx_process", "hall_half", "hall", "acid1_render", "mute_apply", "audio_isr"):
         at = fn_at(name)

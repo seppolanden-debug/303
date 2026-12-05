@@ -672,7 +672,9 @@ static void diag_bench(void)
 /* cmd 3: the chip. The AC79's caches and memories are not documented where we can read them, so they are timed:
  * - code: chains of xorshift steps (a triple of shift-and-xor, each waiting for the one before) run straight
  *   through from the flash, from 16 to 4096 triples: where the block outgrows the instruction cache, each pass
- *   fetches it from the flash again and the time a triple jumps. The block's bytes are measured from its labels.
+ *   fetches it from the flash again and the time a triple jumps. One block, entered part way through by a
+ *   switch whose cases fall into each other (computed gotos came out as an empty function from this compiler);
+ *   its bytes a triple are in the firmware build's notes.
  * - the same 64 triples copied to RAM (.ram_text), against the flash's, hot in the cache.
  * - reads, each address waiting on the read before (an opaque zero added in), 64 bytes apart, round and round
  *   spans of growing size: through the pool (the delay's line, read only), the RAM (read only) and the flash.
@@ -688,25 +690,20 @@ static void diag_bench(void)
 #define CHIP_RUNS 12u
 #define CHIP_NE 8
 static volatile uint32_t chip_zero, chip_sink = 0x9E3779B9u;
-static uint32_t chip_at[CHIP_NE];                   /* the block's entries as addresses (chip_code(x, -1) fills them) */
 static const uint16_t CHIP_U[CHIP_NE] = { 4096, 2048, 1024, 512, 256, 64, 16, 0 };   /* triples from each to the end */
-static __attribute__((noinline)) uint32_t chip_code(uint32_t x, int e)
+static __attribute__((noinline)) uint32_t chip_code(uint32_t x, uint32_t e)
 {
-    static void *const E[CHIP_NE] = { &&c4096, &&c2048, &&c1024, &&c512, &&c256, &&c64, &&c16, &&c0 };
-    if (e < 0) {
-        for (e = 0; e < CHIP_NE; e++)
-            chip_at[e] = (uint32_t)(uintptr_t)E[e];
-        return x;
+    switch (e) {                                    /* each case falls into the next */
+    case 0: CX256 CX256 CX256 CX256 CX256 CX256 CX256 CX256
+    case 1: CX256 CX256 CX256 CX256
+    case 2: CX256 CX256
+    case 3: CX256
+    case 4: CX64 CX64 CX64
+    case 5: CX16 CX16 CX16
+    case 6: CX16
+    default: break;
     }
-    goto *E[e];
-c4096: CX256 CX256 CX256 CX256 CX256 CX256 CX256 CX256
-c2048: CX256 CX256 CX256 CX256
-c1024: CX256 CX256
-c512: CX256
-c256: CX64 CX64 CX64
-c64: CX16 CX16 CX16
-c16: CX16
-c0: return x;
+    return x;
 }
 static RAMFN uint32_t chip_ram_code(uint32_t x) { CX64 return x; }
 static __attribute__((noinline)) uint32_t chip_reads(const uint8_t *b, uint32_t span, uint32_t n, uint32_t z)
@@ -720,7 +717,7 @@ static __attribute__((noinline)) uint32_t chip_reads(const uint8_t *b, uint32_t 
     }
     return v;
 }
-static uint32_t chip_time_code(int e, uint32_t reps)
+static uint32_t chip_time_code(uint32_t e, uint32_t reps)
 {
     uint32_t best = 0xFFFFFFFFu, r, i, t, x = chip_sink | 1u;
     for (r = 0; r < CHIP_RUNS; r++) {
@@ -766,7 +763,8 @@ static void diag_chip(void)
 {
     static char t[640];
     static const uint16_t POOL_KB[8] = { 1, 2, 4, 8, 16, 32, 64, 128 }, RAM_KB[4] = { 1, 4, 16, 64 };
-    uint16_t flash_kb[5] = { 1, 4, 16, 32, 64 };
+    static const uint16_t FLASH_KB[5] = { 1, 4, 16, 32, 64 };
+    const uint8_t *code = (const uint8_t *)(uintptr_t)((uint32_t)(uintptr_t)&chip_code & ~63u);
     uint32_t ticks[CHIP_NE], reps[CHIP_NE], i, nf, c0, t0, dc, dt;
     char *p = t;
     p = put_s(p, "CHIP ");
@@ -780,30 +778,26 @@ static void diag_chip(void)
         ;
     dc = fm1_perf_cycles() - c0;
     dt = fm1_ticks() - t0;
-    if (dc && dt) { p = put_u(p, (uint32_t)(((uint64_t)dc * 24u + dt / 2u) / dt)); p = put_s(p, " MHZ\n"); }
+    if (dc && dt) { p = put_u(p, (dc * 24u + dt / 2u) / dt); p = put_s(p, " MHZ\n"); }
     else p = put_s(p, "? (NO CYCLE COUNTER)\n");
-    chip_code(0u, -1);                              /* the block's labels */
     for (i = 0; i < CHIP_NE; i++) {
         reps[i] = CHIP_U[i] >= 16u ? 4096u / CHIP_U[i] : 256u;
-        ticks[i] = chip_time_code((int)i, reps[i]);
+        ticks[i] = chip_time_code(i, reps[i]);
         fm1_wdt_feed();
     }
-    {   /* bytes a triple, from the block's two ends; ns a triple: less the calls' own time (the empty entry's) */
-        uint32_t bytes = chip_at[CHIP_NE - 1] - chip_at[0];
+    {   /* ns a triple, less the calls' own time (the empty entry's) */
         float call = (float)ticks[CHIP_NE - 1] / (float)reps[CHIP_NE - 1];
-        p = put_s(p, "CODE ");
-        p = put_u(p, bytes);
-        p = put_s(p, " B FOR 4096 TRIPLES; KB:NS A TRIPLE");
+        p = put_s(p, "CODE TRIPLES:NS A TRIPLE");
         for (i = 0; i + 1u < CHIP_NE; i++) {
             float tk = (float)ticks[i] - call * (float)reps[i];
             *p++ = ' ';
-            p = put_t(p, (float)(chip_at[CHIP_NE - 1] - chip_at[i]) / 1024.f);
+            p = put_u(p, CHIP_U[i]);
             *p++ = ':';
             p = put_t(p, (tk > 0.f ? tk : 0.f) * (1000.f / (float)FM1_TICKS_PER_US) / (float)(reps[i] * CHIP_U[i]));
         }
         *p++ = '\n';
-        nf = 0;                                     /* the flash spans that fit in the block */
-        while (nf < 5u && (uint32_t)flash_kb[nf] * 1024u <= bytes)
+        nf = 0;                                     /* the flash spans from the block on that end before _etext */
+        while (nf < 5u && code + (uint32_t)FLASH_KB[nf] * 1024u <= (const uint8_t *)(const void *)_etext)
             nf++;
     }
     {   /* the same 64 triples in RAM and in the flash, 64 calls a run, hot */
@@ -825,7 +819,7 @@ static void diag_chip(void)
     }
     p = chip_span(p, "READS POOL", (const uint8_t *)(const void *)FX.dl, POOL_KB, 8u);
     p = chip_span(p, "RAM", (const uint8_t *)(const void *)_data_start, RAM_KB, 4u);   /* the RAM region's start */
-    p = chip_span(p, "FLASH", (const uint8_t *)(uintptr_t)(chip_at[0] & ~63u), flash_kb, nf);
+    p = chip_span(p, "FLASH", code, FLASH_KB, nf);
     p = put_s(p, "TICKS");
     for (i = 0; i < CHIP_NE; i++) {
         *p++ = ' ';
