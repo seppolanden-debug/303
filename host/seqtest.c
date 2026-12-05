@@ -310,7 +310,7 @@ int main(void)
         check(A.page == 0, "HOME tapped on the settings page: back to the 303");
         press(&A, BTN_STRIP, &ms);
         acid1_button(&A, BTN_FINE, 1, ms); acid1_encoder(&A, EN_K1, 1, ms + 20); acid1_button(&A, BTN_FINE, 0, ms + 60); ms += 100;
-        check(A.page == 1, "HOME held while a knob turns (fine): the page stays");
+        check(A.page == 1, "HOME held while a knob turns: the page stays");
         acid1_button(&A, BTN_FINE, 1, ms); acid1_button(&A, BTN_FINE, 0, ms + 600); ms += 700;
         check(A.page == 1, "HOME held long: the page stays");
         press(&A, BTN_DIGI, &ms);
@@ -460,6 +460,33 @@ int main(void)
         press(&A, B_PLAY, &ms);
         acid1_render(&A, b, 64);
         check(!A.muted, "stopped: nothing left muted");
+    }
+
+    /* --- the tuning knob: on a grid of cents, back in place after the ends and a change of speed --- */
+    {
+        acid1_init(&A, SR, &Q); A.no_preview = 1;
+        #define CENTS() (A.kv[KN_TUNING] * 2400.f - 1200.f)
+        A.kv[KN_SPEED] = 1.f;                                         /* the fastest: a semitone a click */
+        for (int i = 0; i < 3; i++) { acid1_encoder(&A, KN_TUNING, 1, ms); ms += 200; }
+        check(fabsf(CENTS() - 300.f) < 0.01f, "tuning at the fastest knob speed: 3 slow clicks, +3 semitones exactly");
+        for (int i = 0; i < 20; i++) { acid1_encoder(&A, KN_TUNING, 1, ms); ms += 5; }   /* a fast spin to the end */
+        check(fabsf(CENTS() - 1200.f) < 0.01f, "  a fast spin: stops at +12 exactly");
+        for (int i = 0; i < 12; i++) { acid1_encoder(&A, KN_TUNING, -1, ms); ms += 200; }
+        check(fabsf(CENTS()) < 0.01f, "  12 slow clicks back: 0 exactly");
+        A.kv[KN_SPEED] = 0.f;                                         /* the slowest: a cent a click */
+        for (int i = 0; i < 7; i++) { acid1_encoder(&A, KN_TUNING, 1, ms); ms += 200; }
+        check(fabsf(CENTS() - 7.f) < 0.01f, "  the slowest: 7 clicks, 7 cents");
+        A.kv[KN_SPEED] = 1.f;
+        acid1_encoder(&A, KN_TUNING, -1, ms); ms += 200;
+        check(fabsf(CENTS()) < 0.01f, "  back to the fastest, one click down: onto the semitone grid (0), not a fraction off");
+        int ok = 1;
+        for (int k = 0; k < 400; k++) {                               /* any speed, any turn: always on the grid */
+            A.kv[KN_SPEED] = (float)((k * 37) % 33) / 32.f;
+            acid1_encoder(&A, KN_TUNING, (k * 7919) % 5 - 2 ? (k * 7919) % 5 - 2 : 1, ms); ms += (uint32_t)(k % 3 ? 7 : 150);
+            float c = CENTS();
+            ok &= c >= -1200.01f && c <= 1200.01f && fabsf(c - roundf(c)) < 0.01f;
+        }
+        check(ok, "  400 turns at mixed speeds: always whole cents, within +-12 semitones");
     }
 
     printf(fails ? "%d failed\n" : "all passed\n", fails);

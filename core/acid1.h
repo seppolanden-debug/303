@@ -31,8 +31,8 @@ enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
 #define KN_ENVMOD  EN_K3
 #define KN_DECAY   EN_K4
 #define BTN_WAVE   B_LFO          /* saw / square; on the settings page OSC START; on the delay page, held: the throw */
-#define BTN_FINE   B_HOME         /* on the 303's page, held: the mute (and fine knobs); elsewhere held: every knob
-                                     extra fine, a tap (no knob turned): back to the 303's page */
+#define BTN_FINE   B_HOME         /* on the 303's page, held: the mute; elsewhere a tap (no knob turned): back to
+                                     the 303's page */
 #define BTN_ACC    B_FX           /* held: steps pressed get an accent (step mode) or are played in with one;
                                      pressed on its own in play-in mode: accent on the note just entered */
 #define BTN_SLIDE  B_SCL          /* the same for slide */
@@ -98,7 +98,7 @@ typedef struct {
     int write_pos, entry_oct;          /* play-in mode */
     int last_written;
     int play_down, play_used;          /* PLAY held: a knob turned meanwhile nudges the tempo */
-    int fine, fine_used;               /* BTN_FINE held; a knob turned meanwhile (no tap on release) */
+    int fine, fine_used;               /* BTN_FINE (HOME) held; a knob turned meanwhile (no tap on release) */
     uint32_t fine_at;
     /* the mute: the 303 silent before the strip (the delay's echoes ring on). Held BTN_FINE on the 303's page, or
      * CC 27; on at once, back on the next step (or now, if let go in a step's first third) */

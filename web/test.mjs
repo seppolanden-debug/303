@@ -104,7 +104,7 @@ T = 7800; check(e.screen() !== null, 'back to the meters after 1.5 s');
   T = 9000; e.handle({ t: 'btn', l: 6, d: 1 }); T = 9100; e.handle({ t: 'btn', l: 6, d: 0 });
   check(e.status().page === 0, 'Home tapped: back to the 303');
   T = 9200; e.handle({ t: 'btn', l: 6, d: 1 }); T = 9210; e.handle({ t: 'enc', r: 3, c: 2 }); T = 9300; e.handle({ t: 'btn', l: 8, d: 1 }); e.handle({ t: 'btn', l: 8, d: 0 }); T = 9320; e.handle({ t: 'btn', l: 6, d: 0 });
-  check(e.status().page === 3, 'Home held for fine knobs: no jump back on release');
+  check(e.status().page === 3, 'Home held while a knob turns: no jump back on release');
 }
 const again = (await demo(48000, 4)).out;
 check(again.every((v, i) => v === out[i]), 'two renders of the demo are identical');

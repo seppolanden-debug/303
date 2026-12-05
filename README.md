@@ -70,7 +70,7 @@ rate), so the same code can be full-weight on a computer and lean on the FM-1.
 | OCT- / OCT+ | the 303's down / up for a held step, or the octave the keys play in (play-in, free play) |
 | PLAY | run / stop; held while turning a knob: tempo |
 | REC | step mode, then play-in mode (lit), then free play (a slow blink), then step mode again |
-| HOME | on the 303's page, held: the mute (see below); on the other pages, held: every knob extra fine, and a tap (no knob turned) goes back to the 303's page |
+| HOME | on the 303's page, held: the mute (see below); on the other pages, a tap goes back to the 303's page |
 | LFO | saw / square; on the settings page OSC START; on the delay page, held: a throw |
 | SEQ | patterns: held, the white keys pick one of 16 (it starts after the current pattern's last step), copy one onto another (hold the first, press the second); a step held, then SEQ: the pattern ends there; SEQ held, OCT- / OCT+: a step shorter / longer |
 
@@ -146,9 +146,10 @@ The mute: hold HOME on the 303's page and the 303 goes silent within 3 ms, befor
 keeps running (in time with a clock it follows) and a delay's echoes ring on and fade. Let go and it comes back
 at the start of the next step, a clean note's attack, or at once if let go in the first third of a step (a hair
 late on the one still lands on it). HOME is lit while muted and blinks while it waits for the step; the top
-line says MUTE. Knobs turned while HOME is held move finely, to set up the way back in. CC 27 at 64 and up
-mutes too, and back below 64 unmutes at once (a sequencer's trig is on time). Fine knobs on the 303's page
-otherwise: turn Knob speed down. The settings page's top line also shows the battery, three bars as the
+line says MUTE. CC 27 at 64 and up mutes too, and back below 64 unmutes at once (a sequencer's trig is on
+time). Fine moves come from the knob speed (SELECT): at its slowest a sweep takes 1024 clicks. Tuning moves
+on a grid of cents that divides the octave, its step set by the knob speed (1, 2, 5, 10, 25, 50 cents, a
+semitone), a fast turn whole steps of it, so it always lands back on the grid. The settings page's top line also shows the battery, three bars as the
 stock firmware reads it (amber when empty), or USB when a computer powers the unit.
 
 Free play (REC a second time; its light blinks slowly, the top line says FREE): all 27 keys play the 303
@@ -178,7 +179,7 @@ Barlow Semi Condensed (SIL OFL 1.1, `assets/fonts/`), rendered by `tools/gen_fon
 `core/scr_font.h`. `make screens` draws 28 states to `build/screens.ppm`.
 
 Lights: a rest is dark, a note glows, an accent is fully lit, a slide blinks; a chase light shows the
-playing step. Knobs are speed-sensitive and glide over about 10 ms, and holding FINE makes them extra fine.
+playing step. Knobs are speed-sensitive and glide over about 10 ms; the knob speed (SELECT) sets how fine.
 Every button now has a job; what is left free is SEQ with the 8th to 11th black keys and GLO with the black keys.
 
 ## Build and test

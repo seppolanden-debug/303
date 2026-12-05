@@ -176,8 +176,7 @@ void acid1_init(acid1_t *a, float sr, const v303_quality_t *q)
 
 /* ------------------------------------------------------------------ knobs --- */
 /* How far a click moves a knob (0..1 of its range): the knob-speed control sets the base, from 1/1024 (a
- * full sweep in 1024 clicks) to 1/16; a fast turn multiplies it (up to 8x, after Sloop's rule); FINE held
- * divides it by 8. */
+ * full sweep in 1024 clicks) to 1/16; a fast turn multiplies it (up to 8x, after Sloop's rule). */
 static float click_size(acid1_t *a, int role, int clicks, uint32_t now)
 {
     float base = exp2f(-10.f + 6.f * a->kv[KN_SPEED]);
@@ -186,8 +185,25 @@ static float click_size(acid1_t *a, int role, int clicks, uint32_t now)
     float m = 1.f;
     if (a->k_ms[role] && a->k_dir[role] == dir && dt < 60u) m = clampf(80.f / (float)(dt ? dt : 1u), 1.f, 8.f);
     a->k_ms[role] = now; a->k_dir[role] = dir;
-    if (a->fine) m /= 8.f;
     return base * m;
+}
+
+/* the tuning knob: on a grid of cents that divides the octave, its step set by the knob speed (1 cent at its
+ * slowest, a semitone at its fastest), a fast turn whole multiples of it; every move lands back on the grid,
+ * so the ends and a change of speed never leave it off by a fraction (5 Dec 2026: 1.5 then 1 a click, and
+ * off its place after a trip to the end) */
+static void tune_click(acid1_t *a, int clicks, uint32_t now)
+{
+    static const float STEP[7] = { 1.f, 2.f, 5.f, 10.f, 25.f, 50.f, 100.f };               /* cents */
+    float step = STEP[(int)(a->kv[KN_SPEED] * 6.999f)];
+    float m = click_size(a, KN_TUNING, clicks, now) / exp2f(-10.f + 6.f * a->kv[KN_SPEED]);  /* the turn's speed-up */
+    int mult = (int)(m + 0.5f);
+    float cents = a->kv[KN_TUNING] * 2400.f - 1200.f, q = cents / step;
+    /* off the grid (a slower step's leftover): the first click lands on the grid point that way */
+    if (clicks > 0) cents = (floorf(q + 1e-3f) + (float)(clicks * mult)) * step;
+    else cents = (-floorf(1e-3f - q) + (float)(clicks * mult)) * step;     /* ceil, from floorf (the FM-1 has no ceilf) */
+    cents = cents < -1200.f ? -1200.f : cents > 1200.f ? 1200.f : cents;
+    a->kv[KN_TUNING] = (cents + 1200.f) / 2400.f;
 }
 
 static void preview(acid1_t *a, int pitch, int on)
@@ -252,6 +268,7 @@ void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now)
         a->kv[KN_SPEED] = clampf(a->kv[KN_SPEED] + (float)clicks / 32.f, 0.f, 1.f);
         return;
     }
+    if (role == KN_TUNING) { tune_click(a, clicks, now); return; }
     a->kv[role] = clampf(a->kv[role] + (float)clicks * click_size(a, role, clicks, now), 0.f, 1.f);
 }
 
@@ -461,9 +478,8 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
         if (down) { a->play_down = 1; a->play_used = 0; }
         else { if (a->play_down && !a->play_used) transport(a, !a->running); a->play_down = 0; }
         return;
-    case BTN_FINE:                                        /* on the 303's page held: the mute (and fine knobs, to set
-                                                             up the way back in); elsewhere held: fine knobs, a tap:
-                                                             back to the 303's page */
+    case BTN_FINE:                                        /* on the 303's page held: the mute; elsewhere a tap: back
+                                                             to the 303's page (fine moves: the knob speed) */
         if (down) {
             a->fine = 1; a->fine_used = 0; a->fine_at = now;
             if (a->page == 0) { a->mute_home = 1; a->muted = 1; a->unmute_pending = 0; }
@@ -873,7 +889,7 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     if (a->playin == 1) btn_led[BTN_MODE] = LED_FULL;
     if (a->playin == 2) btn_led[BTN_MODE] = (now / 500u) % 2u ? LED_OFF : LED_FULL;   /* free play: a slow blink */
     if (a->p.square) btn_led[BTN_WAVE] = LED_FULL;
-    if (a->fine) btn_led[BTN_FINE] = LED_FULL;
+    if (a->fine && a->page) btn_led[BTN_FINE] = LED_FULL;
     if (a->muted) btn_led[BTN_FINE] = a->unmute_pending ? (uint8_t)(LED_FULL | LED_BLINK) : LED_FULL;
     if (a->acc_down) btn_led[BTN_ACC] = LED_FULL;
     if (a->slide_down) btn_led[BTN_SLIDE] = LED_FULL;
