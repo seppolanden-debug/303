@@ -875,11 +875,11 @@ void acid1_render(acid1_t *a, float *out, int n)
         for (int j = 0; j < 4; j++) a->voice.asym[j] = 0.015f * ch * AS[j];
         a->voice.thump = 0.5f * ch * (float)a->voice.q.os * 0.25f;
     }
-    if (a->strip) {                                       /* the pump's beat: where the sequencer is, in beats */
-        a->fx.run = a->running && a->nsteps > 0;
-        a->fx.beat_inc = 1.f / (4.f * a->step_len);
-        a->fx.beat = a->fx.run ? ((float)(a->nsteps - 1) + (float)(int32_t)(a->t - a->last_step_at) / a->step_len) * 0.25f : 0.f;
-    }
+    /* the pump's clock at this block's start: where the sequencer is, in beats (fx's is set from it below, or by a
+     * host whose strip runs a block later) */
+    a->strip_run = a->running && a->nsteps > 0;
+    a->strip_inc = 1.f / (4.f * a->step_len);
+    a->strip_beat = a->strip_run ? ((float)(a->nsteps - 1) + (float)(int32_t)(a->t - a->last_step_at) / a->step_len) * 0.25f : 0.f;
     if (!a->running && a->unmute_pending) { a->muted = 0; a->unmute_pending = 0; }   /* stopped: no step to wait for */
     int i = 0;
     while (i < n) {
@@ -900,7 +900,10 @@ void acid1_render(acid1_t *a, float *out, int n)
             if (a->t >= a->next_step_at) step_event(a);
         }
     }
-    if (a->strip) a->strip(a->strip_state, &a->fx, out, n);
+    if (a->strip) {
+        if (!a->strip_late) { a->fx.run = a->strip_run; a->fx.beat_inc = a->strip_inc; a->fx.beat = a->strip_beat; }
+        a->strip(a->strip_state, &a->fx, out, n);
+    }
 }
 
 /* ------------------------------------------------------------------ lights --- */

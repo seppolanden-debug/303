@@ -202,6 +202,26 @@ int main(int argc, char **argv)
         for (int k = 0; k < 4; k++) { early += rms(wet + at + k * beat + beat / 16, beat / 8); late += rms(wet + at + k * beat + beat * 13 / 16, beat / 8); }
         double dip = 20 * log10(early / late);
         CHECK(dip < -6, "pump 1/4 fully up: the start of each beat %.1f dB under its end (meter %.1f dB)", dip, B.fx.m_pump);
+        {   /* its duck, fully deep, on a 110 Hz sine: what it adds above 3 kHz (4 one-pole high-passes), the click.
+             * Down in a straight line from the flat top it was -52 dB at its peak; along a smoothstep, below -66 */
+            static fx_t fp; static fxp_t qp; static float sb[SR * 3];
+            fx_init(&fp, SR); fx_defaults(&qp);
+            qp.sel[FXS_PUMP] = PUMP_4; qp.k[FX_PUMPAMT] = 1.f;
+            for (int i = 0; i < NFX; i++) fp.ks[i] = qp.k[i];
+            for (int i = 0; i < SR * 3; i++) sb[i] = 0.5f * sinf(6.2831853f * 110.f * (float)i / SR);
+            float sl = (float)SR * 60.f / 125.f / 4.f;
+            for (int i = 0; i < SR * 3; i += 64) {
+                qp.run = 1; qp.beat = (float)i / (4.f * sl); qp.beat_inc = 1.f / (4.f * sl);
+                fx_process(&fp, &qp, sb + i, SR * 3 - i < 64 ? SR * 3 - i : 64);
+            }
+            for (int st = 0; st < 4; st++) {
+                float a = expf(-6.2831853f * 3000.f / SR), x1 = 0.f, y1 = 0.f;
+                for (int i = 0; i < SR * 3; i++) { float y = a * (y1 + sb[i] - x1); x1 = sb[i]; sb[i] = y1 = y; }
+            }
+            float hp = peak(sb + SR, 2 * SR);
+            CHECK(hp < 0.00025f, "the pump's duck at full depth on a sine: %.1f dB above 3 kHz at its peak (a click would show)",
+                  20.f * log10f(hp / 0.5f + 1e-12f));
+        }
     }
 
     /* 6. the delay: when the echoes come, how they fade, the spiral bounded, the throw, the glide, idle again */

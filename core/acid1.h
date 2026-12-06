@@ -150,6 +150,13 @@ typedef struct {
     int32_t nsteps;                    /* steps played since PLAY (the pump's beat) */
     void (*strip)(void *state, fxp_t *p, float *buf, int n);
     void *strip_state;
+    /* the pump's clock (fx.run, fx.beat, fx.beat_inc) at the start of the block acid1_render just made. It sets
+     * fx's from these right before it calls the strip on that block. A host that runs the strip itself, a block
+     * later and on another core (strip_late: the FM-1), copies them into fx when that strip is idle instead: had
+     * acid1_render written fx's clock as the other core read it, the pump's phase jumped a block (1.45 ms on the
+     * FM-1) now and then, and a full duck clicked (6 Dec 2026) */
+    int strip_late, strip_run;
+    float strip_beat, strip_inc;
     /* MIDI in on one channel: notes play the voice (velocity over MIDI_ACC_VEL accents, a note overlapping the last
      * slides), Program Change picks a pattern, CCs move the knobs (acid1_cc_map), pitch bend +-2 semitones */
     int mchan;                         /* 0..15: channel 1..16 */

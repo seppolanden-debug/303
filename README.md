@@ -391,10 +391,14 @@ is the point); the DJ filter is a resonant state-variable filter (12 dB an octav
 first 6 % either side of the middle; the phaser is four all-pass stages with feedback, the flanger a
 0.3-6 ms delay with feedback. The compressor is 4:1 with a 6 dB soft knee, its one knob lowering the
 threshold and making up 70 % of what it takes off the loudest accent, so the level holds; the pump ducks
-on the sequencer's own beat (3 ms down, then a curve back up), a sidechain without a kick. The master
-page's screen draws the chain, lit where a part is on, with the compressor's, the pump's and the
-limiter's gain reduction. `build/fxtest` checks the filter's slopes, the crusher's rate and levels, the
-output gain, the compressor and the pump.
+on the sequencer's own beat (3 ms down along a smoothstep, then a curve back up), a sidechain without a
+kick. Until 6 Dec 2026 it clicked at full depth on the FM-1: acid1_render wrote the pump's clock while
+core 1 read it for the chunk before, so now and then the phase jumped a chunk (1.45 ms, up to 9 dB of
+gain at once in the 3 ms down); the firmware now hands the clock over when core 1 is idle (acid1.h,
+strip_late). The straight line down from the flat top added a faint tick of its own (-52 dB above 3 kHz
+on a sine at its peak; the smoothstep, -74). The master page's screen draws the chain, lit where a part is
+on, with the compressor's, the pump's and the limiter's gain reduction. `build/fxtest` checks the filter's
+slopes, the crusher's rate and levels, the output gain, the compressor and the pump, its click included.
 
 The drive page:
 

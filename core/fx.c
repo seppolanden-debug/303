@@ -707,8 +707,11 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
         if (mc.comp) out = compress(f, &mc, out, &gr_c); else f->comp_env = -120.f;
         if (mc.pump) {                                           /* the pump: down in 3 ms, back up over the rest */
             float ph = beat * mc.divs; ph -= floorf(ph);
-            float sh = ph < mc.fall ? ph / mc.fall : (1.f - ph) / (1.f - mc.fall);
-            if (ph >= mc.fall) sh *= sh;
+            float sh;
+            /* down along a smoothstep (no corner where it starts: a straight line in dB from the flat top ticked
+             * at full depth), back up as a square, flat again at the next beat */
+            if (ph < mc.fall) { float u = ph / mc.fall; sh = u * u * (3.f - 2.f * u); }
+            else { sh = (1.f - ph) / (1.f - mc.fall); sh *= sh; }
             float dd = mc.pump_db * sh;
             if (dd > duck) duck = dd;
             out *= expf(-dd * 0.115129255f);

@@ -133,6 +133,9 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
         acid1_render(&A, rbuf, REND_FRAMES);        /* this chunk's 303, meanwhile */
         if (on1 && fm1_cpu1_wait() < 0)             /* core 1 gave up (held from now on): here */
             strip_here();
+        A.fx.run = A.strip_run;                     /* the strip idle: the pump's clock for the chunk just made, */
+        A.fx.beat = A.strip_beat;                   /* which it works on next (acid1.h: strip_late) */
+        A.fx.beat_inc = A.strip_inc;
         for (i = 0; i < REND_FRAMES; i++) {
             int32_t s;
             if (fm_fabsf(fx_wet[i]) > 0.001f)           /* (-60 dB of the 303's 1.0) */
@@ -1138,6 +1141,7 @@ static void fm1_main(void)
     fx_init(&FX, (float)FS);                        /* the effects: as saved, by project_load (the guard below
                                                      * still turns a pedal off that the unit cannot carry) */
     A.strip = strip_cb;
+    A.strip_late = 1;                               /* the strip runs here a chunk later: the clock is ours to hand over */
     A.strip_state = &FX;
     plat_cpu2_set(1);                               /* the strip's core (the guards opened for its start, as X0X
                                                      * does); on failure, or a unit barred, one core */

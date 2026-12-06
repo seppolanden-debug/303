@@ -14,6 +14,7 @@ static void check(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "F
 static const v303_quality_t Q = { 1, 1, 1, 1, 8, 1 };
 
 static void strip_cb(void *st, fxp_t *p, float *buf, int n) { fx_process((fx_t *)st, p, buf, n); }
+static void noop_strip(void *st, fxp_t *p, float *buf, int n) { (void)st; (void)p; (void)buf; (void)n; }
 static void tap(acid1_t *a, int key, uint32_t *ms) { acid1_key(a, key, 1, *ms); acid1_key(a, key, 0, *ms + 40); *ms += 100; }
 static void press(acid1_t *a, int b, uint32_t *ms) { acid1_button(a, b, 1, *ms); acid1_button(a, b, 0, *ms + 30); *ms += 100; }
 static void fill(acid1_t *a, int p, int pitch)            /* pattern p: a note on every step */
@@ -553,6 +554,36 @@ int main(void)
         acid1_button(&A, BTN_MUTE, 0, ms + 100); ms += 200;
         acid1_render(&A, b, 64);
         check(!A.muted, "  let go: at once (no step to wait for)");
+    }
+
+    /* --- the pump's clock with the strip a block behind on another core (the FM-1, strip_late): acid1_render
+     *     leaves fx's alone, the host hands strip_* over with its strip idle, and each block's follows the last --- */
+    {
+        float b[64];
+        acid1_init(&A, SR, &Q); A.no_preview = 1; A.strip = noop_strip; A.strip_late = 1;
+        fill(&A, 0, 36);
+        press(&A, B_PLAY, &ms);
+        int untouched = 1, jumps = 0, runs = 0;
+        float prev = -1.f;
+        for (int blk = 0; blk < 3000; blk++) {
+            A.fx.beat = -7.f;                                 /* a mark: acid1_render must not write it */
+            acid1_render(&A, b, 64);
+            if (A.fx.beat != -7.f) untouched = 0;
+            if (A.strip_run) {
+                runs++;
+                if (prev >= 0.f && fabsf(A.strip_beat - prev - 64.f * A.strip_inc) > 1e-3f) jumps++;
+                prev = A.strip_beat;
+            }
+            A.fx.run = A.strip_run; A.fx.beat = A.strip_beat; A.fx.beat_inc = A.strip_inc;   /* the host's turn */
+        }
+        check(untouched && runs > 2900, "the strip a block behind (the FM-1): acid1_render leaves the pump's clock in fx alone");
+        check(jumps == 0, "  and the clock it hands over moves on by exactly a block each time (4.4 s, no jump)");
+        press(&A, B_PLAY, &ms);
+        A.strip_late = 0; A.strip = strip_cb;
+        static fx_t F2; fx_init(&F2, SR); A.strip_state = &F2;
+        press(&A, B_PLAY, &ms); acid1_render(&A, b, 64); acid1_render(&A, b, 64);   /* (the first step: the first block) */
+        check(A.fx.run && A.fx.beat == A.strip_beat && A.fx.beat > 0.f, "a strip run in the block (the browser): fx's clock set from it before the call");
+        press(&A, B_PLAY, &ms);
     }
 
     /* --- the tuning knob: on a grid of cents, back in place after the ends and a change of speed --- */
