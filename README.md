@@ -285,6 +285,20 @@ notes print the hot functions' sizes beside it: the voice's render 19.3 KB, the 
 whether one cache or two hold them matters. Run it once stopped and once with everything playing: the second
 shows what the other core's work does to the first.
 
+What it found (6 Dec 2026, b8d64b8, stopped, the strip at 34 % on the other core). The clock is 360 MHz: from
+3 KB to 24 KB of code a triple takes 16.7 ns, six instructions at one a cycle (the 320 MHz guess was wrong; the
+FPU's timings carry their loops' own cost, and TANH is 107 ns, DIV 15, IDIV 44). No cycle counter answered, so
+TIMER4 stays the reference. The cache in front of the flash holds between 32 and 48 KB, and its edge is a
+cliff: 24 KB of code runs at full speed, 48 KB at 285.7 ns a triple, 17 times slower (a loop past the cache
+misses every line, about 24 ns for each byte fetched again from the flash). Data read from the flash is the
+same: 47.1 ns a read up to 32 KB, 2,576 ns at 64 KB. Code in RAM is no faster than cached flash code (16.0
+against 16.9 ns a triple); it only cannot be pushed out. The pool and the RAM read alike, 49.9 ns a dependent
+read with the loop's own work, at every span from 1 to 128 KB: no data cache in the way, and nothing gained by
+moving the hall's lines or any other state between them. So hot code is the budget to watch: the voice's render
+(19.3 KB) and acid1_render (2.2 KB) on one core, the strip's fx_process (21.1 KB) on the other. Each fits; both
+together (over 40 KB) would not if the two cores share the cache. The 24 KB block kept full speed with the strip
+running on the other core, though a best of 12 can pick a quiet moment, so the playing run is still to come.
+
 The project saves itself (the SAVE light is lit while there are changes not yet saved; a tap on SAVE saves as
 soon as it may): 2 s after the last change, once the sequencer is stopped and the output has been quiet (below
 -60 dB) for 1 s. A flash erase stops the sound for about 40 ms, and a stopped sequencer is not silence: free
