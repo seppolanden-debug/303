@@ -8,7 +8,7 @@
 static const int PN[16] = { 33, 33, 33, 45, -1, 36, 40, 33, 33, 45, 43, -1, 40, 36, 33, 33 };
 static const int PA[16] = { 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1 };
 static const int PS[16] = { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 };
-#define NSHOT 35
+#define NSHOT 39
 static uint16_t img[NSHOT][SCR_H * SCR_W];
 
 static void strip_cb(void *st, fxp_t *p, float *buf, int n) { fx_process((fx_t *)st, p, buf, n); }
@@ -141,6 +141,17 @@ int main(int argc, char **argv)
     shoot(&A, t + 50300, 34);                                                    /* the gate, its playhead */
     A.running = 0;
     acid1_button(&A, BTN_MUTE, 0, t + 50400);
+    /* the bypass (ARP) and the resets (FX held, black keys) */
+    int bk0 = 0;
+    for (int k = 0; k < 27; k++) if (acid1_black_index(k) == FXK_PAGE) bk0 = k;
+    acid1_button(&A, BTN_BYPASS, 1, t + 51000); acid1_button(&A, BTN_BYPASS, 0, t + 51020);
+    shoot(&A, t + 51100, 35);                                                    /* ARP: the effects out */
+    fxpage(&A, 2, t + 51200); shoot(&A, t + 51300, 36);                          /* the delay page, bypassed */
+    acid1_button(&A, BTN_BYPASS, 1, t + 51400); acid1_button(&A, BTN_BYPASS, 0, t + 51420);
+    acid1_button(&A, BTN_FX, 1, t + 51500); shoot(&A, t + 51600, 37);           /* FX held: the pages, the resets */
+    acid1_key(&A, bk0, 1, t + 51700); acid1_key(&A, bk0, 0, t + 51710);
+    shoot(&A, t + 51800, 38);                                                    /* the first black key: DELAY RESET */
+    acid1_button(&A, BTN_FX, 0, t + 51900);
     FILE *f = fopen(argc > 1 ? argv[1] : "screens.ppm", "wb");
     if (!f) return 1;
     fprintf(f, "P6\n%d %d\n255\n", SCR_W * NSHOT + 8 * (NSHOT - 1), SCR_H);

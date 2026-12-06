@@ -355,9 +355,74 @@ int main(void)
         check(A.fx.rthrow_on == 1 && !A.fx.throw_on && A.p.square == sq, "LFO held on the hall page: the hall's throw, not the delay's");
         acid1_button(&A, BTN_WAVE, 0, ms + 300); ms += 400;
         check(A.fx.rthrow_on == 0, "  let go: it ends");
-        press(&A, B_ARP, &ms);
-        check(A.page == PAGE_HALL, "ARP: free (nothing)");
+        press(&A, BTN_BYPASS, &ms);
+        check(A.page == PAGE_HALL && A.fx.bypass, "ARP: the effects bypassed, the page unchanged");
+        press(&A, BTN_BYPASS, &ms);
         press(&A, BTN_HOME, &ms);
+    }
+
+    /* --- ARP: the bypass; FX held + black keys: this page back to its start, undo / redo, every effect back --- */
+    {
+        static fx_t F;
+        uint8_t bl[NB], kl[27];
+        int bk[NBK];
+        for (int k = 0; k < 27; k++) { int bi = acid1_black_index(k); if (bi >= 0 && bi < NBK) bk[bi] = k; }
+        acid1_init(&A, SR, &Q); A.no_preview = 1;
+        press(&A, BTN_BYPASS, &ms);
+        check(!A.fx.bypass, "ARP with no strip running: nothing");
+        fx_init(&F, SR); A.strip = strip_cb; A.strip_state = &F;
+        press(&A, BTN_BYPASS, &ms); acid1_leds(&A, ms, kl, bl);
+        check(A.fx.bypass && bl[BTN_BYPASS] == LED_FULL && A.page == 0, "ARP: the effects out, ARP lit, the page unchanged");
+        press(&A, BTN_BYPASS, &ms); acid1_leds(&A, ms, kl, bl);
+        check(!A.fx.bypass && bl[BTN_BYPASS] != LED_FULL, "ARP again: back in, its light out");
+        acid1_midi_msg(&A, (uint8_t)(0xB0 | A.mchan), 85, 127, ms);
+        int on = A.fx.bypass;
+        acid1_midi_msg(&A, (uint8_t)(0xB0 | A.mchan), 85, 0, ms);
+        check(on && !A.fx.bypass, "CC 85: 127 bypasses, 0 brings the effects back");
+        acid1_button(&A, BTN_FX, 1, ms); tap(&A, bk[FXK_UNDO], &ms); acid1_button(&A, BTN_FX, 0, ms); ms += 50;
+        check(A.tool == TOOL_FXNOUNDO, "FX held, the second black key with no reset yet: nothing to undo");
+        /* something on four pages */
+        A.fx.pedal = PEDAL_RAT; A.fx.k[FX_DRIVE] = .9f;
+        A.fx.sel[FXS_DTIME] = DLY_4; A.fx.k[FX_DSEND] = .8f; A.fx.k[FX_DFB] = .9f;
+        A.fx.sel[FXS_RSIZE] = REV_HALL; A.fx.k[FX_RDECAY] = .9f; A.fx.k[FX_OUT] = .7f;
+        float cut = A.kv[KN_CUTOFF]; pattern_t p0 = A.pat[0];
+        acid1_button(&A, BTN_FX, 1, ms); acid1_leds(&A, ms, kl, bl);
+        check(kl[bk[FXK_PAGE]] == LED_OFF && kl[bk[FXK_UNDO]] == LED_OFF && kl[bk[FXK_ALL]] != LED_OFF && kl[bk[BK_VARY]] == LED_OFF,
+              "FX held on the 303's page: of the black keys only the sixth lit (no effect page here, nothing to undo)");
+        tap(&A, bk[FXK_PAGE], &ms); acid1_button(&A, BTN_FX, 0, ms); ms += 50;
+        check(A.page == 0 && A.fx.pedal == PEDAL_RAT && A.fx.sel[FXS_DTIME] == DLY_4 && !A.fx_undo_ok,
+              "  the first black key there: nothing reset, no page opened");
+        acid1_button(&A, BTN_FX, 1, ms); tap(&A, acid1_white_key(2), &ms); tap(&A, bk[FXK_PAGE], &ms); acid1_leds(&A, ms, kl, bl);
+        acid1_button(&A, BTN_FX, 0, ms); ms += 50;
+        check(A.page == PAGE_DELAY && A.fx.sel[FXS_DTIME] == DLY_OFF && A.fx.k[FX_DSEND] == fx_default_k(FX_DSEND)
+              && A.fx.k[FX_DFB] == fx_default_k(FX_DFB), "FX held, white key 3, then the first black key: the delay page back to its start, its time off");
+        check(A.fx.pedal == PEDAL_RAT && A.fx.k[FX_DRIVE] == .9f && A.fx.sel[FXS_RSIZE] == REV_HALL && A.fx.k[FX_OUT] == .7f,
+              "  the other pages untouched");
+        check(A.tool == TOOL_FXPAGE && A.fx_tool_page == PAGE_DELAY && kl[bk[FXK_UNDO]] != LED_OFF, "  the top line says so, and the undo key lights");
+        acid1_button(&A, BTN_FX, 1, ms); tap(&A, bk[FXK_UNDO], &ms); acid1_button(&A, BTN_FX, 0, ms); ms += 50;
+        check(A.fx.sel[FXS_DTIME] == DLY_4 && A.fx.k[FX_DSEND] == .8f && A.fx.k[FX_DFB] == .9f && A.tool == TOOL_FXUNDO && A.page == PAGE_DELAY,
+              "FX held, the second black key: undone, the delay as it was");
+        acid1_button(&A, BTN_FX, 1, ms); tap(&A, bk[FXK_UNDO], &ms); acid1_button(&A, BTN_FX, 0, ms); ms += 50;
+        check(A.fx.sel[FXS_DTIME] == DLY_OFF && A.tool == TOOL_FXREDO, "  again: redone, back to its start");
+        acid1_button(&A, BTN_FX, 1, ms); tap(&A, bk[FXK_UNDO], &ms); acid1_button(&A, BTN_FX, 0, ms); ms += 50;
+        press(&A, BTN_BYPASS, &ms);
+        acid1_button(&A, BTN_FX, 1, ms); tap(&A, bk[FXK_ALL], &ms); acid1_button(&A, BTN_FX, 0, ms); ms += 50;
+        int all = A.fx.pedal == PEDAL_OFF;
+        for (int i = 0; i < NFX; i++) all &= A.fx.k[i] == fx_default_k(i);
+        for (int i = 0; i < NFXS; i++) all &= A.fx.sel[i] == 0;
+        check(all && A.tool == TOOL_FXALL, "FX held, the sixth black key: every effect knob back to its start, every page off");
+        check(A.fx.bypass && A.kv[KN_CUTOFF] == cut && !memcmp(&A.pat[0], &p0, sizeof p0) && A.page == PAGE_DELAY,
+              "  the bypass, the 303's knobs, the patterns and the page untouched");
+        acid1_button(&A, BTN_FX, 1, ms); tap(&A, bk[FXK_UNDO], &ms); acid1_button(&A, BTN_FX, 0, ms); ms += 50;
+        check(A.fx.pedal == PEDAL_RAT && A.fx.k[FX_DRIVE] == .9f && A.fx.sel[FXS_DTIME] == DLY_4 && A.fx.sel[FXS_RSIZE] == REV_HALL
+              && A.fx.k[FX_RDECAY] == .9f && A.fx.k[FX_OUT] == .7f, "  undo: all of it back");
+        acid1_fxset_t was; memcpy(was.k, A.fx.k, sizeof was.k);
+        acid1_button(&A, BTN_FX, 1, ms); tap(&A, bk[BK_VARY], &ms); tap(&A, bk[BK_ROTL], &ms); tap(&A, bk[BK_CHAIN], &ms);
+        acid1_button(&A, BTN_FX, 0, ms); ms += 50;
+        check(!memcmp(was.k, A.fx.k, sizeof was.k) && A.page == PAGE_DELAY && A.transpose == 0 && !A.chain_edit,
+              "FX held, the other black keys: nothing (no transpose, no chain)");
+        press(&A, BTN_BYPASS, &ms);
+        check(!A.fx.bypass, "ARP: the effects back in");
     }
 
     /* --- REC: step -> play-in -> free play -> step; free play sounds the keys over the pattern, writes nothing --- */

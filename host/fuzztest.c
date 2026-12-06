@@ -56,6 +56,14 @@ static void check_state(long ev, int mute_held)
     for (int r = 0; r < NFX; r++) if (!(a->fx.k[r] >= 0.f && a->fx.k[r] <= 1.f)) bad("an effect knob out of 0..1", ev);
     if (a->fx.pedal < 0 || a->fx.pedal >= NPEDAL) bad("pedal out of range", ev);
     for (int i = 1; i < NFXS; i++) if (a->fx.sel[i] < 0 || a->fx.sel[i] >= fx_nsel(i)) bad("a Select out of range", ev);
+    if (a->fx.bypass != 0 && a->fx.bypass != 1) bad("bypass not 0 or 1", ev);
+    if (a->fx.bypass && !a->strip) bad("bypassed without a strip", ev);
+    if (a->strip && !(F.byp >= 0.f && F.byp <= 1.f)) bad("the strip's bypass fade out of 0..1", ev);
+    if (a->fx_undo_ok) {                         /* the reset's undo: what it would put back is a setting the strip takes */
+        for (int r = 0; r < NFX; r++) if (!(a->fx_undo.k[r] >= 0.f && a->fx_undo.k[r] <= 1.f)) bad("an undo knob out of 0..1", ev);
+        if (a->fx_undo.pedal < 0 || a->fx_undo.pedal >= NPEDAL) bad("the undo's pedal out of range", ev);
+        for (int i = 1; i < NFXS; i++) if (a->fx_undo.sel[i] < 0 || a->fx_undo.sel[i] >= fx_nsel(i)) bad("an undo Select out of range", ev);
+    }
     if (!a->ext && !(a->bpm >= 40.f && a->bpm <= 300.f)) bad("tempo out of range on the internal clock", ev);
     if (!(a->bpm > 0.f && isfinite(a->bpm) && a->step_len > 0.f && isfinite(a->step_len))) bad("tempo not finite", ev);
     if (!(a->mute_g >= 0.f && a->mute_g <= 1.f)) bad("mute gain out of 0..1", ev);

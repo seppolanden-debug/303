@@ -39,6 +39,8 @@
  * Levels: the 303's 1.0 is taken as 0.3 V, so its loudest accents (3.1) reach the pedal at about 0.93 V.
  * With the pedal off, the trim at 0 dB and the tilt flat the strip is transparent (bar the delay and the FIR's
  * roll-off above ~19 kHz).
+ * The bypass (ARP) takes the inserts, the compressor and the pump out without touching a knob: the 303 goes straight
+ * to the output level and the limiter, and the delay and the hall stop taking more but ring on.
  *
  * The knobs, readouts and these helpers are all in this header so the instrument and the screen (built into the
  * FM-1 firmware too, where the strip does not run yet) need none of fx.c. */
@@ -69,6 +71,10 @@ typedef struct {
     float k[NFX];                     /* the knobs, 0..1 */
     int throw_on;                     /* the delay's send fully open while held (the instrument sets it) */
     int rthrow_on;                    /* the hall's, the same */
+    int bypass;                       /* the effects out (the instrument sets it; never saved): the pedal, the mixer, the
+                                         digital page, the compressor and the pump fade to the dry 303 over 10 ms; the
+                                         delay's and the hall's sends close, so their tails ring on (a throw still opens
+                                         them); the output level and the limiter stay */
     /* the sequencer, for the pump: beats at the block's start, beats a sample; run 0 when stopped */
     float beat, beat_inc; int run;
     /* readouts, written by fx_process */
@@ -81,18 +87,32 @@ typedef struct {
     int8_t scope[FX_SCOPE]; int scope_w;
 } fxp_t;
 
-static inline void fx_defaults(fxp_t *p)
+/* a knob's starting position (and where a reset puts it back) */
+static inline float fx_default_k(int i)
 {
     static const float D[NFX] = { 0.f, .5f, .5f, .35f, 1.f, .7f,     /* gain, tilt, drive, filter, blend, level */
                                   0.f, 0.f, .5f, .3f, .3f, .5f,      /* bits, rate, DJ filter, its resonance, mod rate, depth */
                                   0.f, .5f, .3f, .4f, 1.f, .5f,      /* comp, pump amount, attack, release, mix, output */
                                   .4f, .5f, .3f, .45f, .2f, .75f,    /* delay send, feedback, low cut, high cut, wow, level */
                                   .4f, .5f, .45f, .35f, .25f, .75f };   /* hall send, decay, low cut, high cut, pre-delay, level */
+    return i >= 0 && i < NFX ? D[i] : 0.f;
+}
+/* one strip page (fx.h's order: 0 drive .. 4 hall) back to its start: its six knobs, its Select off */
+static inline void fx_reset_page(fxp_t *p, int pg)
+{
+    if (pg < 0 || pg >= FX_PAGES) return;
+    for (int i = 6 * pg; i < 6 * pg + 6; i++) p->k[i] = fx_default_k(i);
+    if (pg == 0) p->pedal = PEDAL_OFF;
+    else p->sel[pg == 1 ? FXS_MOD : pg == 2 ? FXS_PUMP : pg == 3 ? FXS_DTIME : FXS_RSIZE] = 0;
+}
+static inline void fx_defaults(fxp_t *p)
+{
     p->pedal = PEDAL_OFF;
     for (int i = 0; i < NFXS; i++) p->sel[i] = 0;
-    for (int i = 0; i < NFX; i++) p->k[i] = D[i];
+    for (int i = 0; i < NFX; i++) p->k[i] = fx_default_k(i);
     p->m_rat = p->m_bx = p->m_gr = p->m_comp = p->m_pump = p->m_dly = p->m_rev = 0.f;
     p->throw_on = p->rthrow_on = 0;
+    p->bypass = 0;
     p->beat = p->beat_inc = 0.f; p->run = 0;
     for (int i = 0; i < FX_SCOPE; i++) p->scope[i] = 0;
     p->scope_w = 0;
@@ -168,6 +188,8 @@ static inline float fx_rlevel_db(float k) { return 36.f * k - 30.f; }           
 #error "FX_OS: 2 or 4"
 #endif
 #define FX_UPN ((FX_FIR + FX_OS - 1) / FX_OS)   /* taps a phase, at most */
+#define FX_LAT ((FX_FIR - 1) / FX_OS)          /* the oversampled part's delay, 1x samples (24 at 4x, 23 at 2x) */
+#define FX_BD_N 32                             /* the bypass's dry line (a power of two, past FX_LAT) */
 /* the RAT's clipping diodes from a table instead of Newton (fx.c): on by default at 2x (the FM-1) */
 #ifndef FX_DIODE_TABLE
 #define FX_DIODE_TABLE (FX_OS == 2)
@@ -224,6 +246,9 @@ typedef struct {
     /* limiter, meters, scope */
     float lim_g;
     int sc_n;
+    /* the bypass: how far out (0 in .. 1 out, 10 ms a way), and the 303 as it came in, so the dry lines up with the
+     * oversampled part's delay while that runs */
+    float byp, byp_st, bd[FX_BD_N]; uint32_t bd_w;
 } fx_t;
 
 void fx_init(fx_t *f, float sr);

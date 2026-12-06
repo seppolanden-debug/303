@@ -142,6 +142,35 @@ static void vary_into(acid1_t *a, const step_t *src, step_t *dst, float amount)
 }
 
 static void tool(acid1_t *a, int t, uint32_t now) { a->tool = t; a->tool_at = now; }
+
+/* the effects' settings (knobs and Selects), taken and put back: the undo of a reset swaps them, so undo pressed again
+ * is a redo and nothing is ever lost */
+static void fxset_take(const fxp_t *p, acid1_fxset_t *s)
+{
+    memcpy(s->k, p->k, sizeof s->k); s->pedal = p->pedal; memcpy(s->sel, p->sel, sizeof s->sel);
+}
+static void fxset_put(fxp_t *p, const acid1_fxset_t *s)
+{
+    memcpy(p->k, s->k, sizeof s->k); p->pedal = s->pedal; memcpy(p->sel, s->sel, sizeof s->sel);
+}
+/* BTN_FX held, a black key: this page back to its start (on an effect page), undo / redo, or every effect back to its
+ * start. The FM-1 saves 2 s after a change, so a slip would be kept at once: hence the undo. */
+static void fx_tool(acid1_t *a, int bi, uint32_t now)
+{
+    if (bi == FXK_PAGE || bi == FXK_ALL) {
+        int pg = acid1_fx_page(a->page);
+        if (bi == FXK_PAGE && pg < 0) return;            /* the 303's page or the settings: no effect page to reset */
+        fxset_take(&a->fx, &a->fx_undo); a->fx_undo_ok = 1; a->fx_undone = 0;
+        if (bi == FXK_PAGE) { fx_reset_page(&a->fx, pg); a->fx_tool_page = a->page; tool(a, TOOL_FXPAGE, now); }
+        else { for (int g = 0; g < FX_PAGES; g++) fx_reset_page(&a->fx, g); tool(a, TOOL_FXALL, now); }
+    } else if (bi == FXK_UNDO) {
+        if (!a->fx_undo_ok) { tool(a, TOOL_FXNOUNDO, now); return; }
+        acid1_fxset_t t;
+        fxset_take(&a->fx, &t); fxset_put(&a->fx, &a->fx_undo); a->fx_undo = t;
+        a->fx_undone = !a->fx_undone;
+        tool(a, a->fx_undone ? TOOL_FXUNDO : TOOL_FXREDO, now);
+    }
+}
 #define KEY_BASE 29               /* play-in mode: the lowest key (F3 on the panel) plays F1 */
 
 static float clampf(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
@@ -405,9 +434,11 @@ void acid1_key(acid1_t *a, int key, int down, uint32_t now)
         mnote_off(a, a->fp_pitch[key]);
         return;
     }
-    if (a->fxb_down) {                                    /* BTN_FX held: white keys 1-5 are the effect pages */
-        int s = acid1_step_of_key(key);
+    if (a->fxb_down) {                                    /* BTN_FX held: white keys 1-5 are the effect pages, the black
+                                                             keys the resets and their undo */
+        int s = acid1_step_of_key(key), bi = acid1_black_index(key);
         if (down && s >= 0 && s < ACID1_NFXP && a->strip) { a->page = a->fx_last = acid1_fx_order(s); a->focus = -1; }
+        if (down && bi >= 0 && a->strip) fx_tool(a, bi, now);
         if (down) a->fxb_used = 1;
         return;
     }
@@ -536,6 +567,9 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
         return;
     case BTN_HOME:                                        /* back to the 303's page */
         if (down) { a->page = 0; a->focus = -1; }
+        return;
+    case BTN_BYPASS:                                      /* the effects out, the next press back in */
+        if (down && a->strip) a->fx.bypass = !a->fx.bypass;
         return;
     case BTN_MUTE:                                        /* held: silent at once, on any page, or the gate last
                                                              picked from the first sample */
@@ -699,7 +733,7 @@ const acid1_cc_t acid1_cc_map[] = {
     { 24, -1, FX_DSEND, "DLY SEND" }, { 25, -1, FX_DFB, "DLY FDBK" }, { 28, -1, FX_DLEVEL, "DLY LEVEL" },
     { 91, -1, FX_RSEND, "HALL SEND" }, { 30, -1, FX_RDECAY, "HALL DECAY" }, { 31, -1, FX_RLEVEL, "HALL LEVEL" },
     { 70, -1, -1, "WAVE" }, { 23, -1, -1, "PEDAL" }, { 26, -1, -1, "THROW" }, { 29, -1, -1, "HALL THROW" },
-    { 27, -1, -1, "MUTE" } };
+    { 27, -1, -1, "MUTE" }, { 85, -1, -1, "FX BYPASS" } };
 const int acid1_cc_n = (int)(sizeof acid1_cc_map / sizeof acid1_cc_map[0]);
 
 static void mnote_drop(acid1_t *a, int i)
@@ -787,6 +821,7 @@ void acid1_midi_msg(acid1_t *a, uint8_t st, uint8_t d1, uint8_t d2, uint32_t now
                 else if (!a->mute_btn) { a->muted = 0; a->unmute_pending = 0; }
             }
             else if (c->cc == 23) a->fx.pedal = d2 >= 64 ? PEDAL_RAT : PEDAL_OFF;
+            else if (c->cc == 85) { if (a->strip) a->fx.bypass = d2 >= 64; }   /* the bypass, both ways */
             return;
         }
         return;
@@ -921,7 +956,10 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     for (int k = 0; k < 27; k++) {                        /* the black keys */
         int bi = acid1_black_index(k);
         if (bi < 0) continue;
-        if (a->mdown || a->fxb_down) key_led[k] = LED_OFF;
+        if (a->mdown) key_led[k] = LED_OFF;
+        else if (a->fxb_down)                             /* BTN_FX held: the resets, lit where they would act */
+            key_led[k] = !a->strip ? LED_OFF : bi == FXK_PAGE ? (acid1_fx_page(a->page) >= 0 ? LED_GLOW : LED_OFF)
+                       : bi == FXK_UNDO ? (a->fx_undo_ok ? LED_GLOW : LED_OFF) : bi == FXK_ALL ? LED_GLOW : LED_OFF;
         else if (a->pat_down) key_led[k] = bi == BK_CHAIN && a->chain_edit ? LED_FULL : bi < NBK ? LED_GLOW : LED_OFF;   /* the tools */
         else if (a->playin == 2) key_led[k] = (a->fp_down >> k) & 1u ? LED_FULL : LED_GLOW;   /* free play: a keyboard */
         else if (a->playin) key_led[k] = LED_BACK;        /* notes */
@@ -972,6 +1010,7 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     if (a->pat_down) btn_led[BTN_PAT] = LED_FULL;
     if (acid1_fx_index(a->page) >= 0 || a->fxb_down) btn_led[BTN_FX] = LED_FULL;   /* an effect page: FX lit */
     if (a->page == PAGE_SETTINGS) btn_led[BTN_MIDI] = LED_FULL;
+    if (a->fx.bypass) btn_led[BTN_BYPASS] = LED_FULL;     /* lit: the effects are out */
     if (a->fx.throw_on || a->fx.rthrow_on) btn_led[BTN_WAVE] = LED_FULL;
     if (a->mdown) btn_led[BTN_MIDI] = LED_FULL;
     if (!a->pat_down && a->next >= 0) btn_led[BTN_PAT] = blink_on ? LED_FULL : LED_OFF;   /* a pattern is queued */

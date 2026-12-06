@@ -418,6 +418,95 @@ int main(int argc, char **argv)
         printf("      the hall's cost on this machine: %.1f ns a sample (the strip idle: %.1f ns)\n", on - off, off);
     }
 
+    /* 7b. the bypass (ARP): the inserts, the compressor and the pump out, the 303 dry, in step, with no click; the
+     * delay's and the hall's tails ring on, they take nothing more but a throw; the output level and the limiter stay */
+    {
+        static fx_t fx; static fxp_t q; static float in[SR], b[SR], w[SR];
+        #define BPSET() do { fx_defaults(&q); fx_init(&fx, SR); } while (0)
+        #define BPRUN(x, n) do { for (int i = 0; i < (n); i += 64) fx_process(&fx, &q, (x) + i, (n) - i < 64 ? (n) - i : 64); } while (0)
+        /* the 303 itself, dry, as the input */
+        setup(&A, &F, 0); acid1_button(&A, B_PLAY, 1, 0); acid1_button(&A, B_PLAY, 0, 1); render(&A, in, SR);
+        /* everything on and hard: the RAT, the BX, the crusher, the DJ filter, the phaser, the compressor, the pump.
+         * Bypassed from the first sample (the fade is tested below), so the limiter never moved */
+        #define HARD(os) do { BPSET(); q.run = 1; q.beat_inc = 2.f / SR; \
+            if (os) { q.pedal = PEDAL_RAT; q.k[FX_DRIVE] = 1.f; q.k[FX_GAIN] = .7f; q.k[FX_TILT] = .8f; } \
+            q.k[FX_BITS] = .5f; q.k[FX_RATE] = .3f; q.k[FX_DJF] = .2f; q.k[FX_DJRES] = .6f; q.sel[FXS_MOD] = MOD_PHASER; \
+            q.k[FX_COMP] = .8f; q.sel[FXS_PUMP] = PUMP_4; q.k[FX_PUMPAMT] = 1.f; \
+            for (int i = 0; i < NFX; i++) fx.ks[i] = q.k[i]; } while (0)
+        for (int os = 1; os >= 0; os--) {
+            HARD(os); memcpy(w, in, sizeof w); BPRUN(w, SR);              /* the effects in */
+            HARD(os); q.bypass = 1; fx.byp = 1.f; memcpy(b, in, sizeof b); BPRUN(b, SR);   /* out */
+            int lat = os ? FX_LAT : 0;
+            float off = 0.f, dw = 0.f;
+            for (int i = lat; i < SR; i++) { off = fmaxf(off, fabsf(b[i] - in[i - lat])); dw = fmaxf(dw, fabsf(w[i] - in[i - lat])); }
+            CHECK(off == 0.f && dw > 0.5f, "bypassed%s: the 303 itself, %d samples late (the 4x part's delay), sample for sample "
+                  "(differs by %.1e; with the effects in, by %.2f)", os ? ", the RAT and the BX on" : ", no 4x part", lat, off, dw);
+            CHECK(q.m_rat == 0.f && q.m_bx == 0.f && q.m_comp == 0.f && q.m_pump == 0.f,
+                  "  its meters stay down: RAT %.2f, BX %.2f, compressor %.2f dB, pump %.2f dB", q.m_rat, q.m_bx, q.m_comp, q.m_pump);
+        }
+        #undef HARD
+        /* the 4x part's delay is FX_LAT: a tilt a hair off flat runs it, all but transparent; where does it line up? */
+        BPSET(); q.k[FX_TILT] = .503f; for (int i = 0; i < NFX; i++) fx.ks[i] = q.k[i];
+        memcpy(w, in, sizeof w); BPRUN(w, SR);
+        int best = -1; double be = 1e30;
+        for (int L = 0; L < 40; L++) { double e = 0; for (int i = SR / 10; i < SR; i++) { double d = w[i] - in[i - L]; e += d * d; } if (e < be) { be = e; best = L; } }
+        CHECK(best == FX_LAT, "the 4x part lines up %d samples late (FX_LAT %d): the dry is delayed by the same", best, FX_LAT);
+        /* no click: a 110 Hz sine through a DJ high-pass (wet: small and turned round), out at 0.25 s and in at 0.5 s */
+        BPSET(); q.k[FX_DJF] = .75f; for (int i = 0; i < NFX; i++) fx.ks[i] = q.k[i];
+        for (int i = 0; i < SR; i++) b[i] = sinf(6.2831853f * 110.f * (float)i / SR);
+        memcpy(in, b, sizeof in);
+        for (int i = 0; i < SR; i += 64) { q.bypass = i >= SR / 4 && i < SR / 2; fx_process(&fx, &q, b + i, SR - i < 64 ? SR - i : 64); }
+        float st = 0.f, tr = 0.f, hard = 0.f;
+        for (int i = 1; i < SR; i++) {
+            float dd = fabsf(b[i] - b[i - 1]);
+            int fade = (i >= SR / 4 && i < SR / 4 + SR / 50) || (i >= SR / 2 && i < SR / 2 + SR / 50);
+            if (fade) tr = fmaxf(tr, dd); else if (i > SR / 10) st = fmaxf(st, dd);
+        }
+        for (int i = SR / 4 - 2000; i < SR / 4; i++) hard = fmaxf(hard, fabsf(in[i] - b[i]));   /* a cut's jump, at worst */
+        CHECK(tr < 1.3f * st, "out and back in without a click: the largest step in the fades %.4f, in the sound %.4f "
+              "(a hard switch could jump %.2f)", tr, st, hard);
+        /* the tails ring on, the sends close, a throw still opens them: a 1/8 delay at 120 BPM, no feedback */
+        for (int r = 0; r < 2; r++) {
+            BPSET(); q.sel[FXS_DTIME] = DLY_8; q.k[FX_DSEND] = .5f; q.k[FX_DFB] = 0.f; q.k[FX_DWOW] = 0.f;
+            q.k[FX_DLOW] = 0.f; q.k[FX_DHIGH] = 0.f; q.beat_inc = 2.f / SR;
+            for (int i = 0; i < NFX; i++) fx.ks[i] = q.k[i];
+            memset(r ? b : w, 0, sizeof b);
+            float *x = r ? b : w;
+            for (int k = 0; k < 3; k++)                                  /* bursts at 0, 0.4 and 0.7 s */
+                for (int i = 0; i < SR / 20; i++) x[k == 0 ? i : k == 1 ? 2 * SR / 5 + i : 7 * SR / 10 + i] = 0.5f * sinf(6.2831853f * 1000.f * (float)i / SR);
+            for (int i = 0; i < SR; i += 64) {
+                if (r) { q.bypass = i >= SR / 10; q.throw_on = i >= 7 * SR / 10 && i < 3 * SR / 4; }
+                fx_process(&fx, &q, x + i, SR - i < 64 ? SR - i : 64);
+            }
+        }
+        double e1w = 0, e1b = 0, e2w = 0, e2b = 0, e3b = 0;                /* each burst's echo, 0.25 s after it */
+        for (int i = SR / 4; i < SR / 4 + SR / 20; i++) { e1w += (double)w[i] * w[i]; e1b += (double)b[i] * b[i]; }
+        for (int i = 13 * SR / 20; i < 7 * SR / 10; i++) { e2w += (double)w[i] * w[i]; e2b += (double)b[i] * b[i]; }
+        for (int i = 19 * SR / 20; i < SR; i++) e3b += (double)b[i] * b[i];
+        CHECK(fabs(10 * log10(e1b / e1w)) < 0.5 && 10 * log10(e2b / e2w + 1e-30) < -60.0 && 10 * log10(e3b / e1w) > -3.0,
+              "the delay bypassed after a note: its echo rings on (%+.2f dB); a note while bypassed sends none (%.0f dB); a throw "
+              "sends one (%+.1f dB)", 10 * log10(e1b / e1w), 10 * log10(e2b / e2w + 1e-30), 10 * log10(e3b / e1w));
+        /* the hall the same: a tail started before the bypass carries on */
+        for (int r = 0; r < 2; r++) {
+            BPSET(); q.sel[FXS_RSIZE] = REV_HALL; q.k[FX_RSEND] = 1.f; for (int i = 0; i < NFX; i++) fx.ks[i] = q.k[i];
+            float *x = r ? b : w;
+            memset(x, 0, sizeof b);
+            for (int i = 0; i < SR / 20; i++) x[i] = 0.5f * sinf(6.2831853f * 440.f * (float)i / SR);
+            for (int i = 0; i < SR; i += 64) { q.bypass = r && i >= SR / 10; fx_process(&fx, &q, x + i, SR - i < 64 ? SR - i : 64); }
+        }
+        double tw = 0, tb = 0;
+        for (int i = SR / 2; i < SR; i++) { tw += (double)w[i] * w[i]; tb += (double)b[i] * b[i]; }
+        CHECK(fabs(10 * log10(tb / tw)) < 0.5, "the hall bypassed mid-tail: the tail rings on (%+.2f dB)", 10 * log10(tb / tw));
+        /* the output level and the limiter stay: +12 dB and a hot input, bypassed, never past the ceiling */
+        BPSET(); q.k[FX_OUT] = 1.f; q.bypass = 1; for (int i = 0; i < NFX; i++) fx.ks[i] = q.k[i];
+        for (int i = 0; i < SR; i++) b[i] = 3.f * sinf(6.2831853f * 110.f * (float)i / SR);
+        BPRUN(b, SR);
+        float pk = 0.f; for (int i = 0; i < SR; i++) pk = fmaxf(pk, fabsf(b[i]));
+        CHECK(pk <= 3.4001f && q.m_gr > 10.f, "bypassed, output +12 dB: the limiter holds it at %.2f (%.1f dB down)", pk, q.m_gr);
+        #undef BPSET
+        #undef BPRUN
+    }
+
     /* 8. the cost */
     setup(&B, &F, 1); B.fx.pedal = PEDAL_RAT; B.fx.k[FX_DRIVE] = 1.f; B.fx.k[FX_GAIN] = .7f;
     acid1_button(&B, B_PLAY, 1, 0); acid1_button(&B, B_PLAY, 0, 1);

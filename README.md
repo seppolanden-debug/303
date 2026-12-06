@@ -71,12 +71,12 @@ rate), so the same code can be full-weight on a computer and lean on the FM-1.
 | PLAY | run / stop; held while turning a knob: tempo |
 | REC | step mode, then play-in mode (lit), then free play (a slow blink), then step mode again |
 | ENV / SEL | accent / slide: held, the steps pressed get that mark (see below) |
-| FX | the effect pages: a tap opens the one used last, each tap after that the next; held, white key 1-5: drive, digital, delay, hall, master |
+| FX | the effect pages: a tap opens the one used last, each tap after that the next; held, white key 1-5: drive, digital, delay, hall, master; held, a black key: the resets (see the effect pages) |
 | HOME | back to the 303's page |
 | EDIT | the mute, held, on any page; SELECT turned while it is held: a trance gate (see below) |
 | LFO | saw / square; on the settings page OSC START; on the delay and hall pages, held: that page's throw |
 | GLO | the settings page; held, a white key: the MIDI channel |
-| ARP | free |
+| ARP | bypass: every effect out, the next press back in (see the effect pages) |
 | SEQ | patterns: held, the white keys pick one of 16 (it starts after the current pattern's last step), copy one onto another (hold the first, press the second); a step held, then SEQ: the pattern ends there; SEQ held, OCT- / OCT+: a step shorter / longer |
 
 Patterns are 1 to 16 steps long; steps past the end keep their notes. A slide on the last step carries
@@ -132,6 +132,7 @@ channel (one on another channel is marked "ch n", in grey), and the knobs' label
 | CC 24, 25, 28; CC 26 | the delay's send, feedback, echo level; the throw (64 and up: held) |
 | CC 91, 30, 31; CC 29 | the hall's send, decay, level; its throw (64 and up: held) |
 | CC 27 | the mute (64 and up: muted) |
+| CC 85 | the bypass (64 and up: the effects out) |
 | CC 70 | wave: 0-63 saw, 64-127 square |
 | Pitch bend | +-2 semitones |
 | CC 120, 123; STOP | let go of any MIDI notes left hanging |
@@ -193,11 +194,12 @@ joins, the playing step lit, the play-in cursor), and the six sound knobs as met
 turned shown big for 1.5 s. Past half resonance an acid face of our own (spiral eyes, a wavy grin) glows in
 behind the roll, and it flashes on accented steps past 85 %. It renders in strips, so the device needs no full frame buffer. Text is
 Barlow Semi Condensed (SIL OFL 1.1, `assets/fonts/`), rendered by `tools/gen_font.py` into
-`core/scr_font.h`. `make screens` draws 28 states to `build/screens.ppm`.
+`core/scr_font.h`. `make screens` draws 39 states to `build/screens.ppm`.
 
 Lights: a rest is dark, a note glows, an accent is fully lit, a slide blinks; a chase light shows the
 playing step. Knobs are speed-sensitive and glide over about 10 ms; the knob speed (SELECT) sets how fine.
-Every button now has a job; what is left free is SEQ with the 8th to 11th black keys and GLO with the black keys.
+Every button now has a job; what is left free is SEQ with the 8th to 11th black keys, FX with all but the 1st, 2nd and
+6th black keys, and GLO with the black keys.
 
 ## Build and test
 
@@ -342,8 +344,8 @@ next, in the signal's order; held, white keys 1-5 jump to drive, digital, delay,
 and the screen lists the pages with what each is doing). HOME (H on the computer) goes back to the 303. Until
 5 Dec 2026 ENV, EDIT and ARP had a page each (EDIT twice the delay, three times the hall), FX was the accent and
 a held HOME the mute, on the 303's page only; the label printed on FX now says what it does, EDIT is free for a
-mute that works on every page, beside LFO's throw, and ARP is free. PLAY, the keys and the patterns work on
-every page.
+mute that works on every page, beside LFO's throw, and ARP was left free (since 6 Dec the bypass). PLAY, the keys and
+the patterns work on every page.
 
 | FM-1 control | Drive (FX + key 1) | Digital (key 2) | Delay (key 3) | Hall (key 4) | Master (key 5) |
 | --- | --- | --- | --- | --- | --- |
@@ -354,6 +356,25 @@ every page.
 | KNOB 2 | its FILTER | the DJ filter's resonance | high cut in the loop, 20 kHz-600 Hz | high cut in the tail, 20 kHz-600 Hz | release, 50-1200 ms |
 | KNOB 3 | blend with the dry 303 | modulation speed, 0.05-8 Hz | tape wow, to +-3 ms | pre-delay, 0-80 ms | parallel mix |
 | KNOB 4 | its VOLUME | modulation depth | the echoes' level, -30 to +6 dB | the hall's level, -30 to +6 dB | output, -12 to +12 dB |
+
+Bypass (ARP, B on the computer, CC 85) takes every effect out at once without touching a knob: the pedal,
+the mixer channel, the digital page, the compressor and the pump fade to the dry 303 over 10 ms, so it never
+clicks, and the delay and the hall close their sends but ring on (a throw still opens them, for a dub hit out
+of a dry line). The output level and the limiter stay in. While the 4x part runs, the dry is delayed by the
+same 24 samples (23 at the FM-1's 2x), so the fade has no comb. ARP is lit and the top line says FX OFF while
+the effects are out; the bypass is never saved. The level can jump either way, as with a real pedal's switch:
+with COMP fully up the loudest accents come back up to about 7 dB louder and the quietest notes up to 16 dB
+quieter. `build/fxtest` checks that the bypassed output is the 303 itself, sample for sample, behind the RAT,
+the BX, the crusher, the DJ filter, the phaser, the compressor and the pump; that the fade's largest step is
+no bigger than the sound's own; that the echoes and the hall's tail ring on, a note sends nothing and a throw
+does; and that the limiter still holds +12 dB of output.
+
+FX held, the black keys reset, in the places SEQ's tools have: the first puts the page on screen back to its
+start (its six knobs where they began, its Select off; nothing on the 303's page), the sixth does that to every
+effect page, and the second undoes the reset. Undo swaps, so pressing it again redoes. The 303's knobs, the
+patterns, the mute and the bypass stay as they are. The FM-1 saves the project 2 s after a change while
+stopped, so without the undo a slip would be kept at once. The black keys light where they would act, and the
+page list shows them along its foot.
 
 The delay comes after the digital page's effects and before the compressor, so the pump and the limiter
 take the echoes too. Its time is a share of the beat, from the sequencer's tempo or the MIDI clock's, and
@@ -423,7 +444,8 @@ the 303 through within -71 dB. `build/fxtest wav OUT.wav` plays the demo through
 ## Status
 
 Done: the voice, the instrument core, desktop tests, the browser version, the FM-1 build and its web installer, the
-channel strip (RAT and BX), the dub delay and the hall, in the browser and on the FM-1's second core. Next: the
+channel strip (RAT and BX), the dub delay and the hall, in the browser and on the FM-1's second core; the bypass
+and the effect resets. Next: the
 hall's cost measured on the FM-1, one install run from a Windows PC, the knob calibration against an Acidlab
 Bassline, the Boss BD-2 as a second pedal.
 

@@ -77,6 +77,7 @@ void fx_init(fx_t *f, float sr)
 #endif
     f->lim_g = 1.f;
     f->comp_env = -120.f;
+    f->byp_st = 1.f / (0.010f * sr);                            /* the bypass: 10 ms either way */
     hall_init(f);
 #if FX_DIODE_TABLE
     diode_table(f);
@@ -364,7 +365,7 @@ static void ycoefs(fx_t *f, const fxp_t *p, int n, ycoef_t *y)
 {
     const float *k = f->ks, sr = f->sr;
     int t = p->sel[FXS_DTIME];
-    float s_t = t == DLY_OFF ? 0.f : p->throw_on ? 1.f : k[FX_DSEND];
+    float s_t = t == DLY_OFF ? 0.f : p->throw_on ? 1.f : p->bypass ? 0.f : k[FX_DSEND];   /* bypassed: a throw only */
     float r_t = t == DLY_OFF ? 0.f : expf(fx_dlevel_db(k[FX_DLEVEL]) * 0.115129255f);
     /* silent and fed nothing for a whole line: nothing to do (the line holds only silence) */
     if (f->dl_idle <= 0 && s_t < 1e-4f && f->dl_send < 1e-4f) {
@@ -474,7 +475,7 @@ static void rcoefs(fx_t *f, const fxp_t *p, int n, rcoef_t *r)
 {
     const float *k = f->ks, sr = f->sr, hr = 0.5f * f->sr;
     int sz = p->sel[FXS_RSIZE];
-    float s_t = sz == REV_OFF ? 0.f : p->rthrow_on ? 1.f : k[FX_RSEND];
+    float s_t = sz == REV_OFF ? 0.f : p->rthrow_on ? 1.f : p->bypass ? 0.f : k[FX_RSEND];   /* bypassed: a throw only */
     float r_t = sz == REV_OFF ? 0.f : expf(fx_rlevel_db(k[FX_RLEVEL]) * 0.115129255f);
     /* silent and fed nothing for a whole journey through it: nothing to do */
     if (f->rv_idle <= 0 && s_t < 1e-4f && f->rv_send < 1e-4f) {
@@ -658,6 +659,8 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
     float pk_dly = 0.f, pk_rev = 0.f;
     float beat = p->beat;
     float rel = f->lim_rel;
+    float byp = f->byp;
+    const float byt = p->bypass ? 1.f : 0.f, bst = f->byp_st;
     /* the 4x part (the RAT, the mixer channel and the FIRs around them) only while it does something: the pedal
      * on, or the trim or the tilt off their neutral (where the channel is transparent). Off, the 303 goes straight
      * to the digital page's effects, 24 samples (0.5 ms) sooner; back on, the 4x part starts from silence, a
@@ -669,6 +672,8 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
     f->os_on = os_on;
     for (int i = 0; i < n; i++) {
       float out = 0.f;
+      const float x_in = buf[i];
+      f->bd[f->bd_w & (FX_BD_N - 1)] = x_in;                     /* the dry 303, for the bypass */
       if (!os_on) out = buf[i];
       else {
         /* up to 4x: the newest input first in the doubled ring */
@@ -702,8 +707,14 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
         }
       }
         out = digital(f, &dc, out);
+        if (byp > 0.f) {                         /* the bypass: the dry 303 in place of the inserts, in step with the
+                                                    4x part's delay while that runs (no comb as it fades) */
+            float dry = os_on ? f->bd[(f->bd_w - FX_LAT) & (FX_BD_N - 1)] : x_in;
+            out = byp >= 1.f ? dry : out + byp * (dry - out);
+        }
         if (yc.on) out = delay(f, &yc, out, &pk_dly);
         if (rc.on) out = hall(f, &rc, out, &pk_rev);
+        const float pre = out;                   /* before the compressor and the pump (the bypass skips them) */
         if (mc.comp) out = compress(f, &mc, out, &gr_c); else f->comp_env = -120.f;
         if (mc.pump) {                                           /* the pump: down in 3 ms, back up over the rest */
             float ph = beat * mc.divs; ph -= floorf(ph);
@@ -716,6 +727,7 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
             if (dd > duck) duck = dd;
             out *= expf(-dd * 0.115129255f);
         }
+        if (byp > 0.f) out = byp >= 1.f ? pre : out + byp * (pre - out);
         beat += p->beat_inc;
         out *= mc.out;
         /* the limiter: down at once to the ceiling, back up over ~80 ms */
@@ -730,7 +742,11 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
             p->scope[p->scope_w] = (int8_t)(s < 0.f ? s - 0.5f : s + 0.5f);
             p->scope_w = (p->scope_w + 1) % FX_SCOPE;
         }
+        f->bd_w++;
+        if (byp != byt) { byp += byp < byt ? bst : -bst; byp = byp < 0.f ? 0.f : byp > 1.f ? 1.f : byp; }
     }
+    f->byp = byp;
+    if (byp >= 1.f) pk_rat = pk_bx = gr_c = duck = 0.f;          /* bypassed: their meters fall (they run on, unheard) */
     /* meters: up at once, down over ~0.3 s */
     float fall = f->blk_fall;
     pk_rat /= RAIL;

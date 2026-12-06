@@ -46,7 +46,9 @@ enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
 #define BTN_MODE   B_REC          /* step mode -> play-in mode -> free play -> step mode */
 #define BTN_MIDI   B_GLO          /* tapped: the settings page and back; held: the white keys set the MIDI channel
                                       (1-16) and the screen shows what arrives */
-                                  /* (ARP: free) */
+#define BTN_BYPASS B_ARP          /* a press: the effects out, the next: back in (only where a host runs the strip):
+                                     the pedal, mixer, digital page, compressor and pump; the delay and the hall stop
+                                     taking more and ring on; the output level and the limiter stay. Never saved */
 #define PAGE_SETTINGS 4            /* a->page: the settings page (every host: it needs no strip) */
 #define PAGE_DELAY 5               /* a->page: the delay page (FX's third) */
 #define PAGE_HALL 6                /* a->page: the hall page (FX's fourth) */
@@ -74,6 +76,7 @@ enum { ST_NOTE = 1, ST_ACC = 2, ST_SLIDE = 4 };
 typedef struct { uint8_t flags; uint8_t pitch; } step_t;     /* pitch: MIDI note */
 typedef struct { step_t step[SEQ_STEPS]; uint8_t len; } pattern_t;  /* len: 1..16 steps */
 typedef struct { pattern_t p; int8_t idx; uint8_t edit; uint32_t at; } acid1_undo_t;   /* a pattern as it was */
+typedef struct { float k[NFX]; int pedal, sel[NFXS]; } acid1_fxset_t;   /* the effects' settings, for their undo */
 
 /* light levels for a key or button; LED_BLINK may be or-ed in */
 enum { LED_OFF = 0, LED_BACK = 1, LED_GLOW = 2, LED_FULL = 3, LED_BLINK = 0x80 };
@@ -113,6 +116,9 @@ typedef struct {
     int play_down, play_used;          /* PLAY held: a knob turned meanwhile nudges the tempo */
     int fxb_down, fxb_used;            /* BTN_FX held; a white key pressed meanwhile (no tap on release) */
     int fx_last;                       /* the effect page used last: BTN_FX from the 303's page opens it */
+    acid1_fxset_t fx_undo;             /* the effects as they were before the last reset (BTN_FX + black keys) */
+    int fx_undo_ok, fx_undone;         /* there is one; undo has swapped it in (so the next swap is a redo) */
+    int fx_tool_page;                  /* the page the last page reset was on (a->page's numbering), for the screen */
     /* the mute: the 303 silent before the strip (the delay's echoes and the hall ring on). BTN_MUTE held, on any
      * page, or CC 27; on at once, back on the next step (or now, if let go in a step's first third). SELECT turned
      * while BTN_MUTE is held: a trance gate (gate 1..NGATE-1) on the bar's grid in its place, until the mute ends;
@@ -188,9 +194,13 @@ typedef struct {
 
 enum { GEN_MINOR, GEN_PHRYGIAN, GEN_DORIAN, GEN_PENTA, GEN_BLUES, NGEN };
 enum { TOOL_NONE, TOOL_NEW, TOOL_UNDO, TOOL_NOUNDO, TOOL_VARY, TOOL_TRANSPOSE, TOOL_ROTL, TOOL_ROTR, TOOL_CLEAR,
-       TOOL_CHAIN };
+       TOOL_CHAIN, TOOL_FXPAGE, TOOL_FXALL, TOOL_FXUNDO, TOOL_FXREDO, TOOL_FXNOUNDO };
 /* BTN_PAT held, the black keys left to right: new line, undo, vary | rotate left, rotate right | clear, chain */
 enum { BK_NEW, BK_UNDO, BK_VARY, BK_ROTL, BK_ROTR, BK_CLEAR, BK_CHAIN, NBK };
+/* BTN_FX held, the same places: this page back to its start, undo (and again: redo), every effect back to its start */
+#define FXK_PAGE BK_NEW
+#define FXK_UNDO BK_UNDO
+#define FXK_ALL  BK_CLEAR
 extern const char *const acid1_scale_name[NGEN];
 /* the mute's trance gates, by SELECT while BTN_MUTE is held: 0 the plain mute, then sparse to dense */
 #define NGATE 10

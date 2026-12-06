@@ -147,6 +147,32 @@ const fxPage = (e, w) => {                    // FX (0) held, white key w + 1: t
   T = 9000; tapBtn(e, 0);
   check(e.status().page === 3, 'FX on the hall page: the master page next');
 }
+{ // Bypass (ARP, 8): the effects out, the 303 dry (24 samples late behind the 4x part); Effects held + black keys:
+  // the first resets this page, the second undoes, the sixth resets every effect (black keys 1, 3 and 13)
+  const { e } = await demo(48000, 4), ref = (await demo(48000, 4)).e;
+  const fk0 = ref.status().fk, held = (e, k) => { e.handle({ t: 'btn', l: 0, d: 1 }); e.handle({ t: 'key', k, d: 1 }); e.handle({ t: 'key', k, d: 0 }); e.handle({ t: 'btn', l: 0, d: 0 }); };
+  T = 7000; fxPage(e, 0); e.handle({ t: 'enc', r: 0, c: 1 }); e.handle({ t: 'fxk', i: 2, v: 1 }); e.handle({ t: 'fxk', i: 0, v: 0.6 });
+  const wet = new Float32Array(48000), dry = new Float32Array(48000);
+  e.render(wet); ref.render(dry);
+  T = 7100; tapBtn(e, 8);
+  let s = e.status();
+  check(s.leds[27 + 8] === 3 && s.page === 1, 'Bypass (8): its light on, the page unchanged');
+  const byp = new Float32Array(48000), dry2 = new Float32Array(48000);
+  e.render(byp); ref.render(dry2);
+  const d = [...dry.subarray(48000 - 24), ...dry2];          // the reference, 24 samples late
+  let off = 0, dw = 0;
+  for (let i = 24000; i < 48000; i++) { off = Math.max(off, Math.abs(byp[i] - d[i])); dw = Math.max(dw, Math.abs(wet[i] - dry[i])); }
+  check(off < 0.01 && dw > 0.5, `bypassed: the 303 as it is with no effects, 24 samples late (differs by ${off.toExponential(1)}; the RAT on, by ${dw.toFixed(2)})`);
+  T = 7200; held(e, 1); s = e.status();
+  check(s.fsel[0] === 0 && Math.abs(s.fk[2] - fk0[2]) < 1e-6 && Math.abs(s.fk[0] - fk0[0]) < 1e-6, 'Effects held, black key 1: the drive page back to its start, the pedal off');
+  T = 7300; held(e, 3); s = e.status();
+  check(s.fsel[0] === 1 && Math.abs(s.fk[2] - 1) < 1e-6, '  black key 2: undone, the RAT back');
+  T = 7400; held(e, 13); s = e.status();
+  check(s.fk.every((v, i) => Math.abs(v - fk0[i]) < 1e-6) && s.fsel.every(v => v === 0) && s.leds[27 + 8] === 3,
+        '  black key 6: every effect back to its start, still bypassed');
+  T = 7500; tapBtn(e, 8);
+  check(e.status().leds[27 + 8] !== 3, 'Bypass again: the effects back in, its light out');
+}
 const again = (await demo(48000, 4)).out;
 check(again.every((v, i) => v === out[i]), 'two renders of the demo are identical');
 if (fails) { console.log(fails + ' failed'); process.exit(1); }

@@ -184,6 +184,8 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
         <p><b>Hall.</b> A reverb after the delay, so the echoes go into it too. Knob speed picks the size: off, a room, or a hall. Accent is the send, Tuning the decay (how long the tail takes to fade, from 0.3 to 12 seconds), knob 1 a low cut on the way in (keep the bass out of it and the 303 stays tight), knob 2 a high cut in the tail, so it darkens as it fades, knob 3 a pre-delay of up to 80 ms before the hall answers, knob 4 the hall's level. It runs at half the sample rate, as the digital halls of the 1980s did. Hold Wave on this page for a throw into the hall. The compressor and the pump come after it, so the pump ducks the tail too. CC 91 is the send, CC 30 the decay, CC 31 the level, CC 29 the throw.</p>
         <p><b>Settings.</b> Tap Settings (GLO on the FM-1, G on the computer). Knob 1 is Character: at 0 the 303 as it was approved; turning it up makes the filter's pairs a little unequal and lets its control leak through, the B of the listening test at half way. Knob 4 is Vary: each time round the pattern plays with a few steps changed (up to 30 % of them), the pattern itself left as it is; at 0 it plays as written. Knob speed, Tuning and knobs 2 and 3 set what a new line gets: its scale, how many notes, slides and accents. Settings save with everything else.</p>
         <p><b>Master.</b> Accent is compression: one knob lowers the threshold and makes up the level, 4:1 with a soft knee; knobs 1 to 3 are attack, release and how much of the compressed sound is mixed in. Knob speed picks the pump's beat (every 1/4, 1/8 or 1/2 note, locked to the sequencer) and Tuning how deep it ducks, a sidechain with no kick. Knob 4 is the output level, before the limiter. The screen draws the whole chain, lit where something is on.</p>
+        <p><b>Bypass and reset.</b> Bypass (ARP on the FM-1, B on the computer) takes every effect out at once and leaves the knobs where they are: the pedal, the mixer channel, the digital page, the compressor and the pump fade out over 10 ms, so it never clicks. The delay and the hall stop taking anything new, but what is already in them rings on; a throw still sends into them. The output level and the limiter stay in, so nothing can clip. Press Bypass again and everything comes back. Its light is on and the top line says FX OFF while the effects are out; it is never saved, and CC 85 does the same from a sequencer (127 out, 0 in). The level can jump either way when you bypass, as with a real pedal's switch: drive and compression change the loudness.</p>
+        <p>Hold Effects and the black keys reset, in the places Pattern's tools have: the first puts the page you are on back to its start (its knobs where they began, its choice off), the sixth does that to every effect page, and the second undoes the reset. Undo swaps, so pressing it again redoes. Nothing else changes: the 303's knobs, the patterns, the mute and the bypass stay as they are. The FM-1 saves a couple of seconds after any change, which is why the undo is there.</p>
       </div>
     </div>
   </div>
@@ -199,6 +201,8 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
       <tr><td><kbd>A</kbd> <kbd>S</kbd></td><td>Accent and Slide: hold one and click steps to mark them; in play-in mode, hold while playing a note, or tap after it</td></tr>
       <tr><td><kbd>Z</kbd> <kbd>X</kbd></td><td>Octave down and up</td></tr>
       <tr><td><kbd>F</kbd></td><td>Effects: the page used last, then the next one; hold it and click white key 1 to 5 for drive, digital, delay, hall, master</td></tr>
+      <tr><td><kbd>F</kbd> + black key</td><td>Hold Effects and click a black key: the first resets the page you are on, the second undoes (again: redoes), the sixth resets every effect</td></tr>
+      <tr><td><kbd>B</kbd></td><td>Bypass: every effect out, press again for them back in (the delay and the hall ring on)</td></tr>
       <tr><td><kbd>G</kbd></td><td>Settings: Character on knob 1</td></tr>
       <tr><td>Wheel</td><td>Over a knob turns it; over a white key sets that step's pitch; over Play sets the tempo</td></tr>
     </table>
@@ -238,7 +242,8 @@ const BTNS = [
   { l: 10, n: 'Play', fm: 'PLAY', k: ' ' }, { l: 11, n: 'Mode', fm: 'REC', k: 'm' }, { l: 9, n: 'Pattern', fm: 'SEQ', k: 'p' }, { l: 3, n: 'Wave', fm: 'LFO', k: 'w' },
   { l: 4, n: 'Mute', fm: 'EDIT', k: 'Shift' }, { l: 6, n: 'Home', fm: 'HOME', k: 'h' }, { l: 0, n: 'Effects', fm: 'FX', k: 'f' },
   { l: 2, n: 'Accent', fm: 'ENV', k: 'a' }, { l: 1, n: 'Slide', fm: 'SCL', k: 's' },
-  { l: 12, n: 'Oct −', fm: 'OCT−', k: 'z' }, { l: 13, n: 'Oct +', fm: 'OCT+', k: 'x' }, { l: 5, n: 'Settings', fm: 'GLO', k: 'g' }];
+  { l: 12, n: 'Oct −', fm: 'OCT−', k: 'z' }, { l: 13, n: 'Oct +', fm: 'OCT+', k: 'x' }, { l: 5, n: 'Settings', fm: 'GLO', k: 'g' },
+  { l: 8, n: 'Bypass', fm: 'ARP', k: 'b' }];
 const B_PLAY = 10, KN_TUNING = 2;
 const DEMO_P = [33,33,33,45,36,36,40,33,33,45,43,36,40,36,33,33];
 const DEMO_N = [1,1,1,1,0,1,1,1,1,1,1,0,1,1,1,1], DEMO_A = [1,0,0,1,0,0,1,1,0,1,0,0,1,0,0,1], DEMO_S = [0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0];

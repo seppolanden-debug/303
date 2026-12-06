@@ -136,6 +136,28 @@ static void put_midi(char *b, const acid1_t *a)
 }
 
 static int tool_on(const acid1_t *a, uint32_t now) { return a->tool != TOOL_NONE && now - a->tool_at < 1200u; }
+static int fx_tool_on(const acid1_t *a, uint32_t now) { return tool_on(a, now) && a->tool >= TOOL_FXPAGE; }
+/* an effects reset or its undo, just used: what the top line says (b: room for the page's name) */
+static const char *fx_tool_text(const acid1_t *a, char *b)
+{
+    int pg = a->fx_tool_page;
+    const char *nm = pg == 1 ? "DRIVE" : pg == 2 ? "DIGITAL" : pg == 3 ? "MASTER" : pg == PAGE_DELAY ? "DELAY" : "HALL";
+    return a->tool == TOOL_FXPAGE ? (put_s(put_s(b, nm), " RESET"), b) : a->tool == TOOL_FXALL ? "ALL RESET"
+         : a->tool == TOOL_FXUNDO ? "UNDONE" : a->tool == TOOL_FXREDO ? "REDONE" : "NOTHING TO UNDO";
+}
+static void fx_tool_top(cv_t *c, const acid1_t *a)
+{
+    char b[24];
+    int x = text(c, 10, 6, &FONT_M, fx_tool_text(a, b), a->tool == TOOL_FXNOUNDO ? C_N3 : C_WHITE);
+    if (a->tool == TOOL_FXNOUNDO) return;
+    /* how to undo (or redo), as much of it as fits beside a page's name */
+    static const char *const H[2][3] = { { "undo: FX + 2nd black", "2nd black: undo", "" },
+                                         { "again: redo", "redo", "" } };
+    const char *const *h = H[a->tool == TOOL_FXUNDO];
+    int i = 0;
+    while (h[i][0] && x + 10 + text_w(&FONT_S, h[i]) > 230) i++;
+    if (h[i][0]) text_r(c, 230, 13, &FONT_S, h[i], C_N3);
+}
 
 /* the mute held, or its gate still running to the next step */
 static int mute_shown(const acid1_t *a) { return a->mute_btn || (a->muted && a->unmute_pending && a->gate > 0); }
@@ -159,6 +181,7 @@ static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
         }
         return;
     }
+    if (fx_tool_on(a, now)) { fx_tool_top(c, a); return; }   /* an effects reset or its undo just used */
     if (a->fxb_down && a->strip) {                        /* FX held: the white keys pick the page */
         text(c, 10, 6, &FONT_M, "EFFECTS", C_WHITE);
         text_r(c, 230, 11, &FONT_S, "a key: its page", C_N3);
@@ -261,7 +284,8 @@ static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
                 for (int k = 0; k < a->battery; k++) rect(c, bx + 2 + k * 5, by + 2, 4, 7, col);
                 if (a->battery == 0) rect(c, bx + 2, by + 2, 2, 7, col);              /* empty: a sliver, in amber */
             }
-        } else text_r(c, 230, 13, &FONT_S, b, C_N3);
+        } else if (a->fx.bypass && a->strip) text_r(c, 230, 13, &FONT_S, "FX OFF", C_ACC);   /* ARP: the effects out */
+        else text_r(c, 230, 13, &FONT_S, b, C_N3);
         return;
     }
     put_i(b, (int)(a->bpm + 0.5f));
@@ -272,10 +296,11 @@ static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
     if (a->next >= 0) put_i(put_s(e, ">"), a->next + 1);    /* a pattern queued */
     else if (a->chain_n >= 2) put_i(put_s(e, ">"), a->chain[(a->chain_i + 1) % a->chain_n] + 1);   /* a chain: what is next */
     const char *unit = a->ext ? "EXT" : "BPM";             /* EXT: on a MIDI clock */
-    const char *mode = a->muted ? "MUTE" : a->playin == 2 ? "FREE PLAY" : a->playin ? "PLAY-IN" : "STEP", *wave = a->p.square ? "SQUARE" : "SAW";
+    const int byp = a->fx.bypass && a->strip;            /* ARP: the effects out (the mute, if on, says more) */
+    const char *mode = a->muted ? "MUTE" : byp ? "FX OFF" : a->playin == 2 ? "FREE PLAY" : a->playin ? "PLAY-IN" : "STEP", *wave = a->p.square ? "SQUARE" : "SAW";
     /* everything if it fits; else shorter words, then no BPM label, then no wave (its button's light shows it) */
     for (int fit = 0; fit < 4; fit++) {
-        if (fit == 1) { mode = a->muted ? "MUTE" : a->playin == 2 ? "FREE" : a->playin ? "IN" : "STEP"; wave = a->p.square ? "SQR" : "SAW"; }
+        if (fit == 1) { mode = a->muted ? "MUTE" : byp ? "FX OFF" : a->playin == 2 ? "FREE" : a->playin ? "IN" : "STEP"; wave = a->p.square ? "SQR" : "SAW"; }
         if (fit == 2 && !a->ext) unit = "";
         if (fit == 3) wave = "";
         int w = 30 + text_w(&FONT_M, b) + 4 + text_w(&FONT_S, unit) + 10 + text_w(&FONT_M, pb)
@@ -285,7 +310,7 @@ static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
     int x = text(c, 30, 6, &FONT_M, b, C_WHITE) + 4;
     x = text(c, x, 13, &FONT_S, unit, a->ext ? C_SLIDE : C_N3);
     int mw = text_w(&FONT_S, mode);
-    text_r(c, 230, 13, &FONT_S, mode, a->muted ? C_ACC : a->playin == 2 ? C_SLIDE : a->playin ? C_NOTE : C_N3);
+    text_r(c, 230, 13, &FONT_S, mode, a->muted || byp ? C_ACC : a->playin == 2 ? C_SLIDE : a->playin ? C_NOTE : C_N3);
     int xp = text(c, x + 10, 6, &FONT_M, pb, a->next >= 0 ? C_ACC : a->chain_n >= 2 ? C_SLIDE : C_WHITE);
     if (*wave) text_c(c, (xp + 230 - mw) / 2, 13, &FONT_S, wave, a->p.square ? C_WHITE : C_N3);
 }
@@ -593,7 +618,7 @@ static void draw_fx_pick(cv_t *c, const acid1_t *a)
     const fxp_t *p = &a->fx;
     char b[8];
     for (int i = 0; i < ACID1_NFXP; i++) {
-        int y = 48 + i * 22, here = acid1_fx_order(i) == a->page;
+        int y = 44 + i * 20, here = acid1_fx_order(i) == a->page;
         const char *st = i == 0 ? fx_pedal_name(p->pedal) : i == 1 ? fx_mod_name(p->sel[FXS_MOD]) : i == 2 ? fx_dtime_name(p->sel[FXS_DTIME])
                        : i == 3 ? fx_rsize_name(p->sel[FXS_RSIZE]) : fx_pump_name(p->sel[FXS_PUMP]);
         if (here) rect(c, 8, y - 2, 224, 20, C_N1);
@@ -604,6 +629,8 @@ static void draw_fx_pick(cv_t *c, const acid1_t *a)
         int off = st[0] == 'O' && st[1] == 'F';           /* "OFF" */
         text_r(c, 226, y + 3, &FONT_XS, off ? "off" : st, off ? C_N2 : C_NOTE);
     }
+    /* the black keys, in the places SEQ's tools have: this page back to its start, undo, everything back */
+    text_c(c, SCR_W / 2, 146, &FONT_XS, "RESET UNDO - | - - | RESET ALL", C_N3);
 }
 
 static void draw_strip(cv_t *c, const acid1_t *a)
@@ -873,6 +900,7 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
     t = mix32(t, (uint32_t)(layer ? a->acc_down + 2 * a->slide_down + 1 : 0));
     t = mix32(t, (uint32_t)a->page); t = mix32(t, (uint32_t)a->fx.pedal); t = mix32(t, (uint32_t)a->cores);
     t = mix32(t, (uint32_t)(a->battery + 2)); t = mix32(t, (uint32_t)a->muted);
+    t = mix32(t, (uint32_t)(a->fx.bypass && a->strip)); t = mix32(t, (uint32_t)a->fx_tool_page);
     if (mute_shown(a)) { t = mix32(t, 0x6A7Eu + (uint32_t)a->gate); if (a->gate) t = mix32(t, (uint32_t)(acid1_gate_pos(a) * 7.f)); }
     t = mix32(t, (uint32_t)(a->fxb_down && a->strip));
     if (a->fxb_down && a->strip) {                        /* the chooser: the page and what each is doing */
