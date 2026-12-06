@@ -507,8 +507,8 @@ static void prof_frame(int first)
  *   cmd 1: version and cores; CPU, PK (the worst block since the last ask), FX, XR, G; then the profile since the
  *          last ask (each ask keeps the profiler on for 2.5 s; the first only starts it)
  *   cmd 2: what the FPU's operations cost, in ns (for the voice's next round; 5 Dec 2026)
- *   cmd 3: the chip: code from the flash in blocks of growing size, the same code in RAM, reads through the pool,
- *          the RAM and the flash, the CPU's clock (for the effects' next round; 5 Dec 2026)
+ *   (cmd 3, the chip test, timed the caches and memories on 5-6 Dec 2026 and went once it had answered: 48 KB of
+ *   test code moved the rest; what it found is in the README)
  * Frames that are not ours are left for ota_service (the installer's handshake). */
 #define DIAG_PROF_MS 2500u
 static uint32_t diag_prof_at;                       /* fm1_ms of the last ask; 0: none yet */
@@ -541,7 +541,7 @@ static char *put_t(char *p, float v)                /* one decimal: "12.3" */
 }
 static void diag_reply(uint8_t cmd, const char *t)
 {
-    static uint8_t m[720];
+    static uint8_t m[400];
     uint32_t n = 0;
     m[n++] = 0xF0;
     m[n++] = 0x7D;
@@ -672,166 +672,6 @@ static void diag_bench(void)
     *p = 0;
     diag_reply(0x12, t);
 }
-/* cmd 3: the chip. The AC79's caches and memories are not documented where we can read them, so they are timed:
- * - code: chains of xorshift steps (a triple of shift-and-xor, each waiting for the one before) run straight
- *   through from the flash, from 16 to 4096 triples: where the block outgrows the instruction cache, each pass
- *   fetches it from the flash again and the time a triple jumps. One block, entered part way through by a
- *   switch whose cases fall into each other (computed gotos came out as an empty function from this compiler);
- *   its bytes a triple are in the firmware build's notes.
- * - the same 64 triples copied to RAM (.ram_text), against the flash's, hot in the cache.
- * - reads, each address waiting on the read before (an opaque zero added in), 64 bytes apart, round and round
- *   spans of growing size: through the pool (the delay's line, read only), the RAM (read only) and the flash.
- * - the CPU's cycle counter against TIMER4: the clock, if the counter runs.
- * Each figure is the fastest of 12 runs, each under a millisecond, so most runs fall between the audio's
- * interrupts (one making a run longer is thrown away). The main loop waits meanwhile (about a second: the screen
- * stands still); the audio and core 1 go on, so a run while playing shows what the effects leave the rest. */
-#define CX1 x ^= x << 13; x ^= x >> 17; x ^= x << 5;
-#define CX4 CX1 CX1 CX1 CX1
-#define CX16 CX4 CX4 CX4 CX4
-#define CX64 CX16 CX16 CX16 CX16
-#define CX256 CX64 CX64 CX64 CX64
-#define CHIP_RUNS 12u
-#define CHIP_NE 8
-static volatile uint32_t chip_zero, chip_sink = 0x9E3779B9u;
-static const uint16_t CHIP_U[CHIP_NE] = { 4096, 2048, 1024, 512, 256, 64, 16, 0 };   /* triples from each to the end */
-static __attribute__((noinline)) uint32_t chip_code(uint32_t x, uint32_t e)
-{
-    switch (e) {                                    /* each case falls into the next */
-    case 0: CX256 CX256 CX256 CX256 CX256 CX256 CX256 CX256
-    case 1: CX256 CX256 CX256 CX256
-    case 2: CX256 CX256
-    case 3: CX256
-    case 4: CX64 CX64 CX64
-    case 5: CX16 CX16 CX16
-    case 6: CX16
-    default: break;
-    }
-    return x;
-}
-static RAMFN uint32_t chip_ram_code(uint32_t x) { CX64 return x; }
-static __attribute__((noinline)) uint32_t chip_reads(const uint8_t *b, uint32_t span, uint32_t n, uint32_t z)
-{
-    uint32_t off = 0, v = 0;
-    while (n--) {
-        v = fm1_read32(b + off + (v & z));
-        off += 64u;
-        if (off >= span)
-            off = 0;
-    }
-    return v;
-}
-static uint32_t chip_time_code(uint32_t e, uint32_t reps)
-{
-    uint32_t best = 0xFFFFFFFFu, r, i, t, x = chip_sink | 1u;
-    for (r = 0; r < CHIP_RUNS; r++) {
-        t = fm1_ticks();
-        for (i = 0; i < reps; i++)
-            x = chip_code(x, e);
-        t = fm1_ticks() - t;
-        if (t < best)
-            best = t;
-    }
-    chip_sink = x;
-    return best;
-}
-static float chip_read_ns(const uint8_t *b, uint32_t span)   /* ns a read, 2048 reads a run */
-{
-    uint32_t best = 0xFFFFFFFFu, r, t, z = chip_zero;
-    chip_sink = chip_reads(b, span, 256u, z);       /* the span once, before the runs */
-    for (r = 0; r < CHIP_RUNS; r++) {
-        t = fm1_ticks();
-        chip_sink = chip_reads(b, span, 2048u, z);
-        t = fm1_ticks() - t;
-        if (t < best)
-            best = t;
-    }
-    return (float)best * (1000.f / (float)FM1_TICKS_PER_US) / 2048.f;
-}
-static char *chip_span(char *p, const char *name, const uint8_t *b, const uint16_t *kb, uint32_t n)
-{
-    uint32_t i;
-    p = put_s(p, name);
-    p = put_s(p, " KB:NS");
-    for (i = 0; i < n; i++) {
-        *p++ = ' ';
-        p = put_u(p, kb[i]);
-        *p++ = ':';
-        p = put_t(p, chip_read_ns(b, (uint32_t)kb[i] * 1024u));
-        fm1_wdt_feed();
-    }
-    *p++ = '\n';
-    return p;
-}
-static void diag_chip(void)
-{
-    static char t[640];
-    static const uint16_t POOL_KB[8] = { 1, 2, 4, 8, 16, 32, 64, 128 }, RAM_KB[4] = { 1, 4, 16, 64 };
-    static const uint16_t FLASH_KB[5] = { 1, 4, 16, 32, 64 };
-    const uint8_t *code = (const uint8_t *)(uintptr_t)((uint32_t)(uintptr_t)&chip_code & ~63u);
-    uint32_t ticks[CHIP_NE], reps[CHIP_NE], i, nf, c0, t0, dc, dt;
-    char *p = t;
-    p = put_s(p, "CHIP ");
-    p = put_s(p, ACID1_VERSION);
-    p = put_s(p, A.running ? " PLAYING FX " : " STOPPED FX ");
-    p = put_u(p, audio_fx_pct);
-    p = put_s(p, " (NS; 360 MHZ: X 0.36 = CYCLES)\nCLOCK ");
-    c0 = fm1_perf_cycles();                         /* the cycle counter, if it runs, against TIMER4 */
-    t0 = fm1_ticks();
-    while ((uint32_t)(fm1_ticks() - t0) < 2400u)    /* 100 us */
-        ;
-    dc = fm1_perf_cycles() - c0;
-    dt = fm1_ticks() - t0;
-    if (dc && dt) { p = put_u(p, (dc * 24u + dt / 2u) / dt); p = put_s(p, " MHZ\n"); }
-    else p = put_s(p, "? (NO CYCLE COUNTER)\n");
-    for (i = 0; i < CHIP_NE; i++) {
-        reps[i] = CHIP_U[i] >= 16u ? 4096u / CHIP_U[i] : 256u;
-        ticks[i] = chip_time_code(i, reps[i]);
-        fm1_wdt_feed();
-    }
-    {   /* ns a triple, less the calls' own time (the empty entry's) */
-        float call = (float)ticks[CHIP_NE - 1] / (float)reps[CHIP_NE - 1];
-        p = put_s(p, "CODE TRIPLES:NS A TRIPLE");
-        for (i = 0; i + 1u < CHIP_NE; i++) {
-            float tk = (float)ticks[i] - call * (float)reps[i];
-            *p++ = ' ';
-            p = put_u(p, CHIP_U[i]);
-            *p++ = ':';
-            p = put_t(p, (tk > 0.f ? tk : 0.f) * (1000.f / (float)FM1_TICKS_PER_US) / (float)(reps[i] * CHIP_U[i]));
-        }
-        *p++ = '\n';
-        nf = 0;                                     /* the flash spans from the block on that end before _etext */
-        while (nf < 5u && code + (uint32_t)FLASH_KB[nf] * 1024u <= (const uint8_t *)(const void *)_etext)
-            nf++;
-    }
-    {   /* the same 64 triples in RAM and in the flash, 64 calls a run, hot */
-        uint32_t (*ram)(uint32_t) = FL_FAR(chip_ram_code), best = 0xFFFFFFFFu, r, k, tt, x = chip_sink | 1u;
-        for (r = 0; r < CHIP_RUNS; r++) {
-            tt = fm1_ticks();
-            for (k = 0; k < 64u; k++)
-                x = ram(x);
-            tt = fm1_ticks() - tt;
-            if (tt < best)
-                best = tt;
-        }
-        chip_sink = x;
-        p = put_s(p, "64 TRIPLES, NS A TRIPLE: RAM ");
-        p = put_t(p, ((float)best - 64.f * (float)ticks[CHIP_NE - 1] / (float)reps[CHIP_NE - 1]) * (1000.f / (float)FM1_TICKS_PER_US) / 4096.f);
-        p = put_s(p, " FLASH ");
-        p = put_t(p, ((float)ticks[5] - (float)reps[5] * (float)ticks[CHIP_NE - 1] / (float)reps[CHIP_NE - 1]) * (1000.f / (float)FM1_TICKS_PER_US) / 4096.f);
-        *p++ = '\n';
-    }
-    p = chip_span(p, "READS POOL", (const uint8_t *)(const void *)FX.dl, POOL_KB, 8u);
-    p = chip_span(p, "RAM", (const uint8_t *)(const void *)_data_start, RAM_KB, 4u);   /* the RAM region's start */
-    p = chip_span(p, "FLASH", code, FLASH_KB, nf);
-    p = put_s(p, "TICKS");
-    for (i = 0; i < CHIP_NE; i++) {
-        *p++ = ' ';
-        p = put_u(p, ticks[i]);
-    }
-    *p++ = '\n';
-    *p = 0;
-    diag_reply(0x13, t);
-}
 static void diag_service(void)
 {
     const uint8_t *f;
@@ -845,8 +685,6 @@ static void diag_service(void)
         diag_status();
     else if (cmd == 2u)
         diag_bench();
-    else if (cmd == 3u)
-        diag_chip();
 }
 
 /* ------------------------------------------------------------ the project --- */

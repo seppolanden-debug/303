@@ -23,8 +23,6 @@
 
 static inline uint32_t fm1_perf_cycles(void) { return FM1_C0_TL_CKCNTL; }
 
-/* a 32-bit read the compiler must make, at any address (the chip test's chained reads: acid1_main.c) */
-static inline uint32_t fm1_read32(const void *p) { return *(const volatile uint32_t *)p; }
 
 /* the cycle counter moves: two reads 100 us apart differ */
 static inline int fm1_perf_cycles_run(void)

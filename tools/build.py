@@ -293,30 +293,11 @@ def check(img, syms, dis, rt):
     bss = sym("_bss_end") - 0x01C08000
     pool = sym("_pool_end") - sym("_pool_start")
     notes.append(f"image {len(img)} B; RAM .data+.bss {bss} B of 98304; pool {pool} B of {0x54000}")
-    # the chip test's code block (acid1_main.c, diag_chip): how the compiler wrote a triple of shift-and-xor, so
-    # its time on the chip turns into cycles; and the hot paths' sizes, against the instruction cache it finds
-    dis_lines = [mm for mm in (LINE.match(ln) for ln in dis.splitlines()) if mm]
-
+    # the hot paths' sizes: the cache in front of the flash holds 32-48 KB (the chip test, 6 Dec 2026), and code
+    # that outgrows it runs 17 times slower, so these are the budget to watch
     def fn_at(name):                              # from the symbol table: (address, size), or None
         mm = re.search(r"^([0-9a-f]+)\s.*\sF\s+\S+\s+([0-9a-f]+)\s+" + re.escape(name) + r"$", syms, re.M)
         return (int(mm.group(1), 16), int(mm.group(2), 16)) if mm else None
-
-    def fn_lines(name):
-        at = fn_at(name)
-        return [mm for mm in dis_lines if at[0] <= int(mm.group(1), 16) < at[0] + at[1]] if at else []
-    if not fn_at("chip_code"):
-        notes.append("chip_code not in the symbols: " + "; ".join(ln.strip() for ln in syms.splitlines() if "chip" in ln)[:300])
-    cc = fn_lines("chip_code")
-    if cc:
-        ops = {}
-        for mm in cc:
-            op = mm.group(3).split()[0] if mm.group(3).split() else "?"
-            ops[op] = ops.get(op, 0) + 1
-        top = ", ".join(f"{k} {v}" for k, v in sorted(ops.items(), key=lambda kv: -kv[1])[:4])
-        nb = fn_at("chip_code")[1]
-        notes.append(f"chip_code: {len(cc)} insns, {nb} B ({len(cc) / 4096:.2f} insns a triple; {top})")
-        mid = len(cc) // 2 if len(cc) > 200 else 0      # a short one (the compiler folded it): all of it
-        notes.append("  " + " | ".join(re.sub(r"\s+", " ", mm.group(3)) for mm in cc[mid:mid + (8 if mid else 40)]))
     sizes = []
     for name in ("v303_render", "render_body", "fx_process", "hall_half", "hall", "acid1_render", "mute_apply", "audio_isr"):
         at = fn_at(name)

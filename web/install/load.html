@@ -42,14 +42,12 @@
     <button id="connect" class="main">Connect</button>
     <button id="measure" disabled>Start measuring</button>
     <button id="fpu" disabled>Test the FPU</button>
-    <button id="chip" disabled>Test the chip</button>
     <button id="copy" disabled>Copy for Claude</button>
   </div>
   <div id="state">Not connected.</div>
   <p class="note">Start a pattern on the FM-1 with the sound you want to measure, then press Start measuring. Every
     half second the FM-1 sends its numbers; the average builds up below. The measuring costs the FM-1 about 5 %,
-    shown as PROFILER. Test the chip times how the FM-1's chip runs code and reads its memories, for the next round
-    of speed-ups: run it once stopped and once with everything playing, and copy both.</p>
+    shown as PROFILER.</p>
 
   <div class="big">
     <div><b id="cpu">-</b><span>CPU %</span></div>
@@ -67,7 +65,7 @@
 const $ = (id) => document.getElementById(id);
 const NAMES = { ENV: "Envelopes, VCA", CTL: "Control rate", OSC: "Oscillator", LAD: "Ladder (Newton)", SAT: "Saturation",
                 FIR: "Decimator FIR", OUT: "Output stage", VOICE: "303 voice", REST: "Rest of audio", PROF: "Profiler" };
-let access = null, dev = null, running = false, readings = [], last = null, fpu = "", chip = "";
+let access = null, dev = null, running = false, readings = [], last = null, fpu = "";
 
 function state(text, cls) { const s = $("state"); s.textContent = text; s.className = cls || ""; }
 
@@ -88,7 +86,7 @@ function show() {
       r.innerHTML = `<td>${NAMES[k]}</td><td class="n">${avg.prof[k].toFixed(1)}</td>`;
     }
   }
-  $("out").textContent = report(last, avg, fpu, chip);
+  $("out").textContent = report(last, avg, fpu);
   $("copy").disabled = !last;
 }
 
@@ -107,7 +105,7 @@ $("connect").onclick = async () => {
   }
   last = dev.status;
   state(`Connected: ACID-1 ${last.version} on "${dev.name}", ${last.cores} core${last.cores > 1 ? "s" : ""}.`, "ok");
-  $("measure").disabled = $("fpu").disabled = $("chip").disabled = false;
+  $("measure").disabled = $("fpu").disabled = false;
   show();
 };
 
@@ -116,7 +114,7 @@ $("measure").onclick = async () => {
   running = true;
   readings = [];
   $("measure").textContent = "Stop measuring";
-  $("fpu").disabled = $("chip").disabled = true;
+  $("fpu").disabled = true;
   state("Measuring. The first reading only starts the profile.", "ok");
   const ok = await poll(dev.link, (s) => {
     if (!s) return;
@@ -127,7 +125,7 @@ $("measure").onclick = async () => {
   }, () => !running);
   running = false;
   $("measure").textContent = "Start measuring";
-  $("fpu").disabled = $("chip").disabled = false;
+  $("fpu").disabled = false;
   if (!ok) state("The FM-1 went away (unplugged?). Press Connect.", "bad");
   else state(`Stopped after ${readings.length} readings.`, "ok");
 };
@@ -139,17 +137,6 @@ $("fpu").onclick = async () => {
   fpu = r ? r.text : "";
   state(r ? "FPU tested." : "No answer to the FPU test.", r ? "ok" : "bad");
   $("fpu").disabled = false;
-  show();
-};
-
-$("chip").onclick = async () => {
-  $("chip").disabled = $("measure").disabled = true;
-  state("Testing the chip (about a second; the FM-1's screen stands still meanwhile)...");
-  const r = await dev.link.ask(ASK_CHIP, 0x13, 8000);
-  chip = r ? r.text : "";
-  state(r ? "Chip tested. Try it once stopped and once with everything playing." : "No answer to the chip test (an older build?).",
-        r ? "ok" : "bad");
-  $("chip").disabled = $("measure").disabled = false;
   show();
 };
 

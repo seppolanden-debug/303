@@ -23,9 +23,7 @@ function access(inNames, outNames, devIn, devOut, answers) {
       sent.push(n);
       if (n !== devOut || bytes[0] !== 0xF0 || bytes[1] !== 0x7D) return;
       const target = ins.find((i) => i.name === devIn);
-      const text = bytes[4] === 2 ? "FPU NS EACH\nADD 8.3 MUL 8.3 DIV 33.4\n"
-                 : bytes[4] === 3 ? "CHIP 0.1-dev 1234567 STOPPED FX 4 (NS)\nCLOCK 320 MHZ\nREADS POOL KB:NS 1:9.4 128:9.6\n"
-                 : answers[Math.min(k++, answers.length - 1)];
+      const text = bytes[4] === 2 ? "FPU NS EACH\nADD 8.3 MUL 8.3 DIV 33.4\n" : answers[Math.min(k++, answers.length - 1)];
       setTimeout(() => target.onmidimessage && target.onmidimessage({ data: Uint8Array.from(reply(0x10 + bytes[4], text)) }), 5);
     } }));
   return { a: { inputs, outputs }, sent };
@@ -52,11 +50,9 @@ function access(inNames, outNames, devIn, devOut, answers) {
   check(avg && avg.n === r.filter((s) => s.prof).length && Math.abs(avg.prof.LAD - 20.4) < 1e-9, "polling: the average of the readings with a profile");
   const f = await d.link.ask(L.ASK_FPU, 0x12, 500);
   check(f && /DIV 33.4/.test(f.text), "the FPU test answers");
-  const c = await d.link.ask(L.ASK_CHIP, 0x13, 500);
-  check(c && /CLOCK 320 MHZ/.test(c.text), "the chip test answers");
-  const text = L.report(r[r.length - 1], avg, f.text, c.text);
+  const text = L.report(r[r.length - 1], avg, f.text);
   check(/Ladder|LAD 20.4/.test(text) && /about 53.0 %/.test(text) && /DIV 33.4/.test(text), "the report: averages, the load without the profiler, the FPU");
-  check(/\nCLOCK 320 MHZ\nREADS POOL KB:NS 1:9.4 128:9.6$/.test(text), "  and the chip, its lines kept");
+  check(L.ASK_CHIP === undefined, "  no chip test any more (it answered, 6 Dec 2026)");
 }
 {   // a generic port name: only the deep search finds it
   const { a } = access(["USB Audio Device"], ["USB Audio Device"], "USB Audio Device", "USB Audio Device", [STATUS0]);
