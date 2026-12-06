@@ -170,7 +170,7 @@ static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
         int x = text(c, 10, 6, &FONT_M, a->gate ? "GATE" : "MUTE", C_ACC);
         if (!a->gate) { text_r(c, 230, 11, &FONT_S, "SELECT: gates", C_N3); return; }
         text(c, x + 10, 6, &FONT_M, acid1_gate_name[a->gate], C_WHITE);
-        put_i(put_s(put_i(b, a->gate), "/"), NGATE - 1);
+        put_i(put_s(put_i(b, acid1_gate_rank(a->gate)), "/"), NGATE - 1);   /* where it sits on SELECT */
         text_r(c, 230, 11, &FONT_S, b, C_N3);
         const int X0 = 10, W = 2, N = 112;                /* 16 steps of 7 columns, 2 px each */
         float pos = acid1_gate_pos(a);

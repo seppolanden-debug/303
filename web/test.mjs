@@ -112,9 +112,9 @@ const fxPage = (e, w) => {                    // FX (0) held, white key w + 1: t
 { // the mute's gate: Mute held, Select turned; the 303 comes and goes on the grid, the hall fills the gaps
   const { e } = await demo(48000, 4);
   T = 7000; e.handle({ t: 'btn', l: 4, d: 1 });
-  for (let i = 0; i < 2; i++) e.handle({ t: 'enc', r: 0, c: 1 });   // 1/2, then 1/4
+  for (let i = 0; i < 2; i++) e.handle({ t: 'enc', r: 0, c: 1 });   // the trance pattern, then 1/16
   let s = e.status();
-  check(s.mute === 1 && s.gate === 2 && s.page === 0, `Mute held, Select twice: the 1/4 gate (${s.gate}), on the 303's page`);
+  check(s.mute === 1 && s.gate === 8 && s.page === 0, `Mute held, Select twice: the 1/16 gate (${s.gate}), on the 303's page`);
   const o = new Float32Array(48000); e.render(o);
   let pk = 0; for (const v of o) pk = Math.max(pk, Math.abs(v));
   check(o.every(Number.isFinite) && pk > 0.05, `gated: still sounding in its open parts (peak ${pk.toFixed(2)})`);
@@ -123,7 +123,7 @@ const fxPage = (e, w) => {                    // FX (0) held, white key w + 1: t
   s = e.status();
   check(s.mute === 0, 'Mute let go: the gate ends on the next step');
   T = 7600; e.handle({ t: 'btn', l: 4, d: 1 }); s = e.status();
-  check(s.gate === 2, '  pressed again: the same gate');
+  check(s.gate === 8, '  pressed again: the same gate');
   T = 7700; e.handle({ t: 'btn', l: 4, d: 0 });
 }
 { // the hall: FX on the delay page moves on to it; Select picks the size; it rings on after the pattern stops

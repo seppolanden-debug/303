@@ -17,7 +17,8 @@ int acid1_step_of_key(int key)
 /* ------------------------------------------------------------ pattern tools --- */
 const char *const acid1_scale_name[NGEN] = { "MINOR", "PHRYGIAN", "DORIAN", "PENTATONIC", "BLUES" };
 /* the trance gates: each opens for `open` steps every `per` (from `off` into the bar), or on the steps of a 16-step
- * mask for three quarters of each; sparse to dense, so SELECT turned on is a build */
+ * mask for three quarters of each. A gate's number is its place here, and that is what gets saved; SELECT walks
+ * them in acid1_gate_order */
 const char *const acid1_gate_name[NGATE] = { "MUTE", "1/2", "1/4", "OFFBEAT", "DOTTED", "1/8", "1/8T", "TRANCE", "1/16", "1/32" };
 static const struct { float per, open, off; uint16_t mask; } GATE[NGATE] = {
     { 16.f, 0.f, 0.f, 0 },                                /* the plain mute: never open */
@@ -25,6 +26,14 @@ static const struct { float per, open, off; uint16_t mask; } GATE[NGATE] = {
     { 2.f, 1.f, 0.f, 0 }, { 4.f / 3.f, 2.f / 3.f, 0.f, 0 },
     { 1.f, 0.75f, 0.f, 0x6D6Du },                         /* x.xx.xx.x.xx.xx. (bit n: step n) */
     { 1.f, 0.5f, 0.f, 0 }, { 0.5f, 0.25f, 0.f, 0 } };
+/* SELECT's order (Tuomas, 6 Dec 2026): the plain mute, then what a live mix drops on the beat (the trance pattern,
+ * 1/16, 1/32, 1/8, the dotted eighth), then the slow ones (1/4, 1/2), and the odd ones last (1/8T, the offbeat) */
+const uint8_t acid1_gate_order[NGATE] = { 0, 7, 8, 9, 5, 4, 2, 1, 6, 3 };
+int acid1_gate_rank(int gate)
+{
+    for (int i = 0; i < NGATE; i++) if (acid1_gate_order[i] == gate) return i;
+    return 0;
+}
 int acid1_gate_open(int gate, float pos)
 {
     if (gate <= 0 || gate >= NGATE) return 0;
@@ -276,8 +285,8 @@ void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now)
     if (!clicks || role < 0 || role >= NE) return;
     a->now_ms = now;
     if (a->mute_btn && role == EN_SELECT) {               /* the mute held: SELECT picks a trance gate, a click a gate */
-        int gt = a->gate + (clicks > 0 ? 1 : -1);
-        a->gate = gt < 0 ? 0 : gt >= NGATE ? NGATE - 1 : gt;
+        int r = acid1_gate_rank(a->gate) + (clicks > 0 ? 1 : -1);   /* a step along SELECT's order */
+        a->gate = acid1_gate_order[r < 0 ? 0 : r >= NGATE ? NGATE - 1 : r];
         return;
     }
     if (a->play_down) {                                   /* PLAY held: any knob nudges the tempo */

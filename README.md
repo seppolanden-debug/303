@@ -158,9 +158,11 @@ into the echoes and the 303 cut at the same moment. CC 27 at 64 and up mutes too
 once (a sequencer's trig is on time).
 
 Its gates (5 Dec 2026): turn SELECT while EDIT is held and the mute becomes a trance gate, the 303 let through
-only on parts of each bar, counted from PLAY (or on the tempo from the press, when stopped): 1/2, 1/4, offbeat,
-dotted 1/8, 1/8, 1/8 triplet, a trance pattern (x.xx.xx.x.xx.xx., each three quarters of its step), 1/16 and
-1/32, sparse to dense, so turning on builds. Its edges are 2 ms ramps. The top line draws the gate across the
+only on parts of each bar, counted from PLAY (or on the tempo from the press, when stopped). SELECT walks them
+in the order a live mix wants them (since 6 Dec): a trance pattern (x.xx.xx.x.xx.xx., each three quarters of its
+step), 1/16, 1/32, 1/8 and dotted 1/8, the ones you drop on the beat; then the slow 1/4 and 1/2; the odd ones
+last, 1/8 triplet and offbeat. A saved gate is kept by what it is, not where it sits, so the new order changed
+no saved project. Its edges are 2 ms ramps. The top line draws the gate across the
 bar with a playhead, and EDIT's light is lit where it cuts. Let go and the gate runs on to the next step (or
 stops at once in a step's first third), then the 303 is whole again. The gate picked stays: the next press
 brings it straight back in, from its first sample, and it is saved with the project (a byte that was spare in

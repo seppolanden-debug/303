@@ -136,7 +136,7 @@ int main(int argc, char **argv)
     acid1_button(&A, BTN_MUTE, 1, t + 50000);
     for (int i = 0; i < 4; i++) acid1_render(&A, buf, 64);
     shoot(&A, t + 50100, 29);                                                    /* EDIT held: muted */
-    for (int i = 0; i < 7; i++) acid1_encoder(&A, EN_SELECT, 1, t + 50150 + i);  /* SELECT: the TRANCE gate */
+    acid1_encoder(&A, EN_SELECT, 1, t + 50150);                                  /* SELECT, a click: the TRANCE gate */
     A.running = 1; A.nsteps = 6; A.last_step_at = A.t; A.pos = 5;
     shoot(&A, t + 50300, 34);                                                    /* the gate, its playhead */
     A.running = 0;

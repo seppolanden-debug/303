@@ -561,8 +561,21 @@ int main(void)
         acid1_button(&A, BTN_MUTE, 1, ms);
         check(A.gate == 0, "EDIT pressed, no gate picked yet: the plain mute");
         acid1_encoder(&A, EN_SELECT, 1, ms + 10); acid1_encoder(&A, EN_SELECT, 1, ms + 20);
-        check(A.gate == 2 && !strcmp(acid1_gate_name[A.gate], "1/4") && A.kv[KN_SPEED] == spd,
-              "  SELECT 2 clicks: the 1/4 gate (the knob speed untouched)");
+        check(!strcmp(acid1_gate_name[A.gate], "1/16") && acid1_gate_rank(A.gate) == 2 && A.kv[KN_SPEED] == spd,
+              "  SELECT 2 clicks: the 1/16 gate (the knob speed untouched)");
+        {   /* SELECT's order: the mute, what a mix drops on the beat, the slow ones, the odd ones; every gate once */
+            static const char *const WANT[NGATE] = { "MUTE", "TRANCE", "1/16", "1/32", "1/8", "DOTTED", "1/4", "1/2", "1/8T", "OFFBEAT" };
+            int seen = 0, inorder = 1;
+            for (int i = 0; i < NGATE; i++) seen |= 1 << acid1_gate_order[i];
+            for (int i = 0; i < 12; i++) acid1_encoder(&A, EN_SELECT, -1, ms + 30 + i);
+            inorder &= A.gate == 0;
+            for (int i = 1; i < NGATE + 2; i++) {
+                acid1_encoder(&A, EN_SELECT, 1, ms + 50 + i);
+                inorder &= !strcmp(acid1_gate_name[A.gate], WANT[i < NGATE ? i : NGATE - 1]) && acid1_gate_rank(A.gate) == (i < NGATE ? i : NGATE - 1);
+            }
+            check(inorder && seen == (1 << NGATE) - 1, "  SELECT walks the mute, TRANCE, 1/16, 1/32, 1/8, DOTTED, 1/4, 1/2, 1/8T, "
+                  "OFFBEAT, and stops there; each gate once");
+        }
         for (int g = 2; g <= 3; g++) {                    /* 1/4: each beat's first half; OFFBEAT: its second */
             A.gate = g;
             double e_open = 0.0, e_shut = 0.0; int n_open = 0, n_shut = 0;
@@ -615,7 +628,7 @@ int main(void)
         check(!A.muted, "stopped: nothing left muted");
         acid1_button(&A, BTN_MUTE, 1, ms); acid1_encoder(&A, EN_SELECT, 5, ms + 10);
         float g0 = A.gate_pos; PEAK(100, pk);
-        check(A.gate == 1 && A.gate_pos != g0, "stopped: a gate still runs on the tempo (its own clock)");
+        check(acid1_gate_rank(A.gate) == 1 && A.gate_pos != g0, "stopped: a gate (SELECT's first) still runs on the tempo (its own clock)");
         acid1_button(&A, BTN_MUTE, 0, ms + 100); ms += 200;
         acid1_render(&A, b, 64);
         check(!A.muted, "  let go: at once (no step to wait for)");

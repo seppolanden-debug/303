@@ -202,9 +202,13 @@ enum { BK_NEW, BK_UNDO, BK_VARY, BK_ROTL, BK_ROTR, BK_CLEAR, BK_CHAIN, NBK };
 #define FXK_UNDO BK_UNDO
 #define FXK_ALL  BK_CLEAR
 extern const char *const acid1_scale_name[NGEN];
-/* the mute's trance gates, by SELECT while BTN_MUTE is held: 0 the plain mute, then sparse to dense */
+/* the mute's trance gates, by SELECT while BTN_MUTE is held: 0 the plain mute. A gate's number (what is saved) is
+ * its place in acid1_gate_name; SELECT walks them in acid1_gate_order: the mute, the ones a mix drops on the beat,
+ * the slow ones, the odd ones */
 #define NGATE 10
 extern const char *const acid1_gate_name[NGATE];
+extern const uint8_t acid1_gate_order[NGATE];   /* SELECT's n-th click from the left end: this gate */
+int acid1_gate_rank(int gate);                  /* and back: where a gate sits in SELECT's order (0: the mute) */
 /* does the gate let the 303 through at pos (steps into a bar of 16, 0 up to 16)? the plain mute never does */
 int acid1_gate_open(int gate, float pos);
 /* where the gate is now, in steps into the bar (the sequencer's grid when it runs) */
