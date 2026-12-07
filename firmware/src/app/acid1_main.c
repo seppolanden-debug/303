@@ -87,6 +87,8 @@ static volatile uint32_t audio_late;
 /* when the output was last above -60 dB (fm1_ms): a save waits for the quiet, since a flash erase stops the sound
  * for ~40 ms and the sequencer being stopped does not mean silence (free play, MIDI notes, a delay ringing out) */
 static volatile uint32_t audio_loud_ms;
+static volatile uint32_t greet_req;                 /* power-on: start the greeting (the audio's own to play) */
+static greet_t greet;                               /* "Acid One. Online.": the audio interrupt's alone */
 /* when the flash was last erased (fm1_ms): the late blocks it causes are not counted (it is never done while
  * anything sounds, and XR is for dropouts that are heard) */
 static volatile uint32_t flash_ms;
@@ -136,6 +138,11 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
         A.fx.run = A.strip_run;                     /* the strip idle: the pump's clock for the chunk just made, */
         A.fx.beat = A.strip_beat;                   /* which it works on next (acid1.h: strip_late) */
         A.fx.beat_inc = A.strip_inc;
+        if (greet_req) {                                /* the greeting, once, after the effects and the limiter */
+            greet_req = 0;
+            greet_start(&greet, (float)FS);
+        }
+        greet_mix(&greet, fx_wet, REND_FRAMES);
         for (i = 0; i < REND_FRAMES; i++) {
             int32_t s;
             if (fm_fabsf(fx_wet[i]) > 0.001f)           /* (-60 dB of the 303's 1.0) */
@@ -997,6 +1004,8 @@ static void fm1_main(void)
     fm1_delay_ms(30);
     if ((fm1_in.buttons & 3u) == 3u)
         panel_setup();                              /* OCT- + OCT+ held at power-on: teach the panel (X0X's) */
+    else if (!(plat_buttons() & (1u << BTN_HOME)))
+        greet_req = 1;                              /* "Acid One. Online." (HOME held at power-on: quiet) */
     fm1_delay_ms(300);
     lcd_fill(0, 0, 240, 240, C_BLACK);
     screen_init(&scr);

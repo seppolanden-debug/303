@@ -145,4 +145,5 @@ static void ota_commit(const uint8_t *parm)
 #define ACID1_PANEL_FROM_PLATFORM 1
 #include "acid1.h"
 #include "screen.h"
+#include "greet.h"
 #include "app/acid1_main.c"

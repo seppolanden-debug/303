@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 CC ?= cc
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter
-CORE = core/acid1.c core/v303.c core/screen.c core/fx.c
+CORE = core/acid1.c core/v303.c core/screen.c core/fx.c core/greet.c
 
 all: build/sim build/wavetest build/screenshot build/seqtest build/fxtest build/fuzztest build/fxfuzz build/usbdesc \
      build/usbdesc-loader

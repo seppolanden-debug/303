@@ -221,6 +221,13 @@ M-VAVE's stock firmware back. An Android phone with Chrome and a charged battery
 from: it rides through a power cut that would stop a desktop half way, and it has flashed every build since
 the first. It runs on a real FM-1 (3 Dec 2026: CPU 54 %, PEAK 57 % with the 303 alone).
 
+At power-on it says "Acid One. Online." in the 303's own voice (7 Dec 2026): a vocoder, espeak-ng's female voice
+f3 shaping ACID-1's saw on a held A, made by `tools/make_greeting.py` (which `core/greet_data.h` comes from: 1.9 s
+at 16 kHz, 8-bit mu-law, 30 KB of the flash). It plays once, after the effects, as loud as the 303's plain notes
+(peak 1.11 on its scale), under the MASTER knob. Hold HOME while switching on and it stays quiet. The desktop
+test plays it through the same code and checks it decodes as G.711, lasts its 1.9 s at 44.1 and 48 kHz, ends,
+and peaks where the plain notes do.
+
 On Windows (5 Dec 2026) the FM-1 sat in Device Manager under sound, video and game controllers with a yellow
 mark: Code 10, STATUS_DEVICE_DATA_ERROR, and Chrome saw no MIDI port, so the installer found nothing. ACID-1's
 USB name, "ACID-1 FM-1", said it was 26 bytes long and was 24. Linux (so Android) reads what arrives; Windows asks
@@ -458,7 +465,7 @@ the 303 through within -71 dB. `build/fxtest wav OUT.wav` plays the demo through
 
 Done: the voice, the instrument core, desktop tests, the browser version, the FM-1 build and its web installer, the
 channel strip (RAT and BX), the dub delay and the hall, in the browser and on the FM-1's second core; the bypass
-and the effect resets. Next: the
+and the effect resets; the greeting. Next: the
 hall's cost measured on the FM-1, one install run from a Windows PC, the knob calibration against an Acidlab
 Bassline, the Boss BD-2 as a second pedal.
 

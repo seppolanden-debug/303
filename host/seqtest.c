@@ -2,6 +2,7 @@
 /* Checks ACID-1's patterns and MIDI clock through the same calls the firmware makes:  seqtest
  * Exit status 0 when every check passes. */
 #include "acid1.h"
+#include "greet.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -742,6 +743,33 @@ int main(void)
         for (int i = 0; i < FX_RV_AP; i++) dn += fpclassify(F.rv_ap[i]) == FP_SUBNORMAL;
         check(dn == 0, "30 s of silence after the RAT, flanger, delay and a 12 s hall: no state denormal");
         check(F.rv_idle == 0, "  and the hall has gone idle (it costs nothing in silence)");
+    }
+
+    /* --- the greeting at power-on: "Acid One. Online.", once, at the 303's plain notes' level --- */
+    {
+        check(greet_ulaw(0xFF) == 0 && greet_ulaw(0x80) == 32124 && greet_ulaw(0x00) == -32124 && greet_ulaw(0x7F) == 0,
+              "the greeting's mu-law decodes as G.711 (0xFF: 0; 0x80 and 0x00: +-32124)");
+        static float g[44100 * 3];
+        for (int i = 0; i < 44100 * 3; i++) g[i] = 0.25f;               /* it adds to what is there */
+        greet_t G; greet_start(&G, 44100.f);
+        long last = -1; int ended = 0;
+        for (int i = 0; i < 44100 * 3; i += 64) {
+            greet_mix(&G, g + i, 64);
+            if (!G.on && !ended) { ended = 1; last = i; }                 /* the block it finished in */
+        }
+        float pk = 0.f; double e = 0; long voiced = 0;
+        for (int i = 0; i < 44100 * 3; i++) { float v = g[i] - 0.25f; pk = fmaxf(pk, fabsf(v)); if (fabsf(v) > 0.01f) { e += (double)v * v; voiced++; } }
+        long len = (long)greet_len(44100.f), tail = 0;
+        for (int i = len + 64; i < 44100 * 3; i++) tail += g[i] != 0.25f;
+        char msg[160];
+        snprintf(msg, sizeof msg, "the greeting plays once: %.2f s at 44.1 kHz, then nothing (%ld samples)", len / 44100.f, tail);
+        check(ended && labs(last - len) < 128 && tail == 0, msg);
+        snprintf(msg, sizeof msg, "  at the 303's level: peak %.2f, RMS %.2f while it speaks (its plain notes: 1.11 and 0.17)", pk, sqrt(e / voiced));
+        check(pk > 1.0f && pk < 1.13f && sqrt(e / voiced) > 0.08 && sqrt(e / voiced) < 0.4, msg);
+        greet_t H; greet_start(&H, 48000.f);
+        long n48 = 0; while (H.on) { static float z[64]; greet_mix(&H, z, 64); n48 += 64; }
+        snprintf(msg, sizeof msg, "  at 48 kHz it lasts the same %.2f s", n48 / 48000.f);
+        check(labs(n48 - (long)greet_len(48000.f)) < 128, msg);
     }
 
     printf(fails ? "%d failed\n" : "all passed\n", fails);
