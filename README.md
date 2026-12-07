@@ -350,6 +350,18 @@ press is a hold, not a menu, and held upright the keys fold into two rows, steps
 one row fits). Before, a knob's drag scrolled the page and lost the finger part way, and steps 9 to 16 sat off
 the side of the screen, out of reach.
 
+The page has 13 sounds of its own (7 Dec 2026), a row of buttons under the panel: Plain, Squelch, Rubber,
+Deep, Distorted, Scream, Dub, Space, Pump, Phaser, Jet, Crushed and Intro. Each is made from the knobs the
+device has: it sets Accent, Cutoff, Resonance, Env mod, Decay, the wave and all 30 effect knobs and 5 choices,
+and takes Bypass off; the tempo, tuning, patterns, settings and volume stay. Undo swaps back to the sound
+before the last tap. They are levelled by loudness, not by peak: `node tools/preset_levels.mjs` plays each
+over the demo pattern through the browser engine, measures it (ITU-R BS.1770, the same meter as pyloudnorm,
+within 0.1 dB) and sets its Output to the plain 303's loudness, unless the limiter would then take more than
+1.5 dB off its loudest notes. Pump is the one held back, 0.8 dB under: a duck on every beat lowers the average
+while the accents between beats stay at full height. `web/test.mjs` checks each sound reads back from the
+core, stays finite and under the ceiling, and sits within 1 LU of Plain. They are in `index.html` (the script
+`presets`), so the page and the engine are still the whole instrument; the FM-1 has no sounds.
+
 ```sh
 make web                     # clang (wasm32 target) and wasm-ld build web/acid1.wasm and web/acid1-engine.js
 cd web && python3 -m http.server 8000   # then open http://localhost:8000

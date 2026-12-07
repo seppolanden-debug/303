@@ -85,6 +85,11 @@ h1{font:700 clamp(34px,4.4vw,48px)/1.05 "Barlow Semi Condensed",sans-serif;lette
 .seg button:last-child{border-radius:0 10px 10px 0;margin-left:-1px}
 .seg button[aria-pressed=true]{background:#3a1512;border-color:#a3261a}
 .tools .note{color:var(--mute);font-size:15px}
+.tools button[aria-pressed=true]{background:#3a1512;border-color:#a3261a}
+.tools button:disabled{opacity:.45;cursor:default}
+.sounds{gap:8px 10px}.sounds button{padding:0 13px}
+.sounds #soundsH{flex-basis:100%;margin-bottom:-2px}
+.soundnote{color:var(--mute);font-size:15px;margin:10px 0 0;min-height:1.4em}
 .ptext{margin-top:14px}.ptext .note{color:var(--mute);font-size:15px;margin:0 0 8px}
 .ptext textarea{width:100%;box-sizing:border-box;background:#111214;color:var(--ink);border:1px solid #3a3d41;border-radius:10px;padding:10px;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace}
 .guide{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px 48px;border-top:1px solid var(--line)}
@@ -123,6 +128,8 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
     <div class="kbwrap"><div class="kb" id="kb"></div></div>
   </section>
 
+  <div class="tools sounds" id="sounds" role="group" aria-labelledby="soundsH"><span class="note" id="soundsH">Sounds</span></div>
+  <p class="soundnote" id="soundNote" aria-live="polite"></p>
   <div class="tools">
     <button id="demo" type="button">Demo into this pattern</button>
     <button id="clear" type="button">Clear this pattern</button>
@@ -184,6 +191,7 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
         <p><b>Digital.</b> Accent and Tuning are a crusher: Bits takes the resolution down to 2 bits, Rate holds the sound at a lower sample rate, down to 800 Hz. Knob 1 is a DJ filter: off in the middle, a low-pass as you turn left, a high-pass as you turn right; knob 2 is its resonance. Knob speed picks a phaser or a flanger, and knobs 3 and 4 set its speed and depth.</p>
         <p><b>Delay.</b> A dub delay on the tempo: Knob speed picks the time (1/16, 1/8 triplet, 1/8, dotted 1/8, 1/4, dotted 1/4, 1/2) and the time glides like tape when you change it or the tempo moves. Accent is the send, Tuning the feedback (past 100 % it spirals, held by the tape's saturation), knobs 1 and 2 a low cut and a high cut inside the loop, so each repeat comes back thinner and darker, knob 3 tape wow, knob 4 the echoes' level. Hold Wave (LFO on the FM-1, W on the computer) on this page for a throw: the send opens fully while you hold it and the echoes ring on after you let go. Hold Mute with it to cut the 303 at the same moment.</p>
         <p><b>Hall.</b> A reverb after the delay, so the echoes go into it too. Knob speed picks the size: off, a room, or a hall. Accent is the send, Tuning the decay (how long the tail takes to fade, from 0.3 to 12 seconds), knob 1 a low cut on the way in (keep the bass out of it and the 303 stays tight), knob 2 a high cut in the tail, so it darkens as it fades, knob 3 a pre-delay of up to 80 ms before the hall answers, knob 4 the hall's level. It runs at half the sample rate, as the digital halls of the 1980s did. Hold Wave on this page for a throw into the hall. The compressor and the pump come after it, so the pump ducks the tail too. CC 91 is the send, CC 30 the decay, CC 31 the level, CC 29 the throw.</p>
+        <p><b>Sounds (this page only).</b> The row under the panel holds 13 starting points made from the same knobs: a tap sets Accent, Cutoff, Resonance, Env mod, Decay, the wave and every effect, and takes Bypass off. The tempo, the tuning, the patterns, the settings and the volume stay as they are. They all play at about the plain 303's loudness, so you hear the sound change and not the level; Pump sits about 1 dB under, where the limiter would otherwise flatten its loudest notes. The one playing is lit and described under the row; turn any of those knobs and it is your own sound, saved like everything else. Undo goes back to the sound before the last tap, and pressing it again (Redo) comes forward. The FM-1 has no sounds: on the device you set the knobs yourself.</p>
         <p><b>Settings.</b> Tap Settings (GLO on the FM-1, G on the computer). Knob 1 is Character: at 0 the 303 as it was approved; turning it up makes the filter's pairs a little unequal and lets its control leak through, the B of the listening test at half way. Knob 4 is Vary: each time round the pattern plays with a few steps changed (up to 30 % of them), the pattern itself left as it is; at 0 it plays as written. Knob speed, Tuning and knobs 2 and 3 set what a new line gets: its scale, how many notes, slides and accents. Settings save with everything else.</p>
         <p><b>Master.</b> Accent is compression: one knob lowers the threshold and makes up the level, 4:1 with a soft knee; knobs 1 to 3 are attack, release and how much of the compressed sound is mixed in. Knob speed picks the pump's beat (every 1/4, 1/8 or 1/2 note, locked to the sequencer) and Tuning how deep it ducks, a sidechain with no kick. Knob 4 is the output level, before the limiter. The screen draws the whole chain, lit where something is on.</p>
         <p><b>Bypass and reset.</b> Bypass (ARP on the FM-1, B on the computer) takes every effect out at once and leaves the knobs where they are: the pedal, the mixer channel, the digital page, the compressor and the pump fade out over 10 ms, so it never clicks. The delay and the hall stop taking anything new, but what is already in them rings on; a throw still sends into them. The output level and the limiter stay in, so nothing can clip. Press Bypass again and everything comes back. Its light is on and the top line says FX OFF while the effects are out; it is never saved, and CC 85 does the same from a sequencer (127 out, 0 in). The level can jump either way when you bypass, as with a real pedal's switch: drive and compression change the loudness.</p>
@@ -212,6 +220,72 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
   </div>
 </section>
 
+<script id="presets">
+/* the effect strip's knobs and choices (fx.h), and the sounds made from them. A sound sets the 303's Accent, Cutoff,
+ * Resonance, Env mod, Decay and wave, and every effect knob and choice: what it leaves out is at the effect's start.
+ * The tempo, the tuning, the knob speed, the patterns, the settings and the volume stay as they are. Each sound's
+ * Output (out) puts it at the plain 303's loudness over the demo pattern, unless the limiter would then take more
+ * than 1.5 dB off its loudest notes: then as loud as it gets with that (tools/preset_levels.mjs sets them,
+ * web/test.mjs checks). */
+globalThis.ACID1_FX = {
+  DEF: [0, .5, .5, .35, 1, .7, 0, 0, .5, .3, .3, .5, 0, .5, .3, .4, 1, .5, .4, .5, .3, .45, .2, .75, .4, .5, .45, .35, .25, .75],   /* fx_defaults */
+  SELS: [['off', 'RAT'], ['off', 'phaser', 'flanger'], ['off', '1/4', '1/8', '1/2'], ['off', '1/16', '1/8T', '1/8', '3/16', '1/4', '3/8', '1/2'], ['off', 'room', 'hall']],
+  NAMES: ['gain', 'tilt', 'drive', 'filter', 'blend', 'level',        /* the drive page: BX gain and EQ tilt, then the pedal */
+          'bits', 'rate', 'djf', 'djq', 'mrate', 'mdepth',            /* digital */
+          'comp', 'pump', 'attack', 'release', 'mix', 'out',          /* master */
+          'dsend', 'dfb', 'dlow', 'dhigh', 'wow', 'dlevel',           /* delay */
+          'hsend', 'hdecay', 'hlow', 'hhigh', 'pre', 'hlevel']        /* hall */
+};
+globalThis.ACID1_PRESETS = (() => {
+  const { DEF, SELS, NAMES } = ACID1_FX, SEL = ['pedal', 'mod', 'pump', 'delay', 'hall'];
+  const P = (n, d, v, fx = {}, sel = {}) => {
+    for (const x in fx) if (!NAMES.includes(x)) throw new Error(`${n}: no effect knob "${x}"`);
+    return { n, d, k: [v.acc, v.cut, v.res, v.env, v.dec], sq: v.sq ? 1 : 0,
+             fk: DEF.map((x, i) => NAMES[i] in fx ? fx[NAMES[i]] : x),
+             fsel: SEL.map((s, i) => { const j = sel[s] ? SELS[i].indexOf(sel[s]) : 0; if (j < 0) throw new Error(`${n}: no ${s} "${sel[s]}"`); return j; }) };
+  };
+  return [
+    P('Plain', 'The 303 alone at its starting knobs, no effects. Every other sound starts from here.',
+      { acc: .85, cut: .477, res: .97, env: .52, dec: .7463 }),
+    P('Squelch', 'Cutoff down, Env mod and Accent up: the filter opens wide on every note and sings. A small room around it.',
+      { acc: 1, cut: .36, res: 1, env: .78, dec: .55 },
+      { hsend: .2, hdecay: .3, pre: .1, out: .434 }, { hall: 'room' }),
+    P('Rubber', 'The square wave with a short Decay, squeezed by the compressor: a tight, bouncy bass with no tail.',
+      { acc: .75, cut: .42, res: .78, env: .45, dec: .3, sq: 1 },
+      { comp: .4, attack: .65, release: .3, out: .316 }),
+    P('Deep', 'Round and low: the square wave with the filter mostly shut and the lows lifted. It rolls under a track.',
+      { acc: .55, cut: .25, res: .5, env: .3, dec: .5, sq: 1 },
+      { tilt: .42, comp: .3, attack: .5, release: .45, mix: .8, hsend: .12, hdecay: .25, out: .398 }, { hall: 'room' }),
+    P('Distorted', 'Through the RAT pedal into a hot mixer channel, with a dotted echo: the classic distorted acid line.',
+      { acc: .9, cut: .45, res: .92, env: .62, dec: .6 },
+      { gain: .25, tilt: .55, drive: .45, filter: .4, dsend: .22, dfb: .35, dhigh: .55, dlevel: .65, out: .524 }, { pedal: 'RAT', delay: '3/16' }),
+    P('Scream', 'Everything up, then the mixer channel pushed until it saturates: a brighter, harder grit than the pedal, with triplet echoes.',
+      { acc: 1, cut: .55, res: 1, env: .9, dec: .45 },
+      { gain: .6, tilt: .62, dsend: .28, dfb: .4, dhigh: .5, dlevel: .6, out: .371 }, { delay: '1/8T' }),
+    P('Dub', 'The square wave, dark and soft, into a dotted tape echo that keeps going and wobbles. Leave gaps in the pattern for it.',
+      { acc: .6, cut: .32, res: .7, env: .38, dec: .5, sq: 1 },
+      { dsend: .55, dfb: .68, dlow: .45, dhigh: .7, wow: .45, dlevel: .8, hsend: .2, hdecay: .35, out: .541 }, { delay: '3/16', hall: 'room' }),
+    P('Space', 'A long hall and slow dotted echoes behind a longer Decay. For breakdowns.',
+      { acc: .7, cut: .38, res: .9, env: .5, dec: .85 },
+      { hsend: .45, hdecay: .78, hlow: .5, hhigh: .45, pre: .55, hlevel: .78, dsend: .3, dfb: .5, dhigh: .55, wow: .3, out: .497 }, { delay: '3/8', hall: 'hall' }),
+    P('Pump', 'Ducked on every beat by a kick that is not there, so it breathes in time. Put a real kick under it and they lock.',
+      { acc: .85, cut: .5, res: .88, env: .55, dec: .6 },
+      { pump: .45, hsend: .15, hdecay: .3, out: .601 }, { pump: '1/4', hall: 'room' }),
+    P('Phaser', 'A slow phaser sweeping through the line, so it moves even when the knobs do not. A light echo behind.',
+      { acc: .75, cut: .48, res: .88, env: .5, dec: .65 },
+      { mrate: .3, mdepth: .75, dsend: .2, dfb: .3, out: .658 }, { mod: 'phaser', delay: '1/8' }),
+    P('Jet', 'A flanger on top of the pedal: the slow jet sweep of a lot of nineties acid.',
+      { acc: .85, cut: .45, res: .9, env: .6, dec: .55 },
+      { drive: .4, filter: .4, mrate: .22, mdepth: .8, out: .626 }, { pedal: 'RAT', mod: 'flanger' }),
+    P('Crushed', 'Down to about 8 bits at a low sample rate: the gritty, aliased 303 of a cheap sampler.',
+      { acc: .85, cut: .5, res: .85, env: .58, dec: .55 },
+      { bits: .6, rate: .5, djf: .45, djq: .2, out: .528 }),
+    P('Intro', 'The DJ filter as a high-pass with some resonance: the low end taken out, for an intro or a build. Turn DJ filter back to the middle to bring it in.',
+      { acc: .85, cut: .477, res: .97, env: .52, dec: .7463 },
+      { djf: .75, djq: .45, hsend: .15, hdecay: .3, out: .528 }, { hall: 'room' })
+  ];
+})();
+</script>
 <script src="acid1-engine.js"></script>
 <script>
 {
@@ -234,8 +308,7 @@ const FX_NAMES = [null,
 const fsi = pg => pg === 5 ? 3 : pg === 6 ? 4 : pg - 1;   /* a strip page's place in fk / fsel / SELS (the delay is page 5, the hall 6) */
 const SCALES = ['minor', 'phrygian', 'dorian', 'pentatonic', 'blues'];
 const SET_DEF = [0, .75, .4, .4, 0];            /* scale, notes, slides, accents, vary (acid1.c) */
-const FX_DEF = [0, .5, .5, .35, 1, .7, 0, 0, .5, .3, .3, .5, 0, .5, .3, .4, 1, .5, .4, .5, .3, .45, .2, .75, .4, .5, .45, .35, .25, .75];   /* fx.h's fx_defaults */
-const SELS = [['off', 'RAT'], ['off', 'phaser', 'flanger'], ['off', '1/4', '1/8', '1/2'], ['off', '1/16', '1/8T', '1/8', '3/16', '1/4', '3/8', '1/2'], ['off', 'room', 'hall']];
+const FX_DEF = ACID1_FX.DEF, SELS = ACID1_FX.SELS;   /* fx.h's fx_defaults and choices, from the sounds' script above */
 const PEDALS = SELS[0];
 const taperA = k => (81 ** k - 1) / 80;
 const db = v => v > 1e-6 ? 20 * Math.log10(v) : -120;
@@ -550,6 +623,46 @@ addEventListener('blur', () => {
   keysDown.clear();
 });
 
+/* ---- the sounds (the script "presets" above): a tap sets the 303's sound knobs, its wave and the whole strip, and
+ * takes the bypass off; Undo swaps back to the sound before, so a second press redoes ---- */
+const SND_K = [1, 3, 4, 5, 6];                  /* Accent, Cutoff, Resonance, Env mod, Decay: the presets' k */
+const soundNow = () => ({ k: SND_K.map(r => S.k[r]), sq: S.sq, fk: S.fk.slice(), fsel: S.fsel.slice() });
+const near = (a, b) => Math.abs(a - b) < 1e-4;   /* the core keeps float32 */
+const isSound = q => q.k.every((v, i) => near(v, S.k[SND_K[i]])) && q.sq === S.sq && q.fk.every((v, i) => near(v, S.fk[i])) && q.fsel.every((v, i) => v === S.fsel[i]);
+let soundUndo = null, soundRedo = false;
+function setSound(q) {
+  q.k.forEach((v, i) => { S.k[SND_K[i]] = v; send({ t: 'knob', r: SND_K[i], v }); });
+  S.sq = q.sq; send({ t: 'sq', v: q.sq });
+  S.fk = q.fk.slice(); q.fk.forEach((v, i) => send({ t: 'fxk', i, v }));
+  S.fsel = q.fsel.slice(); q.fsel.forEach((v, i) => send({ t: 'fxs', i, v }));
+  if (S.byp) { S.byp = 0; send({ t: 'byp', v: 0 }); }
+}
+$('sounds').insertAdjacentHTML('beforeend', ACID1_PRESETS.map((q, i) => `<button type="button" data-snd="${i}" aria-pressed="false">${q.n}</button>`).join('')
+  + '<button type="button" id="soundUndo" disabled>Undo</button>');
+const sndEls = [...document.querySelectorAll('[data-snd]')];
+for (const el of sndEls) el.addEventListener('click', () => {
+  const q = ACID1_PRESETS[+el.dataset.snd];
+  if (!isSound(q)) { soundUndo = soundNow(); soundRedo = false; setSound(q); }
+  showSound();
+});
+$('soundUndo').addEventListener('click', () => {
+  if (!soundUndo) return;
+  const was = soundNow(); setSound(soundUndo); soundUndo = was; soundRedo = !soundRedo;
+  showSound();
+});
+let sndShown = '';
+function showSound() {                          /* the sound playing lit and described; turn a knob and it is your own */
+  const at = ACID1_PRESETS.findIndex(isSound);
+  const key = `${at}/${!!soundUndo}/${soundRedo}`;
+  if (key === sndShown) return;
+  sndShown = key;
+  sndEls.forEach((el, i) => el.setAttribute('aria-pressed', i === at));
+  $('soundUndo').disabled = !soundUndo; $('soundUndo').textContent = soundRedo ? 'Redo' : 'Undo';
+  $('soundNote').textContent = at >= 0 ? `${ACID1_PRESETS[at].n}: ${ACID1_PRESETS[at].d}`
+    : 'Your own sound. Tap one above to try it; Undo takes you back.';
+}
+showSound();
+
 /* ---- tools ---- */
 function setPattern(f, p) {                     /* into the pattern playing */
   S.f = f; S.p = p; S.pats[S.cur] = { f: f.slice(), p: p.slice(), len: S.len };
@@ -670,6 +783,7 @@ function draw() {
     }
   });
   btnLeds.forEach(el => { el.dataset.l = started ? S.leds[27 + +el.dataset.b] : 1; });
+  showSound();
   requestAnimationFrame(draw);
 }
 requestAnimationFrame(draw);

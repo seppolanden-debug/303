@@ -79,6 +79,9 @@ EXPORT(set_fx_sel) void w_set_fx_sel(int i, int v)
 }
 EXPORT(fx_knob) float w_fx_knob(int i) { return (i >= 0 && i < NFX) ? A.fx.k[i] : 0.f; }
 EXPORT(set_fx_knob) void w_set_fx_knob(int i, float v) { if (i >= 0 && i < NFX) A.fx.k[i] = v < 0.f ? 0.f : v > 1.f ? 1.f : v; }
+/* the bypass (B, ARP on the FM-1): the page's sounds bring the effects back in */
+EXPORT(bypass) int w_bypass(void) { return A.fx.bypass; }
+EXPORT(set_bypass) void w_set_bypass(int on) { A.fx.bypass = on ? 1 : 0; }
 /* the settings page: Character */
 EXPORT(character) float w_character(void) { return A.character; }
 EXPORT(set_character) void w_set_character(float v) { A.character = v < 0.f ? 0.f : v > 1.f ? 1.f : v; }

@@ -173,6 +173,24 @@ const fxPage = (e, w) => {                    // FX (0) held, white key w + 1: t
   T = 7500; tapBtn(e, 8);
   check(e.status().leds[27 + 8] !== 3, 'Bypass again: the effects back in, its light out');
 }
+{ // the page's sounds (index.html, script "presets", levelled by tools/preset_levels.mjs): each one reads back, plays
+  // finite and under the limiter's ceiling at the plain 303's loudness, and needs at most 1.5 dB of limiting to do it
+  const L = await import('../tools/preset_levels.mjs'), pg = L.loadPage(), P = pg.ACID1_PRESETS;
+  const fk0 = (await demo(48000, 4)).e.status().fk;
+  check(pg.ACID1_FX.DEF.every((v, i) => Math.abs(v - fk0[i]) < 1e-6) && pg.ACID1_FX.DEF.length === fk0.length, 'the page\'s effect starts are the core\'s (fx_defaults)');
+  check(P.length >= 10 && new Set(P.map(q => q.n)).size === P.length && P.every(q => q.d.length > 20), `${P.length} sounds, each named once and described`);
+  const ref = L.lufs((await L.play(pg, P[0])).x);
+  for (const q of P) {
+    const { e: pe, x } = await L.play(pg, q), s = pe.status(), l = L.lufs(x), pk = L.peak(x);
+    const lim = L.limiting(L.peak((await L.play(pg, q, { out: 0 })).x), q.fk[17]);
+    const back = q.k.every((v, i) => Math.abs(v - s.k[[1, 3, 4, 5, 6][i]]) < 1e-6) && s.sq === q.sq && q.fk.every((v, i) => Math.abs(v - s.fk[i]) < 1e-6) && q.fsel.every((v, i) => v === s.fsel[i]);
+    check(back && x.every(Number.isFinite) && pk <= 3.41 && Math.abs(l - ref) < 1 && lim <= 1.55,
+          `  ${q.n.padEnd(9)} ${(l - ref >= 0 ? '+' : '') + (l - ref).toFixed(2)} LU, peak ${pk.toFixed(2)}, limiting ${lim.toFixed(1)} dB`);
+  }
+  const { e: be } = await demo(48000, 4);
+  tapBtn(be, 8); const on = be.status().byp; be.handle({ t: 'byp', v: 0 });
+  check(on === 1 && be.status().byp === 0 && be.status().leds[27 + 8] !== 3, 'a sound takes Bypass off (the page sends byp 0)');
+}
 const again = (await demo(48000, 4)).out;
 check(again.every((v, i) => v === out[i]), 'two renders of the demo are identical');
 if (fails) { console.log(fails + ' failed'); process.exit(1); }
