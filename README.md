@@ -345,6 +345,11 @@ bands differ by under 0.02 dB below 2 kHz and at most 0.4 dB at 8-16 kHz, for ab
 seven encoders, volume, the buttons ACID-1 uses and the 27 keys with their step lights. The
 core runs in an AudioWorklet, with a main-thread fallback.
 
+On a phone (7 Dec 2026) it plays by touch: a finger turns a knob without the page scrolling under it, a long
+press is a hold, not a menu, and held upright the keys fold into two rows, steps 1 to 8 over 9 to 16 (sideways,
+one row fits). Before, a knob's drag scrolled the page and lost the finger part way, and steps 9 to 16 sat off
+the side of the screen, out of reach.
+
 ```sh
 make web                     # clang (wasm32 target) and wasm-ld build web/acid1.wasm and web/acid1-engine.js
 cd web && python3 -m http.server 8000   # then open http://localhost:8000

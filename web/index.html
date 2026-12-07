@@ -28,7 +28,7 @@ h1{font:700 clamp(34px,4.4vw,48px)/1.05 "Barlow Semi Condensed",sans-serif;lette
 #state i{width:10px;height:10px;border-radius:50%;background:#3a1512;display:inline-block}
 #state.on i{background:var(--led);box-shadow:0 0 8px var(--led)}
 /* the panel */
-.panel{position:relative;border-radius:20px;padding:clamp(14px,2.2vw,26px);color:#1c1d1f;background:linear-gradient(180deg,var(--alu1),var(--alu2));box-shadow:inset 0 1px 0 #fff,inset 0 -2px 0 #8d9294,0 18px 40px #0009;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.panel{position:relative;border-radius:20px;padding:clamp(14px,2.2vw,26px);color:#1c1d1f;background:linear-gradient(180deg,var(--alu1),var(--alu2));box-shadow:inset 0 1px 0 #fff,inset 0 -2px 0 #8d9294,0 18px 40px #0009;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .panel::before{content:"";position:absolute;inset:0;border-radius:inherit;background:repeating-linear-gradient(90deg,#ffffff0d 0 1px,#0000 1px 3px);pointer-events:none}
 .mark{position:absolute;top:12px;right:22px;font:700 15px/1 "Barlow Semi Condensed",sans-serif;color:#4a4e51}
 .top{display:flex;flex-wrap:wrap;gap:18px 30px;align-items:center;margin-top:10px}
@@ -38,7 +38,7 @@ h1{font:700 clamp(34px,4.4vw,48px)/1.05 "Barlow Semi Condensed",sans-serif;lette
 .screen canvas{display:block;width:240px;height:240px;image-rendering:pixelated}
 #power{position:absolute;inset:0;border:0;background:#000;color:#ff6b5a;font:600 22px/1.2 "Barlow Semi Condensed",sans-serif;cursor:pointer;padding:24px}
 #power:focus-visible{outline:2px solid var(--led);outline-offset:-6px}
-.knob{width:92px;display:grid;justify-items:center;text-align:center;cursor:ns-resize;border-radius:10px;padding:4px 0;outline:none}
+.knob{width:92px;display:grid;justify-items:center;text-align:center;cursor:ns-resize;border-radius:10px;padding:4px 0;outline:none;touch-action:none}
 .knob:focus-visible{box-shadow:0 0 0 2px #1c1d1f}
 .knob svg{width:70px;height:70px;overflow:visible}
 .trk{fill:none;stroke:#00000026;stroke-width:5;stroke-linecap:round}
@@ -50,7 +50,7 @@ h1{font:700 clamp(34px,4.4vw,48px)/1.05 "Barlow Semi Condensed",sans-serif;lette
 .btns{display:flex;flex-wrap:wrap;gap:10px 6px;margin:18px 0 18px}
 .bt{display:grid;justify-items:center;gap:3px;width:78px}
 .bt .led{margin-bottom:2px}
-.bt button{width:64px;height:40px;border-radius:8px;border:0;background:linear-gradient(#3b3e42,#202225);box-shadow:inset 0 1px 0 #ffffff26,0 3px 0 #0b0c0d,0 4px 8px #0006;cursor:pointer;color:#cfd2d4;font:600 15px/1 "Barlow Semi Condensed",sans-serif}
+.bt button{touch-action:none;width:64px;height:40px;border-radius:8px;border:0;background:linear-gradient(#3b3e42,#202225);box-shadow:inset 0 1px 0 #ffffff26,0 3px 0 #0b0c0d,0 4px 8px #0006;cursor:pointer;color:#cfd2d4;font:600 15px/1 "Barlow Semi Condensed",sans-serif}
 .bt button.dn{transform:translateY(2px);box-shadow:inset 0 1px 0 #ffffff1a,0 1px 0 #0b0c0d}
 .bt button:focus-visible{outline:2px solid #1c1d1f;outline-offset:2px}
 .bt small{font:500 13px/1.2 "Barlow Semi Condensed",sans-serif;color:#555a5d}
@@ -60,6 +60,7 @@ h1{font:700 clamp(34px,4.4vw,48px)/1.05 "Barlow Semi Condensed",sans-serif;lette
 .led[data-l="3"]{background:#ff4a32;box-shadow:0 0 10px #ff2d1a,0 0 3px #fff6 inset}
 .kbwrap{overflow-x:auto;border-radius:10px;background:var(--pan);padding:10px 10px 12px;box-shadow:inset 0 2px 6px #000a}
 .kb{position:relative;height:178px;min-width:640px}
+.kb.two{min-width:0;height:330px}
 .wk,.bk{position:absolute;top:0;border-radius:0 0 7px 7px;cursor:pointer;touch-action:none}
 .wk{height:100%;background:linear-gradient(#f4f4f2,#e1e1de);border:1px solid #9a9c9e;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding-bottom:6px;color:#202224}
 .wk.dn{background:linear-gradient(#e2e2df,#cfcfcc)}
@@ -153,6 +154,7 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
         <h3>Accent and slide, directly</h3>
         <p>Hold Accent and press steps to put an accent on them or take it off; Slide works the same, and holding both sets both. While you hold either one, the step lights show only that layer: lit has it, dim is a note without it. On the computer, hold A or S and click the steps.</p>
         <h3>Pitch of a step</h3>
+        <p>On a phone held upright the keys fold into two rows, steps 1 to 8 over 9 to 16; turned sideways they are one row again. Hold a button with one finger and tap a key with another, as on the FM-1; a long press is a hold, never a menu.</p>
         <p>Scroll the mouse wheel over a white key, a semitone a notch. On the device you hold the key and turn Tuning, and Oct minus or plus moves the held step an octave.</p>
       </div>
       <div>
@@ -165,7 +167,7 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
         <h3>Free play: jam over the pattern</h3>
         <p>Press Mode a second time (its light blinks slowly, the top line says FREE): the keys play the 303 live over the running pattern, and nothing is written. While you hold a key it has the voice; let go and the pattern carries on. Hold Accent for an accented note; press a key while another is held and it slides, as on the 303. Mode a third time goes back to step mode.</p>
         <h3>Knobs</h3>
-        <p>Drag up and down, or scroll: one wheel notch is one click of the encoder. Knob speed sets how far one click moves; a fast turn moves further; turn Knob speed down for fine moves. Tuning moves on a grid of cents (1 cent at the slowest knob speed, a semitone at the fastest), so it always lands back in place.</p>
+        <p>Drag up and down (with a finger on a phone: the page stays put while you turn), or scroll: one wheel notch is one click of the encoder. Knob speed sets how far one click moves; a fast turn moves further; turn Knob speed down for fine moves. Tuning moves on a grid of cents (1 cent at the slowest knob speed, a semitone at the fastest), so it always lands back in place.</p>
         <h3>Tempo</h3>
         <p>Hold Play or the space bar and turn any knob, a BPM a click. Scrolling over Play does the same.</p>
         <h3>MIDI clock</h3>
@@ -306,13 +308,26 @@ const knobHTML = k => `<div class="knob${k.r === 7 ? ' vol' : ''}" role="slider"
 $('kL').innerHTML = `<svg width="0" height="0" style="position:absolute"><defs><radialGradient id="kg" cx=".4" cy=".3" r=".9"><stop offset="0" stop-color="#4a4d51"/><stop offset="1" stop-color="#1c1e20"/></radialGradient></defs></svg>` + KNOBS.filter(k => k.side === 'L').map(knobHTML).join('');
 $('kR').innerHTML = KNOBS.filter(k => k.side === 'R').map(knobHTML).join('');
 $('btns').innerHTML = BTNS.map(b => `<div class="bt"><span class="led" data-b="${b.l}"></span><button type="button" data-l="${b.l}" aria-label="${b.n}">${b.n}</button><small>${b.fm}</small></div>`).join('');
-const WK = 100 / 16;
 $('kb').innerHTML = Array.from({ length: 27 }, (_, k) => {
   const w = WHITE.indexOf(k);
-  if (w >= 0) return `<div class="wk" data-k="${k}" style="left:${w * WK}%;width:${WK}%"><span class="led"></span><span class="n">${w + 1}</span><span class="p"></span><span class="a"></span></div>`;
-  const left = (WHITE.indexOf(k - 1) + 1) * WK - WK * .31;
-  return `<div class="bk" data-k="${k}" style="left:${left}%;width:${WK * .62}%"><span class="led"></span></div>`;
+  if (w >= 0) return `<div class="wk" data-k="${k}"><span class="led"></span><span class="n">${w + 1}</span><span class="p"></span><span class="a"></span></div>`;
+  return `<div class="bk" data-k="${k}"><span class="led"></span></div>`;
 }).join('');
+/* the keys' places: one row of 16 steps, or on a phone two rows of 8 (steps 1-8 over 9-16), each black key in the row of
+ * the white key on its left; the rows are 8.31 white keys wide so the black key after step 8 fits whole */
+const twoRows = matchMedia('(max-width: 700px)');
+function placeKeys() {
+  const two = twoRows.matches, U = two ? 100 / 8.31 : 100 / 16, rh = two ? 48 : 100;
+  $('kb').classList.toggle('two', two);
+  for (const el of $('kb').children) {
+    const k = +el.dataset.k, w = WHITE.indexOf(k), wl = w >= 0 ? w : WHITE.indexOf(k - 1);
+    const row = two ? wl >> 3 : 0, col = two ? wl & 7 : wl, top = row * 52;
+    if (w >= 0) Object.assign(el.style, { left: `${col * U}%`, width: `${U}%`, top: `${top}%`, height: `${rh}%` });
+    else Object.assign(el.style, { left: `${(col + 1) * U - U * .31}%`, width: `${U * .62}%`, top: `${top}%`, height: `${rh * .56}%` });
+  }
+}
+placeKeys();
+twoRows.addEventListener('change', placeKeys);
 const knobEls = [...document.querySelectorAll('.knob')];
 const keyEls = [...document.querySelectorAll('[data-k]')].sort((a, b) => a.dataset.k - b.dataset.k);
 const btnLeds = [...document.querySelectorAll('.led[data-b]')];
@@ -513,6 +528,7 @@ for (const el of keyEls) {
 }
 $('power').addEventListener('click', ensureStart);
 $('panel').addEventListener('pointerdown', ensureStart, true);
+$('panel').addEventListener('contextmenu', e => e.preventDefault());
 const keyMap = Object.fromEntries(BTNS.map(b => [b.k, b.l]));
 const typing = e => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
 const keysDown = new Set();                     /* buttons held from the computer's keyboard, let go if the page loses focus */
