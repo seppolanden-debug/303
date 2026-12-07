@@ -682,7 +682,7 @@ static int fx_dim(const fxp_t *p, int fx)                     /* a knob whose pa
 static const char *fx_value(char *b, const acid1_t *a, int fx, float v)
 {
     switch (fx) {
-    case FX_GAIN:   put_fixed(b, fx_gain_db(v), 1, 1); return "dB trim";
+    case FX_GAIN:   put_fixed(b, fx_gain_db(v), 1, 1); return "dB gain";
     case FX_TILT:   put_fixed(b, fx_tilt_db(v), 1, 1); return "dB at 10 kHz";
     case FX_DRIVE:  put_fixed(b, fx_drive_db(v), 0, 1); return "dB gain, top";
     case FX_FILTER: put_i(b, (int)(fx_filter_hz(v) + 0.5f)); return "Hz corner";

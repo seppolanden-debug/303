@@ -27,13 +27,12 @@
 #define RFILT 100e3f
 #define C8 3.3e-9f
 
-/* ---- the mixer channel (Boss BX-8 / BX-16): see fx.h for what is known and what is guessed ---- */
-#define BX_VP 6.5f                    /* the rails, as output swing */
-#define BX_VN 6.0f
-#define BX_GAIN_DB 40.f
-#define BX_LS_HZ 100.f
-#define BX_HS_HZ 10e3f
-#define BX_EQ_DB 15.f
+/* ---- the mixer channel (Boss BX-8 / BX-16, its service notes): see fx.h ---- */
+#define BX_VP 13.0f                   /* the M5218's swing on +-15 V through 220 R */
+#define BX_VN 12.6f
+#define BX_C12 1e-6f                  /* the input's coupling capacitor */
+#define BX_DON 0.3f                   /* D102 / D103 (1SS133, taken as the 1N914): under 2 uA below this */
+#define BX_EQ_NORM 6.5736f            /* 1 / the EQ's loss at 1 kHz with both knobs at noon (16.36 dB) */
 
 #define LIM_CEIL 3.4f                 /* just above the 303's loudest accent */
 #define LIM_REL_S 0.08f
@@ -49,6 +48,7 @@ static float bessel_i0(float x)
 
 #if FX_DIODE_TABLE
 static void diode_table(fx_t *f);
+static void bx_diode_table(fx_t *f);
 #endif
 static void hall_init(fx_t *f);
 
@@ -76,11 +76,13 @@ void fx_init(fx_t *f, float sr)
     for (int n = 0; n < 23; n++) f->h[FX_FIR - 1 - n] = f->h[n];
 #endif
     f->lim_g = 1.f;
+    f->bx_t = -1.f;                                             /* the EQ's network: worked out when first used */
     f->comp_env = -120.f;
     f->byp_st = 1.f / (0.010f * sr);                            /* the bypass: 10 ms either way */
     hall_init(f);
 #if FX_DIODE_TABLE
     diode_table(f);
+    bx_diode_table(f);
 #endif
 }
 
@@ -95,16 +97,9 @@ typedef struct {
     float level, blend;
     float dc_a;                       /* output coupling, ~3 Hz */
     /* mixer */
-    float gain, comp;
-    float ls_b0, ls_b1, ls_a1, hs_b0, hs_b1, hs_a1;
+    float gain, comp, rf, ri, div, gn, kc;
+    int bx_r; float bx_w;             /* FX_DIODE_TABLE: the BX's rows around this GAIN */
 } coef_t;
-
-/* a first-order shelf (s b1 + b0) / (s + a0), bilinear with the corner prewarped */
-static void shelf(float b1, float b0, float a0, float w0, float fs, float *B0, float *B1, float *A1)
-{
-    float K = w0 / tanf(w0 / (2.f * fs)), d = K + a0;
-    *B0 = (b1 * K + b0) / d; *B1 = (b0 - b1 * K) / d; *A1 = (a0 - K) / d;
-}
 
 static void coefs(const fx_t *f, const fxp_t *p, coef_t *c)
 {
@@ -134,15 +129,21 @@ static void coefs(const fx_t *f, const fxp_t *p, coef_t *c)
     c->level = fx_taper_a(k[FX_LEVEL]);
     c->blend = k[FX_BLEND];
     c->dc_a = 1.f - 6.2831853f * 3.f / fs;
-    /* mixer: the trim, the fader that follows it up to the rails, the shelves as one tilt */
-    c->gain = expf(fx_gain_db(k[FX_GAIN]) * 0.115129255f);    /* dB to linear */
-    float g_rail = BX_VP / V_LOUDEST;                            /* the trim that brings the loudest accent to the rail */
+    /* mixer: GAIN's two sides, the fader that follows the gain up to the rails */
+    c->rf = fx_bx_rf(k[FX_GAIN]); c->ri = fx_bx_ri(k[FX_GAIN]);
+    c->gain = c->rf / c->ri;
+    c->div = 1.f / (c->rf + c->ri);                              /* the inverting input off earth: (rf e + ri y) div */
+    c->gn = 1.f / c->ri + 1.f / c->rf;                           /* ... seen through both, for the diodes */
+    c->kc = 1.f / (c->ri * BX_C12 * fs);                         /* C12's charge over a sample, per volt across R_i */
+#if FX_DIODE_TABLE
+    {
+        float x = (logf(c->gn) - f->bx_l0) * f->bx_lsc;
+        x = clampf(x, 0.f, (float)(FX_DT_ROWS - 1) - 1e-4f);
+        c->bx_r = (int)x; c->bx_w = x - (float)c->bx_r;
+    }
+#endif
+    float g_rail = BX_VP / V_LOUDEST;                            /* the gain that brings the loudest accent to the rail */
     c->comp = c->gain < g_rail ? 1.f / c->gain : 1.f / (g_rail * sqrtf(c->gain / g_rail));   /* past it, half the dB */
-    float t = fx_tilt_db(k[FX_TILT]) / BX_EQ_DB;                /* -1 .. 1: bass up / top up */
-    float gl = expf(-t * BX_EQ_DB * 0.115129255f), gh = expf(t * BX_EQ_DB * 0.115129255f);
-    float wl = 6.2831853f * BX_LS_HZ, wh = 6.2831853f * BX_HS_HZ, sl = sqrtf(gl), sh = sqrtf(gh);
-    shelf(1.f, wl * sl, wl / sl, wl, fs, &c->ls_b0, &c->ls_b1, &c->ls_a1);      /* DC gl, top 1, centred on wl */
-    shelf(gh, wh * sh, wh * sh, wh, fs, &c->hs_b0, &c->hs_b1, &c->hs_a1);      /* DC 1, top gh, centred on wh */
 }
 
 /* the clipper's node: A0 - gs v = 2 Is sinh(v / nVt), solved to within 5e-7 V, from vstart */
@@ -201,6 +202,19 @@ static void diode_table(fx_t *f)
         float gs = expf(l0 + (l1 - l0) * (float)r / (float)(FX_DT_ROWS - 1)), v = 0.f;
         for (int i = 0; i <= FX_DT_N; i++) { v = diode_exact(dt_a(i) * gs, gs, v); f->dt[r][i] = v; }
         f->dt[r][FX_DT_N + 1] = f->dt[r][FX_DT_N];                 /* past 12 V: held */
+    }
+}
+/* the BX's input diodes the same way: v against a, rows in ln of the conductance they see through R_i and R_f,
+ * which only GAIN moves */
+static float bx_gn(float k) { return 1.f / fx_bx_ri(k) + 1.f / fx_bx_rf(k); }
+__attribute__((noinline)) static void bx_diode_table(fx_t *f)
+{
+    float l0 = logf(bx_gn(0.f)), l1 = logf(bx_gn(1.f));
+    f->bx_l0 = l0; f->bx_lsc = (float)(FX_DT_ROWS - 1) / (l1 - l0);
+    for (int r = 0; r < FX_DT_ROWS; r++) {
+        float gs = expf(l0 + (l1 - l0) * (float)r / (float)(FX_DT_ROWS - 1)), v = 0.f;
+        for (int i = 0; i <= FX_DT_N; i++) { v = diode_exact(dt_a(i) * gs, gs, v); f->bx_dt[r][i] = v; }
+        f->bx_dt[r][FX_DT_N + 1] = f->bx_dt[r][FX_DT_N];
     }
 }
 static inline float dt_row(const float *t, float a)
@@ -275,16 +289,97 @@ static float rail(float x, float v)
 }
 static float rails(float x) { return x >= 0.f ? rail(x, BX_VP) : -rail(-x, BX_VN); }
 
+/* the inverting input when the diodes across the op-amp's inputs (D102 / D103) may conduct: a, the voltage it would sit
+ * at with them off, seen through gn; solved as the RAT's clipper is (from the last sample's answer, or on the FM-1
+ * from a table) */
+static float bx_diodes(fx_t *f, const coef_t *c, float a)
+{
+    if (a < BX_DON && a > -BX_DON) return f->bx_v6 = a;
+#if FX_DIODE_TABLE
+    float sa = a < 0.f ? -a : a, v = dt_row(f->bx_dt[c->bx_r], sa);
+    v += c->bx_w * (dt_row(f->bx_dt[c->bx_r + 1], sa) - v);
+    return f->bx_v6 = a < 0.f ? -v : v;
+#else
+    return f->bx_v6 = diode_exact(c->gn * a, c->gn, f->bx_v6);
+#endif
+}
+
+/* the gain stage as its circuit: C12 in series with R_i into the inverting input, R_f back from the output. While
+ * the op-amp keeps its input at earth, the output is -R_f / R_i times what is across R_i; on a rail it cannot, the
+ * input rises toward the signal (held by the diodes), and C12's current, (e - v6) / R_i, nearly stops */
 static float channel(fx_t *f, const coef_t *c, float x, float *peak)
 {
-    float y = c->gain * x;                                       /* the trim amp */
-    float ay = y >= 0.f ? y / BX_VP : -y / BX_VN; if (ay > *peak) *peak = ay;
-    y = rails(y);
-    float l = c->ls_b0 * y + c->ls_b1 * f->ls_x - c->ls_a1 * f->ls_y;   /* the EQ amp */
-    f->ls_x = y; f->ls_y = l;
-    float h = c->hs_b0 * l + c->hs_b1 * f->hs_x - c->hs_a1 * f->hs_y;
-    f->hs_x = l; f->hs_y = h;
-    return rails(h) * c->comp;                                   /* its rails, the fader */
+    float e = x - f->bx_vc;                                      /* across R_i while the input is at earth */
+    float lin = -c->gain * e;                                    /* the op-amp, inverting */
+    float ay = lin >= 0.f ? lin / BX_VP : -lin / BX_VN; if (ay > *peak) *peak = ay;
+    float y = rails(lin);
+    float v6 = bx_diodes(f, c, (c->rf * e + c->ri * y) * c->div);   /* 0 while it is linear */
+    f->bx_vc += (e - v6) * c->kc;
+    return -y * c->comp;                                         /* the fader; the right way up again */
+}
+
+/* the EQ, passive, at the 4x rate: the network solved with each capacitor as its trapezoidal companion (2C/T and a history
+ * current J), so a sample is [out, J'] = K [in, J]. K is worked out again when the tilt moves: treble at t, bass at
+ * 1 - t. Nodes: B2 (R109 / C107), P1 and P2 (BASS's ends), W (its wiper), Q1 and Q2 (TREBLE's ends), T (its wiper:
+ * out, into the fader's 50K) */
+__attribute__((noinline)) static void bx_eq_build(fx_t *f, float t)
+{
+    enum { B2, P1, P2, W, Q1, Q2, TT, NN };
+    const float gc[4] = { 2.f * 47e-9f * f->fs, 2.f * 220e-9f * f->fs, 2.f * 5.6e-9f * f->fs, 2.f * 27e-9f * f->fs };
+    float rb_cut = 50e3f * fx_taper_jis(1.f - t), rt_cut = 50e3f * fx_taper_jis(t);   /* each wiper to its cut end */
+    float rb_boost = 50e3f - rb_cut, rt_boost = 50e3f - rt_cut;
+    rb_cut = rb_cut < 1.f ? 1.f : rb_cut; rb_boost = rb_boost < 1.f ? 1.f : rb_boost;   /* a pot's end: an ohm, not none */
+    rt_cut = rt_cut < 1.f ? 1.f : rt_cut; rt_boost = rt_boost < 1.f ? 1.f : rt_boost;
+    float G[NN][NN] = { { 0 } }, R[NN][5] = { { 0 } };          /* columns of R: the input, then J1 .. J4 */
+    #define EL(a, b, g) do { float g_ = (g); G[a][a] += g_; G[b][b] += g_; G[a][b] -= g_; G[b][a] -= g_; } while (0)
+    #define EG(a, g) (G[a][a] += (g))                           /* to earth */
+    #define CJ(a, b, j) do { R[a][1 + (j)] += 1.f; R[b][1 + (j)] -= 1.f; } while (0)
+    EG(P1, 1.f / 8.2e3f); R[P1][0] += 1.f / 8.2e3f;             /* R107 from the input */
+    EL(P1, W, 1.f / rb_boost); EL(W, P2, 1.f / rb_cut);         /* BASS */
+    EL(P1, W, gc[0]); CJ(P1, W, 0);                             /* C105 */
+    EL(W, P2, gc[1]); CJ(W, P2, 1);                             /* C106 */
+    EG(P2, 1.f / 1.5e3f);                                       /* R108 */
+    EL(W, TT, 1.f / 1.5e3f);                                    /* R110 */
+    EG(B2, 1.f / 1.5e3f); R[B2][0] += 1.f / 1.5e3f;             /* R109 from the input */
+    EL(B2, Q1, gc[2]); CJ(B2, Q1, 2);                           /* C107 */
+    EL(Q1, TT, 1.f / rt_boost); EL(TT, Q2, 1.f / rt_cut);       /* TREBLE */
+    EG(Q2, gc[3]); R[Q2][4] += 1.f;                             /* C108, to earth */
+    EG(TT, 1.f / 50e3f);                                        /* the fader */
+    #undef EL
+    #undef EG
+    #undef CJ
+    for (int i = 0; i < NN; i++) {                              /* Gauss-Jordan, partial pivoting */
+        int pv = i; for (int r = i + 1; r < NN; r++) if ((G[r][i] < 0.f ? -G[r][i] : G[r][i]) > (G[pv][i] < 0.f ? -G[pv][i] : G[pv][i])) pv = r;
+        if (pv != i) for (int q = 0; q < NN; q++) { float tq = G[i][q]; G[i][q] = G[pv][q]; G[pv][q] = tq; if (q < 5) { tq = R[i][q]; R[i][q] = R[pv][q]; R[pv][q] = tq; } }
+        float iv = 1.f / G[i][i];
+        for (int q = 0; q < NN; q++) G[i][q] *= iv;
+        for (int q = 0; q < 5; q++) R[i][q] *= iv;
+        for (int r = 0; r < NN; r++) if (r != i && G[r][i] != 0.f) {
+            float m = G[r][i];
+            for (int q = 0; q < NN; q++) G[r][q] -= m * G[i][q];
+            for (int q = 0; q < 5; q++) R[r][q] -= m * R[i][q];
+        }
+    }
+    for (int q = 0; q < 5; q++) {                               /* the capacitors' voltages, then 2 Gc x */
+        f->bx_K[0][q] = R[TT][q] * BX_EQ_NORM;
+        f->bx_K[1][q] = 2.f * gc[0] * (R[P1][q] - R[W][q]);
+        f->bx_K[2][q] = 2.f * gc[1] * (R[W][q] - R[P2][q]);
+        f->bx_K[3][q] = 2.f * gc[2] * (R[B2][q] - R[Q1][q]);
+        f->bx_K[4][q] = 2.f * gc[3] * R[Q2][q];
+    }
+    f->bx_t = t;
+}
+
+static float bx_eq(fx_t *f, float u)
+{
+    const float (*K)[5] = (const float (*)[5])f->bx_K;
+    float *J = f->bx_J, j0 = J[0], j1 = J[1], j2 = J[2], j3 = J[3];
+    float y = K[0][0] * u + K[0][1] * j0 + K[0][2] * j1 + K[0][3] * j2 + K[0][4] * j3;
+    J[0] = K[1][0] * u + K[1][1] * j0 + K[1][2] * j1 + K[1][3] * j2 + K[1][4] * j3 - j0;
+    J[1] = K[2][0] * u + K[2][1] * j0 + K[2][2] * j1 + K[2][3] * j2 + K[2][4] * j3 - j1;
+    J[2] = K[3][0] * u + K[3][1] * j0 + K[3][2] * j1 + K[3][3] * j2 + K[3][4] * j3 - j2;
+    J[3] = K[4][0] * u + K[4][1] * j0 + K[4][2] * j1 + K[4][3] * j2 + K[4][4] * j3 - j3;
+    return y;
 }
 
 /* ------------------------------------------------------------------ digital --- */
@@ -649,7 +744,17 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
     for (int i = 0; i < NFX; i++) f->ks[i] += (p->k[i] - f->ks[i]) * sm;
     if (f->ks[FX_OUT] != f->out_k) { f->out_k = f->ks[FX_OUT]; f->out_lin = expf(fx_out_db(f->out_k) * 0.115129255f); }
     coef_t c;
-    int os_on = p->pedal == PEDAL_RAT || f->ks[FX_GAIN] > 0.002f || f->ks[FX_TILT] > 0.502f || f->ks[FX_TILT] < 0.498f;
+    /* the channel is in while its GAIN is up or its EQ off noon (both there: transparent, as if the 303 went to
+     * the desk with nothing on it). It runs in the 4x part: its gain stage clips, and its EQ's treble, worked out
+     * with the bilinear map, would land 17 % high at 10 kHz at 1x (4x: 1 %; the FM-1's 2x: 4 %, 0.3 dB) */
+    int bx_gain = f->ks[FX_GAIN] > 0.002f, bx_eq_on = bx_gain || f->ks[FX_TILT] > 0.502f || f->ks[FX_TILT] < 0.498f;
+    int os_on = p->pedal == PEDAL_RAT || bx_eq_on;
+    if (bx_eq_on) {
+        if (f->ks[FX_TILT] != f->bx_t) bx_eq_build(f, f->ks[FX_TILT]);
+        if (!f->bx_eq_on) f->bx_J[0] = f->bx_J[1] = f->bx_J[2] = f->bx_J[3] = 0.f;
+    }
+    f->bx_eq_on = bx_eq_on;
+    if (!bx_gain) f->bx_vc = f->bx_v6 = 0.f;                     /* C12 settles while the stage is out */
     if (os_on) coefs(f, p, &c); else c.rat = 0;
     float pk_rat = 0.f, pk_bx = 0.f, g_min = 1.f, gr_c = 0.f, duck = 0.f;
     dcoef_t dc; dcoefs(f, p, &dc);
@@ -692,7 +797,9 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
             u *= (float)FX_OS;
             float w = u;
             if (c.rat) { float r = rat(f, &c, u, &pk_rat) * c.level; w = u + c.blend * (r - u); }
-            float y = channel(f, &c, w, &pk_bx) * (1.f / V_PER_UNIT);
+            float y = bx_gain ? channel(f, &c, w, &pk_bx) : w;
+            if (bx_eq_on) y = bx_eq(f, y);
+            y *= 1.f / V_PER_UNIT;
             f->dn_w = f->dn_w ? f->dn_w - 1 : FX_FIR - 1;
             f->dn[f->dn_w] = f->dn[f->dn_w + FX_FIR] = y;
             if (ph == 0) {                     /* down to 1x: (FX_FIR - 1) / FX_OS samples behind (24 at 4x, 23 at 2x) */
@@ -762,7 +869,7 @@ void fx_process(fx_t *f, fxp_t *p, float *buf, int n)
      * (v303.c says more). Once a block; the histories drain to exact zeros once their inputs are. */
     #define DZ(x) do { if ((x) < 1e-15f && (x) > -1e-15f) (x) = 0.f; } while (0)
     DZ(f->hp_x); DZ(f->hp_y); DZ(f->vo); DZ(f->ih4); DZ(f->ih5); DZ(f->ih6); DZ(f->v); DZ(f->ih7); DZ(f->ih8);
-    DZ(f->dc_x); DZ(f->dc_y); DZ(f->ls_x); DZ(f->ls_y); DZ(f->hs_x); DZ(f->hs_y); DZ(f->cr_hold);
+    DZ(f->dc_x); DZ(f->dc_y); DZ(f->bx_vc); DZ(f->bx_v6); DZ(f->bx_J[0]); DZ(f->bx_J[1]); DZ(f->bx_J[2]); DZ(f->bx_J[3]); DZ(f->cr_hold);
     DZ(f->sv1); DZ(f->sv2); DZ(f->ph_fb); DZ(f->fl_fb); DZ(f->dl_hx); DZ(f->dl_hy); DZ(f->dl_lp); DZ(f->comp_env);
     for (int j = 0; j < 4; j++) { DZ(f->ph_x[j]); DZ(f->ph_y[j]); }
     for (int j = 0; j < 2 * FX_UPN; j++) DZ(f->up[j]);

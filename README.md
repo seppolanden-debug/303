@@ -312,7 +312,7 @@ fed back past 100 % never goes quiet on its own: the save waits until it is turn
 
 The effect pages run on the FM-1 too (FX). The render runs in the audio interrupt, so blocks past
 92 % of their slot would starve the screen and the buttons: two in a row turn the strip's oversampled part off
-(the pedal, the trim, the tilt) and count it as G. Until 5 Dec 2026 one was enough, and pressing SAVE to measure
+(the pedal, the BX gain, the tilt) and count it as G. Until 5 Dec 2026 one was enough, and pressing SAVE to measure
 tripped it in the middle of a loud pattern, most likely on the profiler's first block (its code not yet in the
 cache). That part is skipped whenever it would do nothing, so the
 digital and master pages cost little (on a computer, against the voice at 2x: +1 to +8 %). At 4x the RAT and the
@@ -387,8 +387,8 @@ the patterns work on every page.
 | FM-1 control | Drive (FX + key 1) | Digital (key 2) | Delay (key 3) | Hall (key 4) | Master (key 5) |
 | --- | --- | --- | --- | --- | --- |
 | SELECT | pedal: off, RAT | modulation: off, phaser, flanger | time: off, 1/16, 1/8T, 1/8, 3/16, 1/4, 3/8, 1/2 | size: off, room, hall | pump: off, every 1/4, 1/8, 1/2 note |
-| ALGORITHM | BX gain, 0 to +40 dB | crush bits, 16 to 2 | send | send | compression: threshold 0 to -30 dB, with make-up |
-| PRESETS | EQ tilt: 10 kHz one way, 100 Hz the other, up to 15 dB | crush rate, down to 800 Hz | feedback, to 110 % | decay, 0.3-12 s | pump depth, to -18 dB |
+| ALGORITHM | BX gain, +5 to +44 dB | crush bits, 16 to 2 | send | send | compression: threshold 0 to -30 dB, with make-up |
+| PRESETS | EQ tilt: treble at 10 kHz one way, bass at 100 Hz the other, +-10 dB | crush rate, down to 800 Hz | feedback, to 110 % | decay, 0.3-12 s | pump depth, to -18 dB |
 | KNOB 1 | the RAT's DISTORTION | DJ filter: left low-pass (to 50 Hz), right high-pass (to 10 kHz) | low cut in the loop, 20 Hz-1 kHz | low cut on the way in, 20 Hz-1 kHz | attack, 0.1-30 ms |
 | KNOB 2 | its FILTER | the DJ filter's resonance | high cut in the loop, 20 kHz-600 Hz | high cut in the tail, 20 kHz-600 Hz | release, 50-1200 ms |
 | KNOB 3 | blend with the dry 303 | modulation speed, 0.05-8 Hz | tape wow, to +-3 ms | pre-delay, 0-80 ms | parallel mix |
@@ -465,14 +465,23 @@ sample: the input coupling, the non-inverting gain stage with its whole feedback
 LM308's gain-bandwidth (316 kHz), slew rate (0.3 V/us) and rails, then the 1N914 pair behind 4.7 uF and
 1k, solved together with the FILTER network that loads it, and the VOLUME pot. `build/fxtest` checks it
 against the circuit: 30 dB at most at 10 kHz with the distortion fully up, the filter's corner at 470 Hz
-fully clockwise. The mixer is one channel of a Boss BX-8 / BX-16 driven into its rails: the trim amp,
-then the 2-band EQ, whose amplifier clips too. There was no BX schematic to hand, so its rails
-(+6.5 / -6.0 V swing), shelf corners (100 Hz, 10 kHz) and slight asymmetry are informed guesses; its
-op-amps (M5218, 7 MHz, 3 V/us) are far quicker than a bass line needs, so the rails are what shape it.
-The fader follows the trim (dB for dB until the loudest accent reaches the rails, half the dB past that),
-so more gain is more drive and only a little more volume. A peak limiter sits last. The pedal and mixer
+fully clockwise. The mixer is one channel of a Boss BX-8 / BX-16, rebuilt on 7 Dec 2026 from the
+mixers' service notes (Apr 1988, the CH board's circuit diagram; until then its rails and EQ were guesses).
+The input is C12 (1 uF) into R101 (1k5) and the GAIN pot (100K-C), whose wiper is an M5218's inverting
+input; the pot's far side and R102 (220k), with R103 (1M) across, are the feedback: +5 to +44 dB. The
+op-amps run on +-15 V through 220 R each, about +-13 V of swing. Because C12 works into R101 and the
+pot's near side, the input's low cut rises with the gain, 1.6 Hz at the bottom to 106 Hz at the top; the
+stage is solved as its circuit each sample, so while the output sits on a rail the inverting input leaves
+earth (held by D102 / D103), C12 all but stops charging, and that low cut thins a clean signal but hardly
+touches a clipped one. The EQ is passive, BASS and TREBLE (50K-A pots) in a network that is 16 dB down
+at noon and +-10 dB at 100 Hz and 10 kHz at its ends, as the notes' spec says; it is solved as that
+network (its four capacitors as trapezoidal companions) and turned by one knob, treble with it and bass
+against. `build/fxtest` checks the gain law and the EQ against the network worked out apart
+(`tools/bx_tone.py`), within 0.1 dB at 4x. The fader feeds a second amp at +18 dB; here it follows the gain
+(dB for dB until the loudest accent reaches the rails, half the dB past that), as you would pull it
+down by hand, so that second amp never reaches its rails and is left out. More gain is more drive and only a little more volume. A peak limiter sits last. The pedal and mixer
 run at 4x (a 97-tap linear-phase FIR, 24 samples of delay); with the RAT flat out, aliases stay 63 dB or
-more under a 440 Hz fundamental. With the pedal off, the trim at 0 dB and the tilt flat, the strip passes
+more under a 440 Hz fundamental. With the pedal off, the gain at its bottom and the tilt at noon, the strip passes
 the 303 through within -71 dB. `build/fxtest wav OUT.wav` plays the demo through eight settings.
 
 `prototype/` holds the Python prototype the sound was tuned with (needs numpy, scipy and a C compiler);

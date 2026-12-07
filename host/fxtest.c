@@ -127,6 +127,33 @@ int main(int argc, char **argv)
     CHECK(d1 > 36 && d1 < 42, "  at 3 kHz about 316k / 3k = 40 dB");
     CHECK(d100 > 38 && d100 < 45, "  at 30 Hz both legs' capacitors are in play: 1 + 100k / |846 R| = 41.5 dB");
 
+    /* 2b. the BX channel against its service notes (CH board): the gain law, the EQ network, the input's low cut.
+     * The EQ's figures are the network's, worked out apart in tools/bx_tone.py; here it runs at 4x, where the
+     * bilinear map moves 10 kHz by 1 % */
+    printf("      BX gain: %.1f, %.1f, %.1f dB at the bottom, half way, the top (R_f / R_i: 5.0, 23.0, 44.2)\n", fx_gain_db(0.f), fx_gain_db(.5f), fx_gain_db(1.f));
+    CHECK(fabs(fx_gain_db(0.f) - 5.0) < 0.1 && fabs(fx_gain_db(1.f) - 44.2) < 0.1 && fabs(fx_gain_db(.5f) - 23.0) < 0.2,
+          "BX gain from the circuit: (220k + far side) || 1M over 1k5 + near side, 100K-C");
+    {
+        static const struct { float t; double hz, want; } E[] = {
+            { 1.f, 100, -10.15 }, { 1.f, 1000, 1.49 }, { 1.f, 10000, 11.31 },
+            { 0.f, 100, 10.35 }, { 0.f, 1000, 0.70 }, { 0.f, 10000, -10.98 },
+            { .75f, 100, -3.80 }, { .75f, 10000, 1.90 }, { .25f, 100, 1.63 }, { .25f, 10000, -4.41 } };
+        double worst = 0;
+        for (unsigned i = 0; i < sizeof E / sizeof E[0]; i++) {
+            fxp_t q; fx_defaults(&q); q.k[FX_TILT] = E[i].t;
+            double g = sine_gain(&q, E[i].hz, 0.1), d = fabs(g - E[i].want);
+            if (d > worst) worst = d;
+            if (d > 0.6) printf("      tilt %.2f, %5.0f Hz: %+.2f dB, the network %+.2f\n", E[i].t, E[i].hz, g, E[i].want);
+        }
+        CHECK(worst < 0.6, "BX EQ, passive, both ends and a quarter in: against the network within %.2f dB (+-10 dB at 100 Hz and 10 kHz, the spec)", worst);
+        fxp_t q; fx_defaults(&q); q.k[FX_GAIN] = .003f;
+        double n1 = sine_gain(&q, 1000, 0.1), n50 = sine_gain(&q, 50, 0.1);
+        CHECK(fabs(n1) < 0.1 && fabs(n50 + 0.85) < 0.3, "  at noon, the channel in: %+.2f dB at 1 kHz, %+.2f dB at 50 Hz (the network: 0, -0.85)", n1, n50);
+        q.k[FX_GAIN] = 1.f;
+        double h1 = sine_gain(&q, 1000, 0.02), h50 = sine_gain(&q, 50, 0.02);
+        CHECK(fabs(h50 - h1 + 8.25) < 0.5, "  GAIN full, clean: 50 Hz %.2f dB under 1 kHz (C12 into 1k5: 106 Hz, 7.4 dB, and the EQ's 0.85)", h1 - h50);
+    }
+
     /* 3. driven flat out: finite, bounded, the meters awake */
     setup(&B, &F, 1); B.fx.pedal = PEDAL_RAT;
     for (int i = 0; i <= FX_LEVEL; i++) B.fx.k[i] = 1.f;
@@ -445,8 +472,8 @@ int main(int argc, char **argv)
                   "  its meters stay down: RAT %.2f, BX %.2f, compressor %.2f dB, pump %.2f dB", q.m_rat, q.m_bx, q.m_comp, q.m_pump);
         }
         #undef HARD
-        /* the 4x part's delay is FX_LAT: a tilt a hair off flat runs it, all but transparent; where does it line up? */
-        BPSET(); q.k[FX_TILT] = .503f; for (int i = 0; i < NFX; i++) fx.ks[i] = q.k[i];
+        /* the 4x part's delay is FX_LAT: the BX's gain a hair up runs it, all but transparent; where does it line up? */
+        BPSET(); q.k[FX_GAIN] = .003f; for (int i = 0; i < NFX; i++) fx.ks[i] = q.k[i];
         memcpy(w, in, sizeof w); BPRUN(w, SR);
         int best = -1; double be = 1e30;
         for (int L = 0; L < 40; L++) { double e = 0; for (int i = SR / 10; i < SR; i++) { double d = w[i] - in[i - L]; e += d * d; } if (e < be) { be = e; best = L; } }

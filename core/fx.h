@@ -8,13 +8,23 @@
  *            0.3 V/us, output within 1 V of the 9 V rails; then 4.7 uF and 1k into the 1N914 pair to ground,
  *            solved with the FILTER network (100K-A + 1k5 into 3.3 nF: 475 Hz to 32 kHz) loading it; the JFET
  *            buffer and the VOLUME pot (100K-A). BLEND mixes the 303 back in (the original has no blend).
- *   mixer    One channel of a Boss BX-8 / BX-16 driven hot: the trim amp (0 to +40 dB: the BX's input range is
- *            -50 to -10 dBm) into its rails, then the 2-band EQ, whose amplifier clips too. The BX's op-amps are
- *            M5218s (7 MHz, 3 V/us), far quicker than a bass line needs, so what shapes the sound is the rails.
- *            There was no BX schematic to work from: the rails (+6.5 / -6.0 V swing), the shelf corners
- *            (100 Hz, 10 kHz, +-15 dB, set here as one tilt) and the slight asymmetry are informed guesses.
- *            The fader follows the trim (dB for dB until the loudest accent reaches the rails, half the dB past
- *            that), as you would pull it down by hand: more gain means more drive, and only a little more volume.
+ *   mixer    One channel of a Boss BX-8 / BX-16, from its service notes (Apr 1988: the CH board's circuit diagram).
+ *            The input: C12 1 uF into R101 1k5 and GAIN (VR101, 100K-C), whose wiper is the inverting input of an
+ *            M5218; the pot's far side and R102 220k are the feedback, R103 1M across them: +5 to +44 dB. Because
+ *            C12 works into R101 and the pot's near side, the input's low cut rises with the gain, 1.6 Hz at the
+ *            bottom to 106 Hz at the top. D102 / D103 across the op-amp's inputs hold them within a diode drop
+ *            when it clips. The op-amps run on +-15 V (2SD1406 / 2SB1015 followers off RD16EB zeners), each
+ *            through 220 R: about +13 / -12.6 V of swing (the half volt between them is a guess). The stage is
+ *            solved as that circuit each sample: while the output is on a rail the inverting input leaves earth,
+ *            so C12 all but stops charging, and the low cut that thins a clean signal hardly touches a clipped
+ *            one. Then the EQ, passive: BASS (8k2, VR102 50K-A with 47 nF and 220 nF across its halves, 1k5) and
+ *            TREBLE (1k5 and 5.6 nF, VR103 50K-A, 27 nF), joined through 1k5 and loaded by the fader (VR104,
+ *            50K-A): 16 dB down at noon, +-10 dB at 100 Hz and 10 kHz at the ends (the notes' spec), most of the
+ *            boost in the last part of the turn, as the A-taper pots give it. One knob turns both, treble with it
+ *            and bass against. The fader feeds a second M5218 at +18 dB (47k over 6k8); here the fader follows
+ *            the gain (dB for dB until the loudest accent reaches the rails, half the dB past that), as you would
+ *            pull it down by hand, and so that second amp never gets near its rails. The overload light (Q101 /
+ *            Q102 off 47k and 12k) would come on at about 6 V, 7 dB before the clip.
  *   digital  (1x, after the mixer) a crusher: sample rate held down (to 800 Hz) and bits taken away (to 2); a DJ
  *            filter, one knob, low-pass to the left of the middle and high-pass to the right, resonant; a phaser
  *            (4 all-pass stages, the classic pedal count, with feedback) or a flanger (0.3-6 ms, feedback).
@@ -125,8 +135,22 @@ static inline float fx_db(float lin) { return lin > 1e-6f ? 8.68588964f * logf(l
 static inline float fx_drive_db(float k) { return fx_db(1.f + 100e3f * fx_taper_a(k) / 43.42f); } /* 1 + Rdist / (47 || 560) */
 static inline float fx_filter_hz(float k) { return 1.f / (6.2831853f * (100e3f * fx_taper_a(k) + 1.5e3f) * 3.3e-9f); }
 static inline float fx_level_db(float k) { return fx_db(fx_taper_a(k)); }
-static inline float fx_gain_db(float k) { return 40.f * k; }
-static inline float fx_tilt_db(float k) { return 30.f * k - 15.f; }   /* the 10 kHz shelf; 100 Hz goes the other way */
+/* the BX's pots: Japanese A taper, 15 % of the track at half turn ((b^k - 1) / (b - 1), b = (1 / .15 - 1)^2) */
+static inline float fx_taper_jis(float k) { return (expf(k * 3.46920f) - 1.f) * (1.f / 31.1111f); }
+/* GAIN (100K-C, the mirror of an A): its wiper's distance from the R101 end; the stage's gain, R_f / R_i */
+static inline float fx_bx_near(float k) { return 100e3f * fx_taper_jis(1.f - k); }
+static inline float fx_bx_rf(float k) { return 1.f / (1.f / (220e3f + 100e3f - fx_bx_near(k)) + 1e-6f); }   /* R102 + far side, || R103 */
+static inline float fx_bx_ri(float k) { return 1.5e3f + fx_bx_near(k); }                                   /* R101 + near side */
+static inline float fx_gain_db(float k) { return fx_db(fx_bx_rf(k) / fx_bx_ri(k)); }
+/* EQ tilt: what the treble does at 10 kHz against noon (the bass goes the other way at 100 Hz), from the network
+ * (tools/bx_tone.py), every 16th of the turn */
+static inline float fx_tilt_db(float k)
+{
+    static const float D[17] = { -10.64f, -10.26f, -8.06f, -5.85f, -4.07f, -2.69f, -1.59f, -0.72f, 0.f,
+                                 .61f, 1.16f, 1.68f, 2.23f, 2.91f, 3.91f, 5.81f, 11.64f };
+    float x = (k < 0.f ? 0.f : k > 1.f ? 1.f : k) * 16.f; int i = (int)x; if (i > 15) i = 15;
+    return D[i] + (x - (float)i) * (D[i + 1] - D[i]);
+}
 static inline const char *fx_pedal_name(int p) { return p == PEDAL_RAT ? "RAT" : "OFF"; }
 static inline const char *fx_mod_name(int m) { return m == MOD_PHASER ? "PHASER" : m == MOD_FLANGER ? "FLANGER" : "OFF"; }
 static inline const char *fx_pump_name(int m) { return m == PUMP_4 ? "1/4" : m == PUMP_8 ? "1/8" : m == PUMP_2 ? "1/2" : "OFF"; }
@@ -213,6 +237,7 @@ typedef struct {
     int blk_n; float blk_sm, blk_fall, lim_rel, out_k, out_lin;   /* constants kept between blocks */
 #if FX_DIODE_TABLE
     float dt[FX_DT_ROWS][FX_DT_N + 2], dt_l0, dt_lsc;
+    float bx_dt[FX_DT_ROWS][FX_DT_N + 2], bx_l0, bx_lsc;   /* the BX's input diodes, rows in ln gn over GAIN */
 #endif
     float ks[NFX];                    /* the knobs, smoothed */
     /* RAT */
@@ -220,8 +245,10 @@ typedef struct {
     float vo, ih4, ih5, ih6;          /* op-amp output; the capacitors' history currents (trapezoidal) */
     float v, ih7, ih8;                /* the diodes' node; C7, C8 */
     float dc_x, dc_y;                 /* the output coupling */
-    /* mixer */
-    float ls_x, ls_y, hs_x, hs_y;     /* the two shelves */
+    /* mixer: C12's voltage and the op-amp's inverting input; the EQ network (all at 4x): [out, J'] = K [in, J] (J the capacitors' history currents,
+     * row 1-4 already the next J's 2 Gc x part), the tilt it was worked out for, and whether it ran last block */
+    float bx_vc, bx_v6;
+    float bx_K[5][5], bx_J[4], bx_t; int bx_eq_on;
     /* digital: crusher, DJ filter (a TPT state-variable filter), phaser, flanger */
     float cr_ph, cr_hold;
     float sv1, sv2;

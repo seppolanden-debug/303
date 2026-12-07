@@ -731,7 +731,7 @@ int main(void)
         const v303_t *v = &A.voice;
         const float vs[] = { v->e, v->e1, v->ae, v->ae1, v->sw, v->vca, v->acv, v->acc_prev, v->o_hx1, v->o_hy1, v->o_ax1,
                              v->o_ay1, v->nt_x1, v->nt_x2, v->nt_y1, v->nt_y2, v->osc_x1, v->osc_y1, v->s[0], v->s[1], v->s[2], v->s[3], v->s[4] };
-        const float fs[] = { F.hp_x, F.hp_y, F.vo, F.ih4, F.ih5, F.ih6, F.v, F.ih7, F.ih8, F.dc_x, F.dc_y, F.ls_x, F.ls_y, F.hs_x, F.hs_y,
+        const float fs[] = { F.hp_x, F.hp_y, F.vo, F.ih4, F.ih5, F.ih6, F.v, F.ih7, F.ih8, F.dc_x, F.dc_y, F.bx_vc, F.bx_J[0], F.bx_J[1], F.bx_J[2], F.bx_J[3],
                              F.sv1, F.sv2, F.ph_fb, F.fl_fb, F.dl_hx, F.dl_hy, F.dl_lp, F.comp_env, A.fx.m_rat, A.fx.m_bx, A.fx.m_dly,
                              F.rv_hx, F.rv_hy, F.rv_ya, F.rv_yb, A.fx.m_rev };
         int dn = 0;
