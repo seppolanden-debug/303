@@ -26,8 +26,6 @@ typedef struct {
     float res_link;               /* resonance knob -> accent sweep (the dual pot) */
     float tune;                   /* semitones, the TUNING knob (-12..+12) */
     int   square;                 /* 0 saw, 1 square */
-    int   super;                  /* the browser's secret wave (ACID1_SECRET builds only): this many saws, detuned
-                                     around the 303's own; 0 the 303's wave. The FM-1 build leaves it 0 */
     int   osc_reset;              /* 1: every new note starts the wave from its edge (a digital-style option);
                                      0: it runs on freely, as the 303's oscillator does (default) */
     unsigned meas;                /* the measured 303 behaviours (after Open303), a bit each: */
@@ -55,6 +53,9 @@ typedef struct {
  * out about 26 ms after the note (24-30), the circuit accent's at 23-32 ms at high resonance, the earlier one
  * tuned by ear's at 16-20 ms. */
 #define V303_M_DEFAULT V303_M_ALL
+    int   super;                  /* the browser's secret wave (ACID1_SECRET builds only): this many saws, detuned
+                                     around the 303's own; 0 the 303's wave. The FM-1 build leaves it 0. Last, so
+                                     the fields the voice's hot code reads keep their places */
 } v303_params_t;
 
 typedef struct {
@@ -91,7 +92,6 @@ typedef struct {
     uint32_t c_meas; int c_ok;    /* the set-up's constants (the rates, the output stage) are for these flags */
     /* oscillator */
     float phase, osc_x1, osc_y1;
-    float ss_ph[6];               /* the supersaw's other saws, free-running (ACID1_SECRET) */
     /* filter: y1..y4, z (feedback high-pass state), and the previous step's (T/2)f */
     float s[5], fp[5];
     float g_prev, acc_prev;       /* for interpolation across the oversampled samples */
@@ -108,6 +108,9 @@ typedef struct {
     float thump;                  /* control feedthrough: the cutoff's control leaks into the output (a soft thump) */
     float noise;                  /* noise at the filter's input (RMS), gated by the VCA like the oscillator */
     uint32_t rng;
+#if ACID1_SECRET
+    float ss_ph[6];               /* the supersaw's other saws, free-running */
+#endif
 } v303_t;
 
 /* the sound approved by ear (30 Nov 2026), the knobs as last heard, with every measured behaviour on (DECAY's

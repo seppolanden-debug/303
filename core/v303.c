@@ -55,7 +55,9 @@ void v303_init(v303_t *v, float sr, const v303_quality_t *q)
 {
     memset(v, 0, sizeof *v);
     v->rng = 0x9E3779B9u;
+#if ACID1_SECRET
     for (int i = 0; i < 6; i++) v->ss_ph[i] = 0.137f + 0.381966f * (float)i - (float)(int)(0.137f + 0.381966f * (float)i);   /* spread, golden-ratio steps */
+#endif
     v->q = *q;
     if (v->q.os != 1 && v->q.os != 2 && v->q.os != 4) v->q.os = 4;
     if (v->q.newton_max < 1) v->q.newton_max = 1;
