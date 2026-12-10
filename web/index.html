@@ -64,6 +64,8 @@ h1{font:700 clamp(34px,4.4vw,48px)/1.05 "Barlow Semi Condensed",sans-serif;lette
 .wk,.bk{position:absolute;top:0;border-radius:0 0 7px 7px;cursor:pointer;touch-action:none}
 .wk{height:100%;background:linear-gradient(#f4f4f2,#e1e1de);border:1px solid #9a9c9e;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding-bottom:6px;color:#202224}
 .wk.dn{background:linear-gradient(#e2e2df,#cfcfcc)}
+.pitchtip{position:fixed;left:0;top:0;transform:translate(-50%,-150%);padding:8px 14px;border-radius:12px;background:#1b1c1ef0;color:#ffd27a;font:700 30px/1 "Barlow Semi Condensed",sans-serif;pointer-events:none;z-index:20;display:none;box-shadow:0 6px 18px #000a}
+.pitchtip.on{display:block}
 .bk{height:56%;background:linear-gradient(#2c2e31,#121315);border:1px solid #000;z-index:2;display:flex;justify-content:center;align-items:flex-end;padding-bottom:8px}
 .bk.dn{background:linear-gradient(#232528,#0c0d0e)}
 .wk .n{font:700 15px/1.1 "Barlow Semi Condensed",sans-serif}
@@ -162,7 +164,7 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
         <p>Hold Accent and press steps to put an accent on them or take it off; Slide works the same, and holding both sets both. While you hold either one, the step lights show only that layer: lit has it, dim is a note without it. On the computer, hold A or S and click the steps.</p>
         <h3>Pitch of a step</h3>
         <p>On a phone held upright the keys fold into two rows, steps 1 to 8 over 9 to 16; turned sideways they are one row again. Hold a button with one finger and tap a key with another, as on the FM-1; a long press is a hold, never a menu.</p>
-        <p>Scroll the mouse wheel over a white key, a semitone a notch. On the device you hold the key and turn Tuning, and Oct minus or plus moves the held step an octave.</p>
+        <p>Hold a white key and slide your finger up or down: the step's note rolls a semitone every 12 pixels, from C1 to C5, and you hear each one. A bubble over your finger names the note, and a step that was a rest becomes a note. Let go and it stays; a press with no slide is still a tap. The mouse does the same with a drag, and the wheel over a white key moves it a semitone a notch. On the device you hold the key and turn Tuning, and Oct minus or plus moves the held step an octave.</p>
       </div>
       <div>
         <h3>16 patterns</h3>
@@ -215,6 +217,7 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
       <tr><td><kbd>B</kbd></td><td>Bypass: every effect out, press again for them back in (the delay and the hall ring on)</td></tr>
       <tr><td><kbd>G</kbd></td><td>Settings: Character on knob 1</td></tr>
       <tr><td>Wheel</td><td>Over a knob turns it; over a white key sets that step's pitch; over Play sets the tempo</td></tr>
+      <tr><td>Drag a white key</td><td>Up or down: that step's pitch, a semitone every 12 pixels (on a phone, slide your finger)</td></tr>
     </table>
     <p class="foot">Each knob shows its FM-1 name under the ACID-1 name. The RAT's component values come from ElectroSmash's analysis of the original circuit; the BX channel comes from the BX-8 / BX-16 service notes (1988). Source: <a href="https://github.com/seppolanden-debug/303">github.com/seppolanden-debug/303</a>, GPL-3.0.</p>
   </div>
@@ -537,6 +540,7 @@ function enc(r, c) {
   send({ t: 'enc', r, c, ms: now() });
 }
 function btn(l, d) {
+  if (d) btnDown.add(l); else btnDown.delete(l);
   if (l === B_PLAY) { if (wheelPlay) { clearTimeout(wheelPlayT); wheelPlay = false; send({ t: 'btn', l, d: 0, ms: now() }); } playHeld = !!d; }
   send({ t: 'btn', l, d, ms: now() });
   document.querySelector(`button[data-l="${l}"]`).classList.toggle('dn', !!d);
@@ -584,11 +588,35 @@ for (const b of document.querySelectorAll('.bt button')) {
     wheelPlayT = setTimeout(() => { if (wheelPlay) { wheelPlay = false; send({ t: 'btn', l, d: 0, ms: now() }); } }, 450);
   }, { passive: false });
 }
+/* hold a step and slide: up or down a semitone every SLIDE_PX, as holding it and turning Tuning does on the FM-1 (the
+ * core moves the pitch, sounds it and keeps the tap from counting). Only in step mode, only for the step held last,
+ * and not while Play or Pattern is held, where Tuning means something else. A bubble over the finger names the note */
+const SLIDE_PX = 12, B_PAT = 9, btnDown = new Set();
+let stepHolder = -1;
+const bubble = document.createElement('div'); bubble.className = 'pitchtip'; bubble.setAttribute('aria-hidden', 'true'); document.body.appendChild(bubble);
 for (const el of keyEls) {
-  const k = +el.dataset.k;
-  el.addEventListener('pointerdown', e => { ensureStart(); el.setPointerCapture(e.pointerId); key(k, 1); });
-  el.addEventListener('pointerup', () => key(k, 0));
-  el.addEventListener('pointercancel', () => key(k, 0));
+  const k = +el.dataset.k, st = WHITE.indexOf(k);
+  el.addEventListener('pointerdown', e => {
+    ensureStart(); el.setPointerCapture(e.pointerId); key(k, 1);
+    if (st >= 0) { stepHolder = k; el._y = e.clientY; el._dacc = 0; el._pitch = S.p ? S.p[st] : null; }
+  });
+  el.addEventListener('pointermove', e => {
+    if (st < 0 || stepHolder !== k || !el.hasPointerCapture(e.pointerId)) return;
+    if (S.pin || playHeld || btnDown.has(B_PAT)) return;
+    el._dacc += el._y - e.clientY; el._y = e.clientY;
+    const c = Math.trunc(el._dacc / SLIDE_PX); if (!c) return;
+    el._dacc -= c * SLIDE_PX;
+    send({ t: 'enc', r: KN_TUNING, c, ms: now() });
+    if (el._pitch != null) {
+      el._pitch = Math.min(72, Math.max(24, el._pitch + c));
+      bubble.textContent = noteName(el._pitch);
+      bubble.style.left = Math.min(innerWidth - 44, Math.max(44, e.clientX)) + 'px'; bubble.style.top = Math.max(80, e.clientY) + 'px';
+      bubble.classList.add('on');
+    }
+  });
+  const up = () => { key(k, 0); if (stepHolder === k) stepHolder = -1; bubble.classList.remove('on'); };
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
   if (WHITE.includes(k)) el.addEventListener('wheel', e => {   /* scroll over a step: hold it and turn Tuning */
     e.preventDefault(); ensureStart();
     if (S.pin) return;
