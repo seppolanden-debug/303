@@ -191,6 +191,32 @@ const fxPage = (e, w) => {                    // FX (0) held, white key w + 1: t
   tapBtn(be, 8); const on = be.status().byp; be.handle({ t: 'byp', v: 0 });
   check(on === 1 && be.status().byp === 0 && be.status().leds[27 + 8] !== 3, 'a sound takes Bypass off (the page sends byp 0)');
 }
+{ // the browser's secret wave: hold Wave and turn Knob speed (SELECT): saw, square, the supersaw (3 saws); a press
+  // from it goes back to the saw; it plays finite, near the saw's loudness
+  const L = await import('../tools/preset_levels.mjs');
+  const { e: se } = await demo(48000, 4);
+  se.handle({ t: 'btn', l: 3, d: 1, ms: 0 }); se.handle({ t: 'enc', r: 0, c: 1, ms: 1 }); se.handle({ t: 'enc', r: 0, c: 1, ms: 2 });
+  const held = se.status(); se.handle({ t: 'btn', l: 3, d: 0, ms: 3 });
+  const after = se.status();
+  se.handle({ t: 'btn', l: 3, d: 1, ms: 400 }); se.handle({ t: 'btn', l: 3, d: 0, ms: 500 });
+  const back = se.status();
+  check(held.sup === 3 && held.sq === 0 && after.sup === 3 && back.sup === 0 && back.sq === 0 && (held.leds[27 + 3] & 0x80),
+        'secret wave: Wave held + two clicks of Knob speed = the supersaw (Wave\'s light blinks); a press, the saw again');
+  const pg = L.loadPage(), q = pg.ACID1_PRESETS[0];
+  const saw = L.lufs((await L.play(pg, q)).x);
+  for (const n of [3, 7]) for (const os of [2, 1]) {
+    let T = 0;
+    const g = pg, en = new g.AcidEngine(Buffer.from(g.ACID1_WASM_B64, 'base64'), 48000, os, () => T); await en.ready;
+    en.handle({ t: 'bpm', v: 138 });
+    const PN = [33,33,33,45,36,36,40,33,33,45,43,36,40,36,33,33];
+    for (let s2 = 0; s2 < 16; s2++) en.handle({ t: 'step', i: s2, f: 1 | ([1,0,0,1,0,0,1,1,0,1,0,0,1,0,0,1][s2] << 1) | ((s2 === 5 || s2 === 12) << 2), p: PN[s2] });
+    for (const m of L.presetMsgs(q)) en.handle(m);
+    en.handle({ t: 'sup', v: n }); en.handle({ t: 'btn', l: 10, d: 1 }); en.handle({ t: 'btn', l: 10, d: 0 });
+    const x = new Float32Array(48000 * 5); for (let i = 0; i < x.length; i += 128) en.render(x.subarray(i, i + 128));
+    const l = L.lufs(x.subarray(48000 * 2));
+    check(x.every(Number.isFinite) && Math.abs(l - saw) < 1 && en.status().sup === n, `  ${n} saws at ${os}x: ${(l - saw >= 0 ? '+' : '') + (l - saw).toFixed(1)} LU against the saw at 4x`);
+  }
+}
 const again = (await demo(48000, 4)).out;
 check(again.every((v, i) => v === out[i]), 'two renders of the demo are identical');
 if (fails) { console.log(fails + ' failed'); process.exit(1); }

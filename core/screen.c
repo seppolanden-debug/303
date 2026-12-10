@@ -297,10 +297,10 @@ static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
     else if (a->chain_n >= 2) put_i(put_s(e, ">"), a->chain[(a->chain_i + 1) % a->chain_n] + 1);   /* a chain: what is next */
     const char *unit = a->ext ? "EXT" : "BPM";             /* EXT: on a MIDI clock */
     const int byp = a->fx.bypass && a->strip;            /* ARP: the effects out (the mute, if on, says more) */
-    const char *mode = a->muted ? "MUTE" : byp ? "FX OFF" : a->playin == 2 ? "FREE PLAY" : a->playin ? "PLAY-IN" : "STEP", *wave = a->p.square ? "SQUARE" : "SAW";
+    const char *mode = a->muted ? "MUTE" : byp ? "FX OFF" : a->playin == 2 ? "FREE PLAY" : a->playin ? "PLAY-IN" : "STEP", *wave = a->p.super ? "SUPER" : a->p.square ? "SQUARE" : "SAW";
     /* everything if it fits; else shorter words, then no BPM label, then no wave (its button's light shows it) */
     for (int fit = 0; fit < 4; fit++) {
-        if (fit == 1) { mode = a->muted ? "MUTE" : byp ? "FX OFF" : a->playin == 2 ? "FREE" : a->playin ? "IN" : "STEP"; wave = a->p.square ? "SQR" : "SAW"; }
+        if (fit == 1) { mode = a->muted ? "MUTE" : byp ? "FX OFF" : a->playin == 2 ? "FREE" : a->playin ? "IN" : "STEP"; wave = a->p.super ? "SUP" : a->p.square ? "SQR" : "SAW"; }
         if (fit == 2 && !a->ext) unit = "";
         if (fit == 3) wave = "";
         int w = 30 + text_w(&FONT_M, b) + 4 + text_w(&FONT_S, unit) + 10 + text_w(&FONT_M, pb)
@@ -312,7 +312,7 @@ static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
     int mw = text_w(&FONT_S, mode);
     text_r(c, 230, 13, &FONT_S, mode, a->muted || byp ? C_ACC : a->playin == 2 ? C_SLIDE : a->playin ? C_NOTE : C_N3);
     int xp = text(c, x + 10, 6, &FONT_M, pb, a->next >= 0 ? C_ACC : a->chain_n >= 2 ? C_SLIDE : C_WHITE);
-    if (*wave) text_c(c, (xp + 230 - mw) / 2, 13, &FONT_S, wave, a->p.square ? C_WHITE : C_N3);
+    if (*wave) text_c(c, (xp + 230 - mw) / 2, 13, &FONT_S, wave, a->p.square || a->p.super ? C_WHITE : C_N3);
 }
 
 static void seq_hint(cv_t *c, const acid1_t *a)
@@ -890,7 +890,7 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
 {
     uint32_t t = 2166136261u, r = 2166136261u, n = 2166136261u;
     int held = held_on(a) ? a->held_step : -1, layer = layer_on(a);
-    t = mix32(t, (uint32_t)(a->bpm * 10.f)); t = mix32(t, (uint32_t)a->p.square); t = mix32(t, (uint32_t)a->playin);
+    t = mix32(t, (uint32_t)(a->bpm * 10.f)); t = mix32(t, (uint32_t)a->p.square); t = mix32(t, (uint32_t)a->p.super); t = mix32(t, (uint32_t)a->playin);
     t = mix32(t, (uint32_t)a->running); t = mix32(t, (uint32_t)(held + 1));
     t = mix32(t, (uint32_t)a->cur); t = mix32(t, (uint32_t)(a->next + 1)); t = mix32(t, (uint32_t)a->ext);
     t = mix32(t, (uint32_t)(a->pat_down ? 1 + a->pat_src + 1 : 0)); t = mix32(t, a->pat[a->cur].len);

@@ -30,6 +30,7 @@ EXPORT(pos) int w_pos(void) { return A.running ? A.pos : -1; }
 EXPORT(running) int w_running(void) { return A.running; }
 EXPORT(playin) int w_playin(void) { return A.playin; }
 EXPORT(square) int w_square(void) { return A.p.square; }
+EXPORT(super) int w_super(void) { return A.p.super; }
 EXPORT(muting) int w_muting(void) { return A.mute_btn; }
 EXPORT(gate) int w_gate(void) { return A.gate; }
 EXPORT(set_gate) void w_set_gate(int g) { A.gate = g >= 0 && g < NGATE ? g : 0; }
@@ -41,7 +42,8 @@ EXPORT(step_pitch) int w_step_pitch(int i) { return (i >= 0 && i < SEQ_STEPS) ? 
 EXPORT(set_step) void w_set_step(int i, int flags, int pitch) { if (i >= 0 && i < SEQ_STEPS) { A.step[i].flags = (uint8_t)flags; A.step[i].pitch = (uint8_t)pitch; } }
 /* the page restores a saved session through these */
 EXPORT(set_knob) void w_set_knob(int role, float v) { acid1_set_knob(&A, role, v); }
-EXPORT(set_square) void w_set_square(int on) { A.p.square = on ? 1 : 0; }
+EXPORT(set_square) void w_set_square(int on) { A.p.square = on ? 1 : 0; A.p.super = 0; }
+EXPORT(set_super) void w_set_super(int n) { A.p.super = n > 1 ? (n > 7 ? 7 : n) : 0; if (A.p.super) A.p.square = 0; }
 EXPORT(osc_reset) int w_osc_reset(void) { return A.p.osc_reset; }
 EXPORT(set_osc_reset) void w_set_osc_reset(int on) { A.p.osc_reset = on ? 1 : 0; }
 /* the screen: which zones changed (and then all rows drawn into fb), and fb itself */

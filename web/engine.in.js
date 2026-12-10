@@ -34,6 +34,7 @@ class AcidEngine {
       case 'bpm': x.set_bpm(m.v); break;
       case 'knob': x.set_knob(m.r, m.v); break;
       case 'sq': x.set_square(m.v); break;
+      case 'sup': x.set_super(m.v); break;
       case 'osc': x.set_osc_reset(m.v); break;
       case 'step': x.set_step(m.i, m.f, m.p); break;
       case 'pstep': x.set_pat_step(m.pi, m.i, m.f, m.p); break;
@@ -68,7 +69,7 @@ class AcidEngine {
     const k = [], f = [], p = [];
     for (let i = 0; i < 7; i++) k.push(x.knob(i));
     for (let i = 0; i < 16; i++) { f.push(x.step_flags(i)); p.push(x.step_pitch(i)); }
-    const st = { leds, k, f, p, bpm: x.bpm(), pos: x.pos(), run: x.running(), pin: x.playin(), sq: x.square(), osc: x.osc_reset(),
+    const st = { leds, k, f, p, bpm: x.bpm(), pos: x.pos(), run: x.running(), pin: x.playin(), sq: x.square(), sup: x.super(), osc: x.osc_reset(),
                  mute: x.muting(), gate: x.gate(), held: x.held_step(), wp: x.write_pos(), eo: x.entry_oct(), os: this.os, sr: this.sr,
                  cur: x.cur(), next: x.next(), len: x.pat_len(x.cur()), ext: x.ext(),
                  page: x.page(), fsel: Array.from({ length: x.nfxs() }, (_, i) => x.fx_sel(i)), chain: Array.from({ length: x.chain_n() }, (_, i) => x.chain_at(i)), character: x.character(), mchan: x.mchan(), sets: [0, 1, 2, 3, 4].map(i => x.setting(i)), tr: x.transpose(), byp: x.bypass(), fk: Array.from({ length: x.nfx() }, (_, i) => x.fx_knob(i)) };

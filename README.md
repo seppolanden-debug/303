@@ -350,6 +350,15 @@ press is a hold, not a menu, and held upright the keys fold into two rows, steps
 one row fits). Before, a knob's drag scrolled the page and lost the finger part way, and steps 9 to 16 sat off
 the side of the screen, out of reach.
 
+The page also has a secret wave (10 Dec 2026, a test, not on the FM-1): hold Wave and turn Knob speed to go
+saw, square, supersaw; a press of Wave from it goes back to the saw, and Wave's light blinks while it is on.
+The supersaw is the 303's curved saw with two plain band-limited saws 16 cents either side, free-running, at
+the saw's loudness through the filter (`web/test.mjs` checks, within 1 LU). It is built only with
+`ACID1_SECRET` (`web/build.sh` sets it), so the firmware's voice code is unchanged. Counted on a computer, 3
+saws cost the voice 6 % more at 2x and 7 saws 17 %; at 1x the voice costs about half, and against 2x its
+octave bands stay within 1 dB below 4 kHz and lose 1 to 3 dB at 8-16 kHz. The page's quality choice now
+includes 1x.
+
 The page has 13 sounds of its own (7 Dec 2026), a row of buttons under the panel: Plain, Squelch, Rubber,
 Deep, Distorted, Scream, Dub, Space, Pump, Phaser, Jet, Crushed and Intro. Each is made from the knobs the
 device has: it sets Accent, Cutoff, Resonance, Env mod, Decay, the wave and all 30 effect knobs and 5 choices,

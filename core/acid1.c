@@ -284,6 +284,15 @@ void acid1_encoder(acid1_t *a, int role, int clicks, uint32_t now)
 {
     if (!clicks || role < 0 || role >= NE) return;
     a->now_ms = now;
+#if ACID1_SECRET
+    if (a->wave_down && role == EN_SELECT) {              /* Wave held, SELECT turned: saw, square, the secret supersaw */
+        if (!a->wave_turned) { a->wave_turned = 1; a->p.square = a->wave_sq0; a->p.super = a->wave_sup0; }   /* the press undone */
+        int w = (a->p.super ? 2 : a->p.square) + (clicks > 0 ? 1 : -1);
+        w = w < 0 ? 0 : w > 2 ? 2 : w;
+        a->p.square = w == 1; a->p.super = w == 2 ? 3 : 0;
+        return;
+    }
+#endif
     if (a->mute_btn && role == EN_SELECT) {               /* the mute held: SELECT picks a trance gate, a click a gate */
         int r = acid1_gate_rank(a->gate) + (clicks > 0 ? 1 : -1);   /* a step along SELECT's order */
         a->gate = acid1_gate_order[r < 0 ? 0 : r >= NGATE ? NGATE - 1 : r];
@@ -615,12 +624,19 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
         if (!down) {
             a->throw_btn = 0; a->fx.throw_on = a->throw_cc;
             a->rthrow_btn = 0; a->fx.rthrow_on = a->rthrow_cc;
+            a->wave_down = 0;
             return;
         }
         if (a->page == PAGE_DELAY) { a->throw_btn = 1; a->fx.throw_on = 1; }
         else if (a->page == PAGE_HALL) { a->rthrow_btn = 1; a->fx.rthrow_on = 1; }
         else if (a->page == PAGE_SETTINGS) a->p.osc_reset = !a->p.osc_reset;
-        else a->p.square = !a->p.square;
+        else {
+#if ACID1_SECRET
+            a->wave_down = 1; a->wave_turned = 0; a->wave_sq0 = a->p.square; a->wave_sup0 = a->p.super;
+            if (a->p.super) { a->p.super = 0; a->p.square = 0; return; }   /* a press from the secret wave: the saw */
+#endif
+            a->p.square = !a->p.square;
+        }
         return;
     case BTN_FX:                                          /* acts on release, unless a white key picked a page */
         if (down) { a->fxb_down = 1; a->fxb_used = 0; return; }
@@ -821,7 +837,7 @@ void acid1_midi_msg(acid1_t *a, uint8_t st, uint8_t d1, uint8_t d2, uint32_t now
             float v = d2 == 64 ? 0.5f : (float)d2 / 127.f;     /* 64 is the middle (tuning, tilt: none) */
             if (c->role >= 0) a->kv[c->role] = v;
             else if (c->fx >= 0) a->fx.k[c->fx] = v;
-            else if (c->cc == 70) a->p.square = d2 >= 64;
+            else if (c->cc == 70) { a->p.square = d2 >= 64; a->p.super = 0; }
             else if (c->cc == 26) { a->throw_cc = d2 >= 64; a->fx.throw_on = a->throw_cc || a->throw_btn; }
             else if (c->cc == 29) { a->rthrow_cc = d2 >= 64; a->fx.rthrow_on = a->rthrow_cc || a->rthrow_btn; }
             else if (c->cc == 27) {                       /* the mute from a sequencer: on its trig, both ways */
@@ -1012,6 +1028,7 @@ void acid1_leds(const acid1_t *a, uint32_t now, uint8_t key_led[27], uint8_t btn
     if (a->playin == 1) btn_led[BTN_MODE] = LED_FULL;
     if (a->playin == 2) btn_led[BTN_MODE] = (now / 500u) % 2u ? LED_OFF : LED_FULL;   /* free play: a slow blink */
     if (a->p.square) btn_led[BTN_WAVE] = LED_FULL;
+    if (a->p.super) btn_led[BTN_WAVE] = (uint8_t)(LED_FULL | LED_BLINK);   /* the secret wave */
     if (a->muted) btn_led[BTN_MUTE] = a->unmute_pending ? (uint8_t)(LED_FULL | LED_BLINK) : LED_FULL;
     if (gating(a)) btn_led[BTN_MUTE] = acid1_gate_open(a->gate, acid1_gate_pos(a)) ? LED_OFF : LED_FULL;   /* lit: cut */
     if (a->acc_down) btn_led[BTN_ACC] = LED_FULL;

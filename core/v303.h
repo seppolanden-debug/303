@@ -26,6 +26,8 @@ typedef struct {
     float res_link;               /* resonance knob -> accent sweep (the dual pot) */
     float tune;                   /* semitones, the TUNING knob (-12..+12) */
     int   square;                 /* 0 saw, 1 square */
+    int   super;                  /* the browser's secret wave (ACID1_SECRET builds only): this many saws, detuned
+                                     around the 303's own; 0 the 303's wave. The FM-1 build leaves it 0 */
     int   osc_reset;              /* 1: every new note starts the wave from its edge (a digital-style option);
                                      0: it runs on freely, as the 303's oscillator does (default) */
     unsigned meas;                /* the measured 303 behaviours (after Open303), a bit each: */
@@ -89,6 +91,7 @@ typedef struct {
     uint32_t c_meas; int c_ok;    /* the set-up's constants (the rates, the output stage) are for these flags */
     /* oscillator */
     float phase, osc_x1, osc_y1;
+    float ss_ph[6];               /* the supersaw's other saws, free-running (ACID1_SECRET) */
     /* filter: y1..y4, z (feedback high-pass state), and the previous step's (T/2)f */
     float s[5], fp[5];
     float g_prev, acc_prev;       /* for interpolation across the oversampled samples */

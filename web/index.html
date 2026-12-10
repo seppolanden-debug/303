@@ -135,7 +135,7 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
   <div class="tools">
     <button id="demo" type="button">Demo into this pattern</button>
     <button id="clear" type="button">Clear this pattern</button>
-    <span class="seg" role="group" aria-label="Oversampling"><button id="os4" type="button" aria-pressed="true">4x quality</button><button id="os2" type="button" aria-pressed="false">2x, lighter</button></span>
+    <span class="seg" role="group" aria-label="Oversampling"><button id="os4" type="button" aria-pressed="true">4x quality</button><button id="os2" type="button" aria-pressed="false">2x, lighter</button><button id="os1" type="button" aria-pressed="false">1x, lightest</button></span>
     <button id="ptext" type="button" aria-expanded="false">Patterns as text</button>
     <button id="midi" type="button">MIDI clock</button>
     <span id="midiBox" hidden><label>In <select id="midiIn"></select></label> <label>Out <select id="midiOut"></select></label></span>
@@ -337,13 +337,14 @@ const $ = id => document.getElementById(id);
 const now = () => Math.round(performance.now()) >>> 0;
 
 /* the model: before the sound starts it is the saved session (or the demo); after, the core's own status */
-let S = { k: [.5, .85, .5, .477, .97, .52, .7463], bpm: 138, sq: 0, osc: 0, vol: .7, os: 4, pats: firstPats(), cur: 0, next: -1, ext: 0,
+let S = { k: [.5, .85, .5, .477, .97, .52, .7463], bpm: 138, sq: 0, sup: 0, osc: 0, vol: .7, os: 4, pats: firstPats(), cur: 0, next: -1, ext: 0,
           fk: FX_DEF.slice(), fsel: [0, 0, 0, 0, 0], chain: [], page: 0, sr: 48000, character: 0, sets: SET_DEF.slice(), mchan: 0,
           leds: new Array(41).fill(1), pos: -1, run: 0, pin: 0, mute: 0, gate: 0, held: -1, wp: 0, eo: 0 };
 try {
   const s2 = JSON.parse(localStorage.getItem('acid1.v2') || 'null'), s1 = JSON.parse(localStorage.getItem('acid1.v1') || 'null');
   const keep = s => {
     for (const n of ['k', 'bpm', 'sq', 'vol', 'os']) if (s[n] !== undefined) S[n] = s[n];
+    if (s.sup === 0 || s.sup === 3) S.sup = s.sup;
     if (s.osc === 0 || s.osc === 1) S.osc = s.osc;
     /* DECAY saved under an earlier law (no cal: the first, cal 1: the Bassline's) moved to where it sounds the same
        under the 303's circuit (v303_decay_from_law in core/v303.h) */
@@ -365,12 +366,12 @@ try {
 Object.assign(S, { f: S.pats[S.cur].f.slice(), p: S.pats[S.cur].p.slice(), len: S.pats[S.cur].len });
 const saved = () => {
   S.pats[S.cur] = { f: S.f.slice(), p: S.p.slice(), len: S.len };   /* the pattern playing is always fresh */
-  return JSON.stringify({ cal: 2, k: S.k, bpm: S.bpm, sq: S.sq, osc: S.osc, vol: S.vol, os: S.os, pats: S.pats, cur: S.cur, fk: S.fk, fsel: S.fsel, chain: S.chain, character: S.character, sets: S.sets, gate: S.gate });
+  return JSON.stringify({ cal: 2, k: S.k, bpm: S.bpm, sq: S.sq, sup: S.sup, osc: S.osc, vol: S.vol, os: S.os, pats: S.pats, cur: S.cur, fk: S.fk, fsel: S.fsel, chain: S.chain, character: S.character, sets: S.sets, gate: S.gate });
 };
 let lastSaved = saved();
 setInterval(() => { const s = saved(); if (s !== lastSaved) { lastSaved = s; try { localStorage.setItem('acid1.v2', s); } catch (e) {} } }, 1000);
 const stateMsgs = () => [
-  ...S.k.map((v, r) => ({ t: 'knob', r, v })), { t: 'bpm', v: S.bpm }, { t: 'sq', v: S.sq }, { t: 'osc', v: S.osc },
+  ...S.k.map((v, r) => ({ t: 'knob', r, v })), { t: 'bpm', v: S.bpm }, { t: 'sq', v: S.sq }, { t: 'sup', v: S.sup }, { t: 'osc', v: S.osc },
   ...S.pats.flatMap((q, pi) => [{ t: 'plen', pi, len: q.len }, ...q.f.map((f, i) => ({ t: 'pstep', pi, i, f, p: q.p[i] }))]),
   { t: 'sel', pi: S.cur }, ...S.fk.map((v, i) => ({ t: 'fxk', i, v })), ...S.fsel.map((v, i) => ({ t: 'fxs', i, v })), { t: 'char', v: S.character }, { t: 'gate', v: S.gate }, ...S.sets.map((v, i) => ({ t: 'set', i, v })), { t: 'chain', v: S.chain }];
 
@@ -656,11 +657,11 @@ addEventListener('blur', () => {
 const SND_K = [1, 3, 4, 5, 6];                  /* Accent, Cutoff, Resonance, Env mod, Decay: the presets' k */
 const soundNow = () => ({ k: SND_K.map(r => S.k[r]), sq: S.sq, fk: S.fk.slice(), fsel: S.fsel.slice() });
 const near = (a, b) => Math.abs(a - b) < 1e-4;   /* the core keeps float32 */
-const isSound = q => q.k.every((v, i) => near(v, S.k[SND_K[i]])) && q.sq === S.sq && q.fk.every((v, i) => near(v, S.fk[i])) && q.fsel.every((v, i) => v === S.fsel[i]);
+const isSound = q => !S.sup && q.k.every((v, i) => near(v, S.k[SND_K[i]])) && q.sq === S.sq && q.fk.every((v, i) => near(v, S.fk[i])) && q.fsel.every((v, i) => v === S.fsel[i]);
 let soundUndo = null, soundRedo = false;
 function setSound(q) {
   q.k.forEach((v, i) => { S.k[SND_K[i]] = v; send({ t: 'knob', r: SND_K[i], v }); });
-  S.sq = q.sq; send({ t: 'sq', v: q.sq });
+  S.sq = q.sq; S.sup = 0; send({ t: 'sq', v: q.sq });   /* (the square's message takes the secret wave off too) */
   S.fk = q.fk.slice(); q.fk.forEach((v, i) => send({ t: 'fxk', i, v }));
   S.fsel = q.fsel.slice(); q.fsel.forEach((v, i) => send({ t: 'fxs', i, v }));
   if (S.byp) { S.byp = 0; send({ t: 'byp', v: 0 }); }
@@ -700,7 +701,7 @@ $('demo').addEventListener('click', () => { const d = demo(); setPattern(d.f, d.
 $('clear').addEventListener('click', () => setPattern(new Array(16).fill(0), new Array(16).fill(36)));
 function setOS(os) {
   S.os = os;
-  $('os4').setAttribute('aria-pressed', os === 4); $('os2').setAttribute('aria-pressed', os === 2);
+  $('os4').setAttribute('aria-pressed', os === 4); $('os2').setAttribute('aria-pressed', os === 2); $('os1').setAttribute('aria-pressed', os === 1);
   if (started) { send({ t: 'init', os }); stateMsgs().forEach(send); }
 }
 /* patterns as text: "P1: A1! A1 . C2/ ..." */
@@ -754,6 +755,7 @@ $('ptextLoad').addEventListener('click', () => {
 
 $('os4').addEventListener('click', () => setOS(4));
 $('os2').addEventListener('click', () => setOS(2));
+$('os1').addEventListener('click', () => setOS(1));
 setOS(S.os);
 
 /* ---- MIDI clock: in, followed by the core; out, the core's own clock (loose by a few ms from a browser) ---- */

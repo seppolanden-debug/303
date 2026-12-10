@@ -127,6 +127,7 @@ typedef struct {
     int gate;
     float gate_pos;                    /* where in the bar the gate is, in steps, when the sequencer is stopped */
     int throw_btn, throw_cc;           /* the delay's throw: LFO held on its page, CC 26 (fx.throw_on: either) */
+    int wave_down, wave_turned, wave_sq0, wave_sup0;   /* ACID1_SECRET: Wave held on a 303 page, SELECT turned since, what it was */
     int rthrow_btn, rthrow_cc;         /* the hall's: LFO held on its page, CC 29 (fx.rthrow_on: either) */
     float mute_g;                      /* the gain now, ramping 3 ms to 0 or 1 */
     int acc_down, slide_down;          /* BTN_ACC / BTN_SLIDE held: a step key pressed meanwhile gets that mark */

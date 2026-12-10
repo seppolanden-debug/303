@@ -55,6 +55,7 @@ void v303_init(v303_t *v, float sr, const v303_quality_t *q)
 {
     memset(v, 0, sizeof *v);
     v->rng = 0x9E3779B9u;
+    for (int i = 0; i < 6; i++) v->ss_ph[i] = 0.137f + 0.381966f * (float)i - (float)(int)(0.137f + 0.381966f * (float)i);   /* spread, golden-ratio steps */
     v->q = *q;
     if (v->q.os != 1 && v->q.os != 2 && v->q.os != 4) v->q.os = 4;
     if (v->q.newton_max < 1) v->q.newton_max = 1;
@@ -417,6 +418,31 @@ void v303_prof_calibrate(void)
 #define LAP(slot) ((void)0)
 #endif
 
+#if ACID1_SECRET
+/* the secret supersaw (the browser only): the 303's curved saw in the middle, with plain band-limited saws detuned
+ * around it, free-running, as the 1990s' supersaws did; the sum at the 303's saw's RMS less 2.1 dB, where it comes
+ * out of the filter as loud as the saw over the demo (web/test.mjs). 3 saws: +-0.95 % (16 cents); 7: Szabo's JP-8000 spread at a quarter of its range (+-2.75 % at the edges) */
+static float supersaw(v303_t *v, int n, float dtp, float centre)
+{
+    static const float D3[2] = { -0.0095f, 0.0095f };
+    static const float D7[6] = { -0.0049f, 0.0050f, -0.0157f, 0.0155f, -0.0275f, 0.0269f };
+    const float *d = n >= 7 ? D7 : D3;
+    const int m = n >= 7 ? 6 : 2;
+    const float w = n >= 7 ? 0.65f : 0.8f, norm = n >= 7 ? 0.4180f : 0.5190f;   /* 1 / sqrt(1 + m w^2), 2.1 dB down */
+    float sum = centre;
+    for (int i = 0; i < m; i++) {
+        float dt = dtp * (1.f + d[i]), ph = v->ss_ph[i] + dt;
+        if (ph >= 1.f) ph -= 1.f;
+        v->ss_ph[i] = ph;
+        float sw = 2.f * ph - 1.f;
+        if (ph < dt) { float x = ph / dt; sw -= 2.f * x - x * x - 1.f; }
+        else if (ph > 1.f - dt) { float x = (ph - 1.f) / dt; sw -= x * x + 2.f * x + 1.f; }
+        sum += w * sw;
+    }
+    return sum * norm;
+}
+#endif
+
 /* the render, built twice from this body: with the profile's readings (prof 1) and without (prof 0, exactly the
  * plain loop: a reading that might happen would keep the compiler from holding the state in registers) */
 static inline __attribute__((always_inline)) void render_body(v303_t *v, float *out, int n, float sweep_oct, const int prof)
@@ -528,6 +554,9 @@ static inline __attribute__((always_inline)) void render_body(v303_t *v, float *
             else if (ph > 1.f - dtp) { float x = (ph - 1.f) / dtp; saw -= x * x + 2.f * x + 1.f; }
             saw -= curve_mean;
             float o;
+#if ACID1_SECRET
+            if (p->super > 1) o = supersaw(v, p->super, dtp, saw); else
+#endif
             if (!p->square) o = saw;
             else if (p->meas & V303_M_SQUARE) {
                 /* Open303's measured 303 square (fillWithSquare303): -tanh(F (2p - 1) + O), F = 36.9 dB,
