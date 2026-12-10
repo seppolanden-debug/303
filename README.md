@@ -359,6 +359,14 @@ saws cost the voice 6 % more at 2x and 7 saws 17 %; at 1x the voice costs about 
 octave bands stay within 1 dB below 4 kHz and lose 1 to 3 dB at 8-16 kHz. The page's quality choice now
 includes 1x.
 
+The browser's mod slot also has a formant filter (10 Dec 2026, a test, built only with `FX_FORMANT`, which
+`web/build.sh` sets): a vowel's three resonances as band-passes (state-variable, 90, 110 and 150 Hz wide, F2 6 dB
+and F3 12 dB under F1), moved in log frequency through U, O, A, E and I (Peterson and Barney's averages). Mod
+depth picks the vowel; Mod speed at its left end holds it still for turning by hand, and above that sweeps it a
+vowel either way. The dry signal under 160 Hz goes past it, so the bass keeps its weight, and each vowel's level
+is set so the demo plays at the plain 303's loudness through it (`web/test.mjs`: within 0.5 LU, under the
+ceiling, and I's second resonance 13 dB above U's).
+
 The page has 13 sounds of its own (7 Dec 2026), a row of buttons under the panel: Plain, Squelch, Rubber,
 Deep, Distorted, Scream, Dub, Space, Pump, Phaser, Jet, Crushed and Intro. Each is made from the knobs the
 device has: it sets Accent, Cutoff, Resonance, Env mod, Decay, the wave and all 30 effect knobs and 5 choices,

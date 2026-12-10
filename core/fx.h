@@ -60,7 +60,15 @@
 #include <math.h>
 
 enum { PEDAL_OFF, PEDAL_RAT, NPEDAL };
-enum { MOD_OFF, MOD_PHASER, MOD_FLANGER, NMOD };
+/* FX_FORMANT: the browser's test of a formant filter in the mod slot (web/build.sh sets it; the FM-1 build has not) */
+#ifndef FX_FORMANT
+#define FX_FORMANT 0
+#endif
+enum { MOD_OFF, MOD_PHASER, MOD_FLANGER,
+#if FX_FORMANT
+       MOD_FORMANT,
+#endif
+       NMOD };
 enum { PUMP_OFF, PUMP_4, PUMP_8, PUMP_2, NPUMP };       /* a duck every 1/4 note, 1/8, 1/2 */
 enum { DLY_OFF, DLY_16, DLY_8T, DLY_8, DLY_8D, DLY_4, DLY_4D, DLY_2, NDTIME };   /* the delay's time */
 enum { FX_GAIN, FX_TILT, FX_DRIVE, FX_FILTER, FX_BLEND, FX_LEVEL,         /* the drive page */
@@ -152,7 +160,18 @@ static inline float fx_tilt_db(float k)
     return D[i] + (x - (float)i) * (D[i + 1] - D[i]);
 }
 static inline const char *fx_pedal_name(int p) { return p == PEDAL_RAT ? "RAT" : "OFF"; }
-static inline const char *fx_mod_name(int m) { return m == MOD_PHASER ? "PHASER" : m == MOD_FLANGER ? "FLANGER" : "OFF"; }
+static inline const char *fx_mod_name(int m)
+{
+#if FX_FORMANT
+    if (m == MOD_FORMANT) return "FORMANT";
+#endif
+    return m == MOD_PHASER ? "PHASER" : m == MOD_FLANGER ? "FLANGER" : "OFF";
+}
+/* the formant's vowel from MOD DEPTH: U, O, A, E, I left to right (0 .. 4), dark to bright */
+static inline float fx_vowel(float depth) { return 4.f * depth; }
+static inline const char *fx_vowel_name(float v) { static const char *const N[5] = { "U", "O", "A", "E", "I" }; int i = (int)(v + 0.5f); return N[i < 0 ? 0 : i > 4 ? 4 : i]; }
+/* the formant's sweep: MOD SPEED's left end holds the vowel still; from there it comes in over the next tenth */
+static inline float fx_vowel_swing(float k) { float s = (k - 0.02f) * 10.f; return s < 0.f ? 0.f : s > 1.f ? 1.f : s; }
 static inline const char *fx_pump_name(int m) { return m == PUMP_4 ? "1/4" : m == PUMP_8 ? "1/8" : m == PUMP_2 ? "1/2" : "OFF"; }
 static inline const char *fx_dtime_name(int d)
 {
@@ -276,6 +295,11 @@ typedef struct {
     /* the bypass: how far out (0 in .. 1 out, 10 ms a way), and the 303 as it came in, so the dry lines up with the
      * oversampled part's delay while that runs */
     float byp, byp_st, bd[FX_BD_N]; uint32_t bd_w;
+#if FX_FORMANT
+    /* the formant: three band-passes (TPT state-variable filters), their coefficients worked out every 8 samples
+     * as the vowel moves, and the low-pass that keeps the dry bass under them (last, so the FM-1's layout stays) */
+    float fm_s1[3], fm_s2[3], fm_a1[3], fm_a2[3], fm_a3[3], fm_k[3], fm_amp[3], fm_gain, fm_l1, fm_l2; int fm_n;
+#endif
 } fx_t;
 
 void fx_init(fx_t *f, float sr);

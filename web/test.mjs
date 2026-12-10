@@ -217,6 +217,24 @@ const fxPage = (e, w) => {                    // FX (0) held, white key w + 1: t
     check(x.every(Number.isFinite) && Math.abs(l - saw) < 1 && en.status().sup === n, `  ${n} saws at ${os}x: ${(l - saw >= 0 ? '+' : '') + (l - saw).toFixed(1)} LU against the saw at 4x`);
   }
 }
+{ // the browser's formant filter (the mod slot's fourth choice): each vowel, held still, plays finite, under the
+  // ceiling and at the 303's loudness; the vowel moves its peaks (I's second resonance high, U's low); a sweep runs
+  const L = await import('../tools/preset_levels.mjs'), pg = L.loadPage(), q0 = pg.ACID1_PRESETS[0];
+  const ref = L.lufs((await L.play(pg, q0)).x);
+  const band = (x, lo, hi) => { let e = 0; const N = 4096; for (let s0 = 0; s0 + N <= x.length; s0 += N) for (let k = Math.ceil(lo * N / 48000); k < hi * N / 48000; k++) {
+    let re = 0, im = 0; for (let i = 0; i < N; i += 2) { const a = 2 * Math.PI * k * i / N; re += x[s0 + i] * Math.cos(a); im -= x[s0 + i] * Math.sin(a); } e += re * re + im * im; } return 10 * Math.log10(e + 1e-20); };
+  const hi = {};
+  for (const [v, dep] of [['U', 0], ['O', .25], ['A', .5], ['E', .75], ['I', 1]]) {
+    const fk = q0.fk.slice(); fk[10] = 0; fk[11] = dep;
+    const { x } = await L.play(pg, { ...q0, fk, fsel: [0, 3, 0, 0, 0] }), l = L.lufs(x), pk = L.peak(x);
+    if (v === 'U' || v === 'I') hi[v] = band(x.subarray(0, 4096 * 6), 1900, 2700) - band(x.subarray(0, 4096 * 6), 700, 1000);
+    check(x.every(Number.isFinite) && Math.abs(l - ref) < 0.5 && pk <= 3.41, `formant, vowel ${v} held: ${(l - ref >= 0 ? '+' : '') + (l - ref).toFixed(2)} LU, peak ${pk.toFixed(2)}`);
+  }
+  check(hi.I - hi.U > 10, `  the vowel moves the peaks: 1.9-2.7 kHz against 0.7-1 kHz is ${(hi.I - hi.U).toFixed(1)} dB higher for I than for U`);
+  const fk = q0.fk.slice(); fk[10] = .4; fk[11] = .5;
+  const { x } = await L.play(pg, { ...q0, fk, fsel: [0, 3, 0, 0, 0] });
+  check(x.every(Number.isFinite) && L.peak(x) <= 3.41 && Math.abs(L.lufs(x) - ref) < 1.5, `  swept (Mod speed .4, round A): ${(L.lufs(x) - ref).toFixed(2)} LU, peak ${L.peak(x).toFixed(2)}`);
+}
 const again = (await demo(48000, 4)).out;
 check(again.every((v, i) => v === out[i]), 'two renders of the demo are identical');
 if (fails) { console.log(fails + ' failed'); process.exit(1); }

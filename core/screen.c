@@ -546,6 +546,9 @@ static void draw_master(cv_t *c, const fxp_t *p)
     for (int i = 0; i < NCH; i++) {                           /* the chain: five in each row */
         int row = i >= 5, col = row ? i - 5 : i, x = 6 + col * PITCH, y = row ? Y2 : Y1, on = chain_on(p, i);
         const char *nm = i == CH_MOD && p->sel[FXS_MOD] == MOD_FLANGER ? "FLANG" : i == CH_MOD && p->sel[FXS_MOD] == MOD_PHASER ? "PHASE"
+#if FX_FORMANT
+                       : i == CH_MOD && p->sel[FXS_MOD] == MOD_FORMANT ? "VOWEL"
+#endif
                        : i == CH_HALL && p->sel[FXS_RSIZE] == REV_ROOM ? "ROOM" : NAME[i];
         if (on) rect(c, x, y, BW, BH, C_N1);
         frame(c, x, y, BW, BH, on ? (i == CH_303 ? C_N3 : C_NOTE) : C_N2);
@@ -694,8 +697,15 @@ static const char *fx_value(char *b, const acid1_t *a, int fx, float v)
                    if (d < 0.004f && d > -0.004f) { put_s(b, "-"); return "off: the middle"; }
                    put_i(b, (int)(fx_djf_hz(v) + 0.5f)); return d < 0.f ? "Hz low-pass" : "Hz high-pass"; }
     case FX_DJRES:  put_fixed(b, fx_djq(v), 1, 0); return "Q";
+#if FX_FORMANT
+    case FX_MRATE:  if (a->fx.sel[FXS_MOD] == MOD_FORMANT && fx_vowel_swing(v) <= 0.f) { put_s(b, "-"); return "still"; }
+                    put_fixed(b, fx_mrate_hz(v), 2, 0); return a->fx.sel[FXS_MOD] == MOD_FORMANT ? "Hz sweep" : "Hz";
+    case FX_MDEPTH: if (a->fx.sel[FXS_MOD] == MOD_FORMANT) { put_s(b, fx_vowel_name(fx_vowel(v))); return "vowel"; }
+                    put_i(b, (int)(v * 100.f + 0.5f)); return "% depth";
+#else
     case FX_MRATE:  put_fixed(b, fx_mrate_hz(v), 2, 0); return "Hz";
     case FX_MDEPTH: put_i(b, (int)(v * 100.f + 0.5f)); return "% depth";
+#endif
     case FX_COMP:   put_fixed(b, fx_comp_db(v), 1, 0); return "dB threshold";
     case FX_PUMPAMT: put_fixed(b, -fx_pump_db(v), 1, 0); return "dB duck";
     case FX_ATT:    put_fixed(b, fx_att_ms(v), 1, 0); return "ms attack";

@@ -388,6 +388,9 @@ typedef struct {
     float cr_inc, q_step;
     float g, kq, a1, a2, a3, djf_w; int hp;
     float lfo_inc, depth;
+#if FX_FORMANT
+    float fm_v, fm_sw, la1, la2, la3;   /* the vowel (0 U .. 4 I), its sweep (vowels either way), the dry bass's low-pass */
+#endif
 } dcoef_t;
 
 static void dcoefs(const fx_t *f, const fxp_t *p, dcoef_t *d)
@@ -411,7 +414,52 @@ static void dcoefs(const fx_t *f, const fxp_t *p, dcoef_t *d)
     d->mod = p->sel[FXS_MOD];
     d->lfo_inc = d->mod != MOD_OFF ? fx_mrate_hz(k[FX_MRATE]) / sr : 0.f;
     d->depth = k[FX_MDEPTH];
+#if FX_FORMANT
+    if (d->mod == MOD_FORMANT) {
+        d->fm_v = fx_vowel(k[FX_MDEPTH]); d->fm_sw = fx_vowel_swing(k[FX_MRATE]);
+        float g = tanf(3.14159265f * 160.f / sr), kq = 1.41421356f;          /* 160 Hz, Butterworth */
+        d->la1 = 1.f / (1.f + g * (g + kq)); d->la2 = g * d->la1; d->la3 = g * d->la2;
+    }
+#endif
 }
+
+#if FX_FORMANT
+/* the formant filter: a vowel's three peaks as band-passes, F1 at 0 dB, F2 -6, F3 -12, 90 / 110 / 150 Hz wide,
+ * moved in log frequency between U O A E I (Peterson and Barney's men's averages, 1952); the dry signal under
+ * 160 Hz kept under them, as the peaks leave the 303's fundamental out. Each vowel's level set so the demo plays
+ * at the 303's loudness through it (web/test.mjs) */
+static const float FM_F[5][3] = { { 300.f, 870.f, 2240.f }, { 570.f, 840.f, 2410.f }, { 730.f, 1090.f, 2440.f },
+                                  { 530.f, 1840.f, 2480.f }, { 270.f, 2290.f, 3010.f } };
+static const float FM_BW[3] = { 90.f, 110.f, 150.f }, FM_AMP[3] = { 1.f, 0.5f, 0.25f };
+static const float FM_LVL[5] = { 4.524f, 5.295f, 5.934f, 5.359f, 4.140f };   /* +12.3 to +15.5 dB: the peaks pass little */
+static float formant(fx_t *f, const dcoef_t *d, float x, float tri)
+{
+    if (f->fm_n <= 0) {
+        float v = d->fm_v + d->fm_sw * tri; v = clampf(v, 0.f, 4.f);
+        int i = (int)v; if (i > 3) i = 3;
+        float t = v - (float)i;
+        for (int j = 0; j < 3; j++) {
+            float fc = FM_F[i][j] * expf(t * logf(FM_F[i + 1][j] / FM_F[i][j]));
+            float g = tanf(3.14159265f * fc / f->sr), kq = FM_BW[j] / fc;
+            f->fm_a1[j] = 1.f / (1.f + g * (g + kq)); f->fm_a2[j] = g * f->fm_a1[j]; f->fm_a3[j] = g * f->fm_a2[j];
+            f->fm_k[j] = kq; f->fm_amp[j] = FM_AMP[j];
+        }
+        f->fm_gain = FM_LVL[i] + t * (FM_LVL[i + 1] - FM_LVL[i]);
+        f->fm_n = 8;
+    }
+    f->fm_n--;
+    float y = 0.f;
+    for (int j = 0; j < 3; j++) {                                /* Zavalishin's TPT state-variable filter, band-pass */
+        float v3 = x - f->fm_s2[j], v1 = f->fm_a1[j] * f->fm_s1[j] + f->fm_a2[j] * v3;
+        float v2 = f->fm_s2[j] + f->fm_a2[j] * f->fm_s1[j] + f->fm_a3[j] * v3;
+        f->fm_s1[j] = 2.f * v1 - f->fm_s1[j]; f->fm_s2[j] = 2.f * v2 - f->fm_s2[j];
+        y += f->fm_amp[j] * f->fm_k[j] * v1;                     /* k v1: the band-pass at 0 dB on its peak */
+    }
+    float v3 = x - f->fm_l2, v1 = d->la1 * f->fm_l1 + d->la2 * v3, v2 = f->fm_l2 + d->la2 * f->fm_l1 + d->la3 * v3;
+    f->fm_l1 = 2.f * v1 - f->fm_l1; f->fm_l2 = 2.f * v2 - f->fm_l2;
+    return v2 + f->fm_gain * y;
+}
+#endif
 
 static float digital(fx_t *f, const dcoef_t *d, float x)
 {
@@ -435,6 +483,9 @@ static float digital(fx_t *f, const dcoef_t *d, float x)
         f->ph_fb = u;
         return 0.5f * (x + u);
     }
+#if FX_FORMANT
+    if (d->mod == MOD_FORMANT) return formant(f, d, x, tri);
+#endif
     /* flanger: 0.3 ms plus up to 6 ms, swept; feedback; half and half */
     float dl = (0.3f + 3.f * d->depth * (1.f + tri)) * 0.001f * f->sr;
     float rp = (float)f->fl_w - dl; while (rp < 0.f) rp += 2048.f;
