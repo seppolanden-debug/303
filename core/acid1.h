@@ -191,8 +191,8 @@ typedef struct {
     uint8_t mnote[8], mvel[8]; int mn; /* MIDI notes held, oldest first: the newest sounds */
     float bend;                        /* semitones */
     uint8_t mlast[3]; uint32_t mlast_ms; int mlast_n;   /* the last channel message seen on any channel (screen) */
-#if ACID1_SECRET
-    float scope[4096]; uint32_t scope_w;   /* the voice's last samples, for the acid face's mouth (the browser) */
+#if ACID1_FACE
+    int16_t scope[2048]; uint32_t scope_w, scope_ph;   /* every 2nd voice sample (85 ms at 48 kHz), for the face's mouth */
 #endif
 } acid1_t;
 

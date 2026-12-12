@@ -952,8 +952,9 @@ void acid1_render(acid1_t *a, float *out, int n)
         }
         if (chunk > 0) {
             v303_render(&a->voice, out + i, chunk, 0.f); mute_apply(a, out + i, chunk);
-#if ACID1_SECRET
-            for (int j = 0; j < chunk; j++) a->scope[(a->scope_w++) & 4095u] = out[i + j];
+#if ACID1_FACE
+            for (int j = 0; j < chunk; j++)                      /* every 2nd sample, at 1/8 per 4096 */
+                if ((a->scope_ph++ & 1u) == 0u) { float y = out[i + j] * 4096.f; a->scope[(a->scope_w++) & 2047u] = (int16_t)(y > 32767.f ? 32767.f : y < -32767.f ? -32767.f : y); }
 #endif
             i += chunk; a->t += chunk;
         }

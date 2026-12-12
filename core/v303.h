@@ -10,6 +10,12 @@
  */
 #ifndef V303_H
 #define V303_H
+
+/* ACID1_FACE: the acid face driven by the voice (its meters here, its scope in acid1_t, its drawing in screen.c);
+ * on in every build unless set to 0 */
+#ifndef ACID1_FACE
+#define ACID1_FACE 1
+#endif
 #include <stdint.h>
 #include <math.h>
 
@@ -110,9 +116,11 @@ typedef struct {
     uint32_t rng;
 #if ACID1_SECRET
     float ss_ph[6];               /* the supersaw's other saws, free-running */
-    /* the acid face's meters (the browser): the resonance feedback's and the filter input's energy and the
-     * ladder's output over a block, then smoothed (fast up, slow down); the cutoff in Hz at the block's end */
-    float mt_fb, mt_in, mt_y, ring, lvl, fbl, cut_hz;
+#endif
+#if ACID1_FACE
+    /* the acid face's meters: the resonance feedback's energy over a block, its RMS smoothed (up in 20 ms, down in
+     * 300), and the cutoff in Hz at the block's end. Last, so the fields the render loop reads keep their places */
+    float mt_fb, fbl, cut_hz;
 #endif
 } v303_t;
 

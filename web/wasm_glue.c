@@ -31,8 +31,6 @@ EXPORT(running) int w_running(void) { return A.running; }
 EXPORT(playin) int w_playin(void) { return A.playin; }
 EXPORT(square) int w_square(void) { return A.p.square; }
 EXPORT(super) int w_super(void) { return A.p.super; }
-EXPORT(face_ring) float w_face_ring(void) { return A.voice.ring; }
-EXPORT(face_lvl) float w_face_lvl(void) { return A.voice.lvl; }
 EXPORT(face_fbl) float w_face_fbl(void) { return A.voice.fbl; }
 EXPORT(face_cut) float w_face_cut(void) { return A.voice.cut_hz; }
 EXPORT(muting) int w_muting(void) { return A.mute_btn; }

@@ -197,6 +197,7 @@ def build_app():
     flags = [*CFLAGS, *FPU, "-Ifirmware/hal", "-Ifirmware/src", "-Ifirmware/gen", "-Ifirmware/include", "-Icore"]
     flags.append(f'-DFELUCCA_ID="{PRODUCT}"')
     flags.append("-DFX_OS=2")      # the strip's RAT and mixer channel at 2x here (4x does not fit); sizes fx_t: every unit
+    flags.append("-DFACE_FRAME_MS=40u")   # the live acid face: 25 frames a second here (the browser 37)
     flags.append("-DV303_PROF")    # the voice times its parts while SAVE is held (core/v303.h)
     if VERSION:
         flags.append(f'-DACID1_VERSION="{VERSION}"')

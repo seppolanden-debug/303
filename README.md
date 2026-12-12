@@ -367,13 +367,17 @@ vowel either way. The dry signal under 160 Hz goes past it, so the bass keeps it
 is set so the demo plays at the plain 303's loudness through it (`web/test.mjs`: within 0.5 LU, under the
 ceiling, and I's second resonance 13 dB above U's).
 
-In the browser the acid face also comes alive while the pattern plays (12 Dec 2026, a test, built with
-`ACID1_SECRET`): it is always there, dim, and the voice drives it. Its glow follows the resonance loop's own
-level (the feedback's RMS inside the ladder, up in 20 ms and down in 300), weighted up as the cutoff climbs
-toward 4 kHz, so it blooms when the line screams; the notes get a black edge when it is bright, and it stays
-dim while a step is held or Accent or Slide is down. The spiral eyes turn a turn a bar, faster as the filter
-opens; an accent kicks the face 2 px and a full scream makes it tremble. The grin is a scope: two periods of
-the 303's own output, held on a rising zero crossing. The roll redraws every 27 ms while it plays.
+The acid face comes alive while the pattern plays (12 Dec 2026; `ACID1_FACE`, on in every build): it is
+always there, dim, and the voice drives it. Its glow follows the resonance loop's own level (the feedback's
+RMS inside the ladder, up in 20 ms and down in 300), weighted up as the cutoff climbs toward 4 kHz, so it
+blooms when the line screams; the notes get a black edge when it is bright, and it stays dim while a step is
+held or Accent or Slide is down. The spiral eyes turn a turn a bar, faster as the filter opens; an accent
+kicks the face 2 px and a full scream makes it tremble. The grin is a scope: two periods of the 303's own
+output (every 2nd sample kept, 4 KB), held on a rising zero crossing. The roll redraws every 40 ms on the FM-1
+and every 27 ms in the browser while it plays. Counted on a computer, the meter and the scope's buffer add
+about 2 % to the voice, and each redraw of the roll costs 57 % more than with the still face: about 23 million
+instructions a second more at 25 frames a second, on the core the voice is on (the screen takes what the
+audio leaves; the load meter has the FM-1's figure).
 
 The page has 13 sounds of its own (7 Dec 2026), a row of buttons under the panel: Plain, Squelch, Rubber,
 Deep, Distorted, Scream, Dub, Space, Pump, Phaser, Jet, Crushed and Intro. Each is made from the knobs the

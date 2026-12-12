@@ -378,12 +378,16 @@ static void draw_face_still(cv_t *c, const acid1_t *a)
         }
 }
 
-#if ACID1_SECRET
-/* The live face (the browser): while the pattern plays it is always there, dim, and the 303 drives it. Its glow is the
+#ifndef FACE_FRAME_MS
+#define FACE_FRAME_MS 27u                                         /* the browser; the FM-1's build sets 40 */
+#endif
+#if ACID1_FACE
+/* The live face: while the pattern plays it is always there, dim, and the 303 drives it. Its glow is the
  * resonance's feedback (the voice's ring meter: the loop's level, up in 20 ms, down in 300), brighter as the cutoff
  * climbs toward the piercing range, so it blooms when the line screams and sinks between. The spiral eyes turn, a turn
  * a bar, faster as the filter opens; an accent kicks the face 2 px and a full scream makes it tremble; the grin is the
- * 303's own waveform, two periods of the note held still on its rising zero crossing, so the mouth is a scope. While
+ * 303's own waveform, two periods of the note held still on its rising zero crossing, so the mouth is a scope. The
+ * roll redraws a frame each FACE_FRAME_MS while it plays. While
  * a step is held or Accent or Slide is down it stays dim, so the notes read */
 static struct { uint32_t now; float phi, glow; int lv, sx, sy, last_pos; uint32_t kick_at; signed char my[63]; } fl;
 static int face_live(const acid1_t *a) { return a->running && !a->playin; }
@@ -415,20 +419,21 @@ static void face_live_frame(const acid1_t *a, uint32_t now)
     float amp = kick > trem ? kick : trem;
     fl.sx = (int)(amp * ((float)((h >> 8) & 255u) / 127.5f - 1.f) + (amp > 0.f ? 0.5f : 0.f));
     fl.sy = (int)(amp * ((float)((h >> 16) & 255u) / 127.5f - 1.f));
-    /* the mouth: two periods of the note, from a rising zero crossing, across 63 columns */
-    float f0 = v->f_cur > 20.f ? v->f_cur : 55.f, per = (float)a->sr / f0;
-    int W = (int)(2.f * per); W = W < 128 ? 128 : W > 2048 ? 2048 : W;
+    /* the mouth: two periods of the note, from a rising zero crossing, across 63 columns (the scope keeps every
+     * 2nd sample, at 1/4096) */
+    float f0 = v->f_cur > 20.f ? v->f_cur : 55.f, per = 0.5f * (float)a->sr / f0;
+    int W = (int)(2.f * per); W = W < 64 ? 64 : W > 1024 ? 1024 : W;
     uint32_t end = a->scope_w, st = end - (uint32_t)W - 1u;
-    int P = (int)per; P = P > 1024 ? 1024 : P;
+    int P = (int)per; P = P > 900 ? 900 : P;
     for (int k = 0; k < P; k++) {
         uint32_t j = st - (uint32_t)k;
-        if (a->scope[(j - 1u) & 4095u] < 0.f && a->scope[j & 4095u] >= 0.f) { st = j; break; }
+        if (a->scope[(j - 1u) & 2047u] < 0 && a->scope[j & 2047u] >= 0) { st = j; break; }
     }
-    float pk = 0.f;
-    for (int k = 0; k < W; k += 4) { float x = a->scope[(st + (uint32_t)k) & 4095u]; x = x < 0.f ? -x : x; if (x > pk) pk = x; }
-    float A = pk > 0.02f ? (3.f + 4.f * fl.glow) / pk : 0.f;
+    int pk = 0;
+    for (int k = 0; k < W; k += 2) { int x = a->scope[(st + (uint32_t)k) & 2047u]; x = x < 0 ? -x : x; if (x > pk) pk = x; }
+    float A = pk > 80 ? (3.f + 4.f * fl.glow) / (float)pk : 0.f;
     for (int i = 0; i < 63; i++) {
-        float u = (float)(i - 31) / 31.f, x = a->scope[(st + (uint32_t)(i * W / 62)) & 4095u];
+        float u = (float)(i - 31) / 31.f, x = (float)a->scope[(st + (uint32_t)(i * W / 62)) & 2047u];
         fl.my[i] = (signed char)(9.f + 10.f * (1.f - u * u) - A * x + 0.5f);
     }
 }
@@ -1060,8 +1065,8 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
     }
     if (a->page) for (int i = 0; i < NFX; i++) n = mix32(n, (uint32_t)(a->fx.k[i] * 10000.f));
     else if (!focus_on(a, now)) for (int i = 0; i < 6; i++) n = mix32(n, (uint32_t)(a->kv[METER[i].role] * 1000.f));
-#if ACID1_SECRET
-    if (face_live(a)) r = mix32(r, now / 27u);                   /* the live face: a frame every 27 ms */
+#if ACID1_FACE
+    if (face_live(a)) r = mix32(r, now / FACE_FRAME_MS);          /* the live face: a frame each FACE_FRAME_MS */
 #endif
     k[Z_TOP] = t; k[Z_ROLL] = r; k[Z_KNOBS] = n;
 }
