@@ -508,6 +508,9 @@ static inline __attribute__((always_inline)) void render_body(v303_t *v, float *
             octs = top - softplus(kn * (top - octs)) / kn;
             if (v->acc_ov > 0.f) { octs += v->acc_ov * ae_n; octs = top2 - softplus(kn * (top2 - octs)) / kn; }
             float cut = exp2f(octs); if (cut < 30.f) cut = 30.f; if (cut > 16000.f) cut = 16000.f;
+#if ACID1_SECRET
+            v->cut_hz = cut;
+#endif
             float wc = cut / v->r_eff; if (wc > 0.2f * fso) wc = 0.2f * fso;
             float g_end = tanf(3.14159265358979f * wc / fso);
             float f_end = 440.f * exp2f((note_n + p->tune - 69.f) / 12.f);
@@ -580,6 +583,9 @@ static inline __attribute__((always_inline)) void render_body(v303_t *v, float *
             float y4 = ((lean ? diode_step_lean(v, x, gi) : diode_step(v, x, gi)) + v->thump * gi) * v->makeup *
                        v->res_gain * v->top_drive;
             LAP(V303_PR_LADDER);
+#if ACID1_SECRET
+            { float fbv = v->k_fb * (v->s[3] - v->s[4]); v->mt_fb += fbv * fbv; v->mt_in += x * x; v->mt_y += y4 * y4; }
+#endif
             float gg = 1.f + v->acc_gr * acc_i;
             float z = 1.8f * y4 * gg, cg = 1.f + 0.5f * v->acc_gr * acc_i, sig;
             if (v->q.fast_tanh) {                         /* tanh's fraction and the grit's: one division */
@@ -622,7 +628,20 @@ static inline __attribute__((always_inline)) void render_body(v303_t *v, float *
 #ifdef V303_PROF
     if (prof) for (int s = 0; s < V303_NPROF; s++) { v303_prof_t[s] += lt[s]; v303_prof_n[s] += ln[s]; }
 #endif
-    /* a decaying state below -300 dB is silence: 0, before it turns denormal. Left alone, the envelopes, the VCA
+#if ACID1_SECRET
+    {   /* the acid face's meters: the feedback against the filter's input (how hard the resonance rings) and the
+         * ladder's output level, each up in 20 ms and down in 300 */
+        float r = v->mt_in > 1e-12f ? sqrtf(v->mt_fb / v->mt_in) : 0.f, l = sqrtf(v->mt_y / (float)(n * os));
+        float fl = sqrtf(v->mt_fb / (float)(n * os));
+        float dt = (float)n * (float)os / fso, up = dt / 0.02f, dn = dt / 0.3f;
+        up = up > 1.f ? 1.f : up; dn = dn > 1.f ? 1.f : dn;
+        v->ring += (r > v->ring ? up : dn) * (r - v->ring);
+        v->lvl += (l > v->lvl ? up : dn) * (l - v->lvl);
+        v->fbl += (fl > v->fbl ? up : dn) * (fl - v->fbl);
+        v->mt_fb = v->mt_in = v->mt_y = 0.f;
+    }
+#endif
+        /* a decaying state below -300 dB is silence: 0, before it turns denormal. Left alone, the envelopes, the VCA
      * and the output stage sink to denormals after a few seconds of silence, and every sample's maths with them
      * runs slow (on a computer the next notes took 1.8 times as long for seconds; the FM-1 counted late blocks
      * on the first notes of free play after a silence, 5 Dec 2026). Once a block: about 20 compares. */

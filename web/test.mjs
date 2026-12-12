@@ -38,9 +38,9 @@ T = 6000; e.handle({ t: 'key', k: 0, d: 1 }); T = 6010; e.handle({ t: 'enc', r: 
 check(e.status().p[0] === 35 && e.status().f[0] === 3, 'hold step 1 and turn tuning: two semitones up, flags kept');
 const scr = e.screen();
 check(scr && scr.length === 57600 && scr.some(v => v !== 0), 'the screen draws');
-T = 6150; check(e.screen() === null, 'and draws nothing new when nothing changed');
+T = 6150; e.screen(); T = 6155; check(e.screen() === null, 'and draws nothing new when nothing changed (playing, the live face moves every 27 ms: within one frame)');
 T = 6200; e.handle({ t: 'enc', r: 3, c: -1 }); check(e.screen() !== null, 'a cutoff turn: the big readout');
-T = 7600; check(e.screen() === null, 'still up 1.4 s later');
+T = 7599; e.screen(); T = 7600; check(e.screen() === null, 'still up 1.4 s later (within one of the face\'s frames)');
 T = 7800; check(e.screen() !== null, 'back to the meters after 1.5 s');
 // patterns and the MIDI clock, through the page's messages
 {

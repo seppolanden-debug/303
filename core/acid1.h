@@ -191,6 +191,9 @@ typedef struct {
     uint8_t mnote[8], mvel[8]; int mn; /* MIDI notes held, oldest first: the newest sounds */
     float bend;                        /* semitones */
     uint8_t mlast[3]; uint32_t mlast_ms; int mlast_n;   /* the last channel message seen on any channel (screen) */
+#if ACID1_SECRET
+    float scope[4096]; uint32_t scope_w;   /* the voice's last samples, for the acid face's mouth (the browser) */
+#endif
 } acid1_t;
 
 enum { GEN_MINOR, GEN_PHRYGIAN, GEN_DORIAN, GEN_PENTA, GEN_BLUES, NGEN };

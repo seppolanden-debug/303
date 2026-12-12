@@ -367,6 +367,14 @@ vowel either way. The dry signal under 160 Hz goes past it, so the bass keeps it
 is set so the demo plays at the plain 303's loudness through it (`web/test.mjs`: within 0.5 LU, under the
 ceiling, and I's second resonance 13 dB above U's).
 
+In the browser the acid face also comes alive while the pattern plays (12 Dec 2026, a test, built with
+`ACID1_SECRET`): it is always there, dim, and the voice drives it. Its glow follows the resonance loop's own
+level (the feedback's RMS inside the ladder, up in 20 ms and down in 300), weighted up as the cutoff climbs
+toward 4 kHz, so it blooms when the line screams; the notes get a black edge when it is bright, and it stays
+dim while a step is held or Accent or Slide is down. The spiral eyes turn a turn a bar, faster as the filter
+opens; an accent kicks the face 2 px and a full scream makes it tremble. The grin is a scope: two periods of
+the 303's own output, held on a rising zero crossing. The roll redraws every 27 ms while it plays.
+
 The page has 13 sounds of its own (7 Dec 2026), a row of buttons under the panel: Plain, Squelch, Rubber,
 Deep, Distorted, Scream, Dub, Space, Pump, Phaser, Jet, Crushed and Intro. Each is made from the knobs the
 device has: it sets Accent, Cutoff, Resonance, Env mod, Decay, the wave and all 30 effect knobs and 5 choices,

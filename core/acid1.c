@@ -950,7 +950,13 @@ void acid1_render(acid1_t *a, float *out, int n)
             if (a->tick_at < ev) ev = a->tick_at;
             if (ev - a->t < chunk) chunk = (int)(ev - a->t);
         }
-        if (chunk > 0) { v303_render(&a->voice, out + i, chunk, 0.f); mute_apply(a, out + i, chunk); i += chunk; a->t += chunk; }
+        if (chunk > 0) {
+            v303_render(&a->voice, out + i, chunk, 0.f); mute_apply(a, out + i, chunk);
+#if ACID1_SECRET
+            for (int j = 0; j < chunk; j++) a->scope[(a->scope_w++) & 4095u] = out[i + j];
+#endif
+            i += chunk; a->t += chunk;
+        }
         if (a->running) {
             if (a->gate_off_at >= 0 && a->t >= a->gate_off_at) { v303_gate_off(&a->voice); a->gate_off_at = -1; }
             if (a->t >= a->tick_at) {                     /* ... and its other five */

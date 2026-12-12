@@ -362,7 +362,7 @@ static int face_level(const acid1_t *a)                              /* 0 .. 15 
         return 10;
     return 1 + (int)((r - 0.5f) * 6.f + 0.5f);                       /* 1 at half, 4 at full */
 }
-static void draw_face(cv_t *c, const acid1_t *a)
+static void draw_face_still(cv_t *c, const acid1_t *a)
 {
     const int cx = SCR_W / 2, cy = (SCR_ZONE_Y[Z_ROLL] + SCR_ZONE_Y[Z_ROLL + 1]) / 2;
     int lv = face_level(a);
@@ -378,6 +378,108 @@ static void draw_face(cv_t *c, const acid1_t *a)
         }
 }
 
+#if ACID1_SECRET
+/* The live face (the browser): while the pattern plays it is always there, dim, and the 303 drives it. Its glow is the
+ * resonance's feedback (the voice's ring meter: the loop's level, up in 20 ms, down in 300), brighter as the cutoff
+ * climbs toward the piercing range, so it blooms when the line screams and sinks between. The spiral eyes turn, a turn
+ * a bar, faster as the filter opens; an accent kicks the face 2 px and a full scream makes it tremble; the grin is the
+ * 303's own waveform, two periods of the note held still on its rising zero crossing, so the mouth is a scope. While
+ * a step is held or Accent or Slide is down it stays dim, so the notes read */
+static struct { uint32_t now; float phi, glow; int lv, sx, sy, last_pos; uint32_t kick_at; signed char my[63]; } fl;
+static int face_live(const acid1_t *a) { return a->running && !a->playin; }
+static void face_live_frame(const acid1_t *a, uint32_t now)
+{
+    if (fl.now == now) return;
+    float dt = fl.now ? (float)(int32_t)(now - fl.now) * 0.001f : 0.f;
+    if (dt < 0.f || dt > 0.1f) dt = 0.f;
+    fl.now = now;
+    const v303_t *v = &a->voice;
+    float s = (v->fbl - 0.25f) / 0.3f, cut = v->cut_hz < 30.f ? 30.f : v->cut_hz;
+    s = s < 0.f ? 0.f : s > 1.f ? 1.f : s;
+    float w = log2f(cut / 250.f) / 4.f; w = w < 0.3f ? 0.3f : w > 1.f ? 1.f : w;
+    float g = s * w;
+    fl.glow += (g > fl.glow ? 0.6f : 0.15f) * (g - fl.glow);
+    int lv = 2 + (int)(7.f * fl.glow + 0.5f);
+    if (held_on(a) || layer_on(a)) lv = lv > 3 ? 3 : lv;
+    fl.lv = lv;
+    float cn = log2f(cut / 100.f) / 6.f; cn = cn < 0.f ? 0.f : cn > 1.f ? 1.f : cn;
+    fl.phi += dt * 6.2831853f * (a->bpm / 240.f) * (0.5f + 2.5f * cn);
+    if (fl.phi > 6.2831853f) fl.phi -= 6.2831853f;
+    if (a->pos != fl.last_pos) {                                  /* a new step: an accent kicks the face */
+        fl.last_pos = a->pos;
+        if (a->pos >= 0 && (a->step[a->pos].flags & (ST_NOTE | ST_ACC)) == (ST_NOTE | ST_ACC)) fl.kick_at = now;
+    }
+    uint32_t h = now * 2654435761u;
+    float kick = (float)(int32_t)(now - fl.kick_at) < 150.f ? 2.f * (1.f - (float)(int32_t)(now - fl.kick_at) / 150.f) : 0.f;
+    float trem = fl.glow > 0.75f ? 1.f : 0.f;
+    float amp = kick > trem ? kick : trem;
+    fl.sx = (int)(amp * ((float)((h >> 8) & 255u) / 127.5f - 1.f) + (amp > 0.f ? 0.5f : 0.f));
+    fl.sy = (int)(amp * ((float)((h >> 16) & 255u) / 127.5f - 1.f));
+    /* the mouth: two periods of the note, from a rising zero crossing, across 63 columns */
+    float f0 = v->f_cur > 20.f ? v->f_cur : 55.f, per = (float)a->sr / f0;
+    int W = (int)(2.f * per); W = W < 128 ? 128 : W > 2048 ? 2048 : W;
+    uint32_t end = a->scope_w, st = end - (uint32_t)W - 1u;
+    int P = (int)per; P = P > 1024 ? 1024 : P;
+    for (int k = 0; k < P; k++) {
+        uint32_t j = st - (uint32_t)k;
+        if (a->scope[(j - 1u) & 4095u] < 0.f && a->scope[j & 4095u] >= 0.f) { st = j; break; }
+    }
+    float pk = 0.f;
+    for (int k = 0; k < W; k += 4) { float x = a->scope[(st + (uint32_t)k) & 4095u]; x = x < 0.f ? -x : x; if (x > pk) pk = x; }
+    float A = pk > 0.02f ? (3.f + 4.f * fl.glow) / pk : 0.f;
+    for (int i = 0; i < 63; i++) {
+        float u = (float)(i - 31) / 31.f, x = a->scope[(st + (uint32_t)(i * W / 62)) & 4095u];
+        fl.my[i] = (signed char)(9.f + 10.f * (1.f - u * u) - A * x + 0.5f);
+    }
+}
+static float face_atan2(float y, float x)                         /* within 0.005 rad: enough for a pixel */
+{
+    float ax = x < 0.f ? -x : x, ay = y < 0.f ? -y : y, mx = ax > ay ? ax : ay, mn = ax > ay ? ay : ax;
+    if (mx == 0.f) return 0.f;
+    float t = mn / mx, t2 = t * t;
+    float r = t * (0.9998660f + t2 * (-0.3302995f + t2 * (0.1801410f + t2 * (-0.0851330f + t2 * 0.0208351f))));
+    if (ay > ax) r = 1.57079633f - r;
+    if (x < 0.f) r = 3.14159265f - r;
+    return y < 0.f ? -r : r;
+}
+static int face_live_hole(int dx, int dy)                         /* the eyes and the mouth, at this frame */
+{
+    if (dx >= -31 && dx <= 31) {
+        int i = dx + 31, m = fl.my[i], lo = m - 1, hi = m + 1;
+        if (i > 0) { int p = fl.my[i - 1]; if (p < m) lo = p; if (p > m) hi = p; }   /* joins a steep step */
+        if (dy >= lo && dy <= hi) return 1;
+    }
+    for (int e = -1; e <= 1; e += 2) {
+        float ex = (float)(dx - 17 * e) * (float)e, ey = (float)(dy + 13);
+        float r = sqrtf(ex * ex + ey * ey);
+        if (r > 12.5f) continue;
+        const float B = 12.f / (5.f * 3.14159265f);
+        float u = r / B - (face_atan2(ey, ex) - fl.phi), w = u / 6.2831853f;
+        w -= floorf(w + 0.5f);
+        if (w * 2.f * 3.14159265f * B < 1.f && w * 2.f * 3.14159265f * B > -1.f) return 1;
+    }
+    return 0;
+}
+static void draw_face(cv_t *c, const acid1_t *a, uint32_t now)
+{
+    if (!face_live(a)) { fl.now = 0; fl.last_pos = -1; draw_face_still(c, a); return; }
+    face_live_frame(a, now);
+    const int cx = SCR_W / 2 + fl.sx, cy = (SCR_ZONE_Y[Z_ROLL] + SCR_ZONE_Y[Z_ROLL + 1]) / 2 + fl.sy;
+    int ya = cy - FACE_R < c->y0 ? c->y0 : cy - FACE_R, yb = cy + FACE_R + 1 > c->y1 ? c->y1 : cy + FACE_R + 1;
+    for (int y = ya; y < yb; y++)
+        for (int x = cx - FACE_R; x <= cx + FACE_R; x++) {
+            int dx = x - cx, dy = y - cy;
+            if (dx * dx + dy * dy > FACE_R * FACE_R) continue;
+            if (face_live_hole(dx, dy)) continue;
+            blend(c, x, y, RGB(255, 210, 0), fl.lv);
+        }
+}
+static int face_bright(const acid1_t *a) { return face_live(a) && fl.lv > 4; }
+#else
+static void draw_face(cv_t *c, const acid1_t *a, uint32_t now) { (void)now; draw_face_still(c, a); }
+static int face_bright(const acid1_t *a) { (void)a; return 0; }
+#endif
+
 static void draw_roll(cv_t *c, const acid1_t *a, uint32_t now)
 {
     const int CW = 15, TOP = 48, BOT = 152, MID = (TOP + BOT) / 2;
@@ -392,7 +494,10 @@ static void draw_roll(cv_t *c, const acid1_t *a, uint32_t now)
     int layer = layer_on(a), len = a->pat[a->cur].len;
     uint8_t m = (uint8_t)((a->acc_down ? ST_ACC : 0) | (a->slide_down ? ST_SLIDE : 0));
     if (a->running && a->pos >= 0) rect(c, a->pos * CW, 41, CW, 122, C_PLAY);
-    draw_face(c, a);                                              /* behind everything else in the roll */
+    draw_face(c, a, now);                                         /* behind everything else in the roll */
+    if (face_bright(a) && a->pos >= 0)                            /* the playing column over the live face */
+        for (int y = 41 < c->y0 ? c->y0 : 41; y < 163 && y < c->y1; y++)
+            for (int x = a->pos * CW; x < a->pos * CW + CW; x++) blend(c, x, y, C_PLAY, 10);
     if (len < SEQ_STEPS) rect(c, len * CW - 1, 41, 2, 122, C_N3);                     /* the pattern's end */
     for (int p = lo; p <= hi; p++) if (p % 12 == 0) rect(c, 0, YP(p), SCR_W, 1, C_N1);      /* each C */
     if (held_on(a)) {                                                                     /* the held step */
@@ -410,6 +515,7 @@ static void draw_roll(cv_t *c, const acid1_t *a, uint32_t now)
         if (layer) col = (st->flags & m) == m ? (a->acc_down ? C_ACC : C_SLIDE) : C_N2;
         if (s >= len) col = C_N2;                                 /* past the end: kept, not played */
         int w = sl ? CW : 11;                                    /* a slid note reaches the next one */
+        if (face_bright(a)) frame(c, x - 1, y - h / 2 - 1, w + 2, h + 2, C_BG);   /* (the face bright behind it) */
         if (acc && s < len && slid_into(a, s) && col != C_N2) {   /* an accent with no hit: hollow */
             frame(c, x, y - h / 2 - 1, w, h + 2, col);
         } else rect(c, x, y - h / 2, w, h, col);
@@ -954,6 +1060,9 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
     }
     if (a->page) for (int i = 0; i < NFX; i++) n = mix32(n, (uint32_t)(a->fx.k[i] * 10000.f));
     else if (!focus_on(a, now)) for (int i = 0; i < 6; i++) n = mix32(n, (uint32_t)(a->kv[METER[i].role] * 1000.f));
+#if ACID1_SECRET
+    if (face_live(a)) r = mix32(r, now / 27u);                   /* the live face: a frame every 27 ms */
+#endif
     k[Z_TOP] = t; k[Z_ROLL] = r; k[Z_KNOBS] = n;
 }
 

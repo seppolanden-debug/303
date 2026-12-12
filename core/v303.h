@@ -110,6 +110,9 @@ typedef struct {
     uint32_t rng;
 #if ACID1_SECRET
     float ss_ph[6];               /* the supersaw's other saws, free-running */
+    /* the acid face's meters (the browser): the resonance feedback's and the filter input's energy and the
+     * ladder's output over a block, then smoothed (fast up, slow down); the cutoff in Hz at the block's end */
+    float mt_fb, mt_in, mt_y, ring, lvl, fbl, cut_hz;
 #endif
 } v303_t;
 
