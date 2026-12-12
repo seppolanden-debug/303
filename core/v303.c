@@ -445,6 +445,19 @@ static float supersaw(v303_t *v, int n, float dtp, float centre)
 }
 #endif
 
+#if ACID1_FACE
+/* the acid face's ring meter, once a block (out of line: the render loop is inlined twice and sits near the FM-1's
+ * flash cache limit): the resonance feedback's RMS over the block, up in 20 ms and down in 300 */
+__attribute__((noinline)) static void face_meter(v303_t *v, int m)
+{
+    float fl = sqrtf(v->mt_fb / (float)m), dt = (float)m / v->fso;
+    float up = dt / 0.02f, dn = dt / 0.3f;
+    up = up > 1.f ? 1.f : up; dn = dn > 1.f ? 1.f : dn;
+    v->fbl += (fl > v->fbl ? up : dn) * (fl - v->fbl);
+    v->mt_fb = 0.f;
+}
+#endif
+
 /* the render, built twice from this body: with the profile's readings (prof 1) and without (prof 0, exactly the
  * plain loop: a reading that might happen would keep the compiler from holding the state in registers) */
 static inline __attribute__((always_inline)) void render_body(v303_t *v, float *out, int n, float sweep_oct, const int prof)
@@ -629,13 +642,7 @@ static inline __attribute__((always_inline)) void render_body(v303_t *v, float *
     if (prof) for (int s = 0; s < V303_NPROF; s++) { v303_prof_t[s] += lt[s]; v303_prof_n[s] += ln[s]; }
 #endif
 #if ACID1_FACE
-    {   /* the acid face's ring meter: the resonance feedback's RMS over the block, up in 20 ms and down in 300 */
-        float fl = sqrtf(v->mt_fb / (float)(n * os)), dt = (float)(n * os) / fso;
-        float up = dt / 0.02f, dn = dt / 0.3f;
-        up = up > 1.f ? 1.f : up; dn = dn > 1.f ? 1.f : dn;
-        v->fbl += (fl > v->fbl ? up : dn) * (fl - v->fbl);
-        v->mt_fb = 0.f;
-    }
+    face_meter(v, n * os);
 #endif
         /* a decaying state below -300 dB is silence: 0, before it turns denormal. Left alone, the envelopes, the VCA
      * and the output stage sink to denormals after a few seconds of silence, and every sample's maths with them
