@@ -430,8 +430,11 @@ static void dcoefs(const fx_t *f, const fxp_t *p, dcoef_t *d)
  * at the 303's loudness through it (web/test.mjs) */
 static const float FM_F[5][3] = { { 300.f, 870.f, 2240.f }, { 570.f, 840.f, 2410.f }, { 730.f, 1090.f, 2440.f },
                                   { 530.f, 1840.f, 2480.f }, { 270.f, 2290.f, 3010.f } };
-static const float FM_BW[3] = { 90.f, 110.f, 150.f }, FM_AMP[3] = { 1.f, 0.5f, 0.25f };
-static const float FM_LVL[5] = { 4.524f, 5.295f, 5.934f, 5.359f, 4.140f };   /* +12.3 to +15.5 dB: the peaks pass little */
+/* narrow peaks, a strong F2, 40 % of the plain low end: the vowels stand out. Measured over saw, square, dark, bright and
+   low-resonance sounds against the first design (BW 90/110/150, amps 1/.5/.25, all the low end): the share of the
+   loudness that moves between vowels 28 % -> 34 %, F2 about 6 dB nearer the loudest band, notes 1.6 dB more uneven */
+static const float FM_BW[3] = { 58.f, 72.f, 98.f }, FM_AMP[3] = { 1.f, 0.8f, 0.3f }, FM_DRY = 0.4f;
+static const float FM_LVL[5] = { 4.638f, 4.926f, 5.003f, 4.376f, 3.329f };   /* +10.4 to +14.0 dB: the peaks pass little */
 static float formant(fx_t *f, const dcoef_t *d, float x, float tri)
 {
     if (f->fm_n <= 0) {
@@ -442,7 +445,7 @@ static float formant(fx_t *f, const dcoef_t *d, float x, float tri)
             float fc = FM_F[i][j] * expf(t * logf(FM_F[i + 1][j] / FM_F[i][j]));
             float g = tanf(3.14159265f * fc / f->sr), kq = FM_BW[j] / fc;
             f->fm_a1[j] = 1.f / (1.f + g * (g + kq)); f->fm_a2[j] = g * f->fm_a1[j]; f->fm_a3[j] = g * f->fm_a2[j];
-            f->fm_k[j] = kq; f->fm_amp[j] = FM_AMP[j];
+            f->fm_k[j] = kq; f->fm_amp[j] = FM_AMP[j] * (fc > 500.f ? sqrtf(fc * (1.f / 500.f)) : 1.f);   /* +3 dB/oct above 500 Hz */
         }
         f->fm_gain = FM_LVL[i] + t * (FM_LVL[i + 1] - FM_LVL[i]);
         f->fm_n = 8;
@@ -457,7 +460,7 @@ static float formant(fx_t *f, const dcoef_t *d, float x, float tri)
     }
     float v3 = x - f->fm_l2, v1 = d->la1 * f->fm_l1 + d->la2 * v3, v2 = f->fm_l2 + d->la2 * f->fm_l1 + d->la3 * v3;
     f->fm_l1 = 2.f * v1 - f->fm_l1; f->fm_l2 = 2.f * v2 - f->fm_l2;
-    return v2 + f->fm_gain * y;
+    return FM_DRY * v2 + f->fm_gain * y;
 }
 #endif
 

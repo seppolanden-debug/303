@@ -360,12 +360,16 @@ octave bands stay within 1 dB below 4 kHz and lose 1 to 3 dB at 8-16 kHz. The pa
 includes 1x.
 
 The browser's mod slot also has a formant filter (10 Dec 2026, a test, built only with `FX_FORMANT`, which
-`web/build.sh` sets): a vowel's three resonances as band-passes (state-variable, 90, 110 and 150 Hz wide, F2 6 dB
-and F3 12 dB under F1), moved in log frequency through U, O, A, E and I (Peterson and Barney's averages). Mod
-depth picks the vowel; Mod speed at its left end holds it still for turning by hand, and above that sweeps it a
-vowel either way. The dry signal under 160 Hz goes past it, so the bass keeps its weight, and each vowel's level
-is set so the demo plays at the plain 303's loudness through it (`web/test.mjs`: within 0.5 LU, under the
-ceiling, and I's second resonance 13 dB above U's).
+`web/build.sh` sets): a vowel's three resonances as band-passes (state-variable), moved in log frequency through
+U, O, A, E and I (Peterson and Barney's averages). Mod depth picks the vowel, and the digital page and the big
+readout show its letter; Mod speed at its left end holds it still for turning by hand, and above that sweeps it a
+vowel either way. On 13 Dec 2026 the resonances got narrower (58, 72 and 98 Hz wide, from 90, 110 and 150), F2
+louder (2 dB under F1, from 6) and F3 at 10 dB under, both rising 3 dB an octave above 500 Hz, and the dry signal
+under 160 Hz came down to 40 %: measured over saw, square, dark, bright and low-resonance sounds, the share of the
+loudness that changes from vowel to vowel went from 28 % to 34 %, and F2 sits about 6 dB nearer the loudest band,
+so E and I read even on a closed filter. The price: notes 1.6 dB more uneven, as a harmonic lands in a peak or
+beside it. Each vowel's level is set so the demo plays at the plain 303's loudness through it (`web/test.mjs`:
+within 0.5 LU, under the ceiling, I's second resonance well above U's, and each vowel's letter on the screen).
 
 The acid face comes alive while the pattern plays (12 Dec 2026; `ACID1_FACE`, on in every build): it is
 always there, dim, and the voice drives it. Its glow follows the resonance loop's own level (the feedback's

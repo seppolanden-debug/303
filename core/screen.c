@@ -645,8 +645,15 @@ static void draw_digital(cv_t *c, const acid1_t *a)
         if (w >= 0) rect(c, MX + 46, 104, w + 1, 8, on ? C_NOTE : C_N2); else rect(c, MX + 46 + w, 104, -w, 8, on ? C_NOTE : C_N2);
         rect(c, MX + 45, 101, 2, 14, C_N3); }
     int m = p->sel[FXS_MOD];
+    const char *mn = m != MOD_OFF ? fx_mod_name(m) : "MOD";
+#if FX_FORMANT
+    if (m == MOD_FORMANT) {                                       /* VOWEL  A still, or A sweep (its speed on knob 3) */
+        mn = "VOWEL";
+        put_s(put_s(b, fx_vowel_name(fx_vowel(p->k[FX_MDEPTH]))), fx_vowel_swing(p->k[FX_MRATE]) <= 0.f ? " still" : " sweep");
+    } else
+#endif
     if (m != MOD_OFF) put_s(put_fixed(b, fx_mrate_hz(p->k[FX_MRATE]), 2, 0), " Hz"); else put_s(b, "off");
-    meter(c, MX, 124, m != MOD_OFF ? fx_mod_name(m) : "MOD", b, p->k[FX_MDEPTH], 0.f, m != MOD_OFF ? C_SLIDE : C_N2, C_SLIDE);
+    meter(c, MX, 124, mn, b, p->k[FX_MDEPTH], 0.f, m != MOD_OFF ? C_SLIDE : C_N2, C_SLIDE);
 }
 
 static void draw_master(cv_t *c, const fxp_t *p)

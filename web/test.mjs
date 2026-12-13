@@ -234,6 +234,24 @@ const fxPage = (e, w) => {                    // FX (0) held, white key w + 1: t
   const fk = q0.fk.slice(); fk[10] = .4; fk[11] = .5;
   const { x } = await L.play(pg, { ...q0, fk, fsel: [0, 3, 0, 0, 0] });
   check(x.every(Number.isFinite) && L.peak(x) <= 3.41 && Math.abs(L.lufs(x) - ref) < 1.5, `  swept (Mod speed .4, round A): ${(L.lufs(x) - ref).toFixed(2)} LU, peak ${L.peak(x).toFixed(2)}`);
+  // the screen: turning Mod depth on the digital page, the big readout shows each vowel's letter (the big font once
+  // lacked U, O and I and drew nothing for them)
+  let T = 0;
+  const en = new pg.AcidEngine(Buffer.from(pg.ACID1_WASM_B64, 'base64'), 48000, 4, () => T); await en.ready;
+  en.handle({ t: 'fxs', i: 1, v: 3 });
+  for (let i = 0; i < 6 && en.status().page !== 2; i++) { en.handle({ t: 'btn', l: 0, d: 1 }); T += 50; en.handle({ t: 'btn', l: 0, d: 0 }); T += 200; }
+  const b = new Float32Array(128), ink = [];
+  for (const dep of [0, .25, .5, .75, 1]) {
+    en.handle({ t: 'enc', r: 6, c: 1 }); en.handle({ t: 'fxk', i: 11, v: dep });
+    for (let k = 0; k < 4; k++) en.render(b);
+    T += 30;
+    const s = en.screen(), px = [];
+    if (s) for (let y = 165; y < 240; y++) for (let x2 = 150; x2 < 240; x2++) px.push(s[y * 240 + x2] > 0x8410 ? 1 : 0);
+    ink.push(px);
+  }
+  const lit = ink.map(p => p.reduce((a, v) => a + v, 0)), same = (a, c) => a.every((v, i) => v === c[i]);
+  check(en.status().page === 2 && lit.every(n => n > 60) && ink.every((p, i) => ink.every((q, j) => i === j || !same(p, q))),
+        `  the digital page shows each vowel's letter, U O A E I (${lit.join(' ')} lit pixels)`);
 }
 const again = (await demo(48000, 4)).out;
 check(again.every((v, i) => v === out[i]), 'two renders of the demo are identical');
