@@ -647,9 +647,9 @@ static void draw_digital(cv_t *c, const acid1_t *a)
     int m = p->sel[FXS_MOD];
     const char *mn = m != MOD_OFF ? fx_mod_name(m) : "MOD";
 #if FX_FORMANT
-    if (m == MOD_FORMANT) {                                       /* VOWEL  A still, or A sweep (its speed on knob 3) */
+    if (m == MOD_FORMANT) {                                       /* VOWEL  A still, or A talk (how much on knob 3) */
         mn = "VOWEL";
-        put_s(put_s(b, fx_vowel_name(fx_vowel(p->k[FX_MDEPTH]))), fx_vowel_swing(p->k[FX_MRATE]) <= 0.f ? " still" : " sweep");
+        put_s(put_s(b, fx_vowel_name(fx_vowel(p->k[FX_MDEPTH]))), fx_vowel_talk(p->k[FX_MRATE]) <= 0.f ? " still" : " talk");
     } else
 #endif
     if (m != MOD_OFF) put_s(put_fixed(b, fx_mrate_hz(p->k[FX_MRATE]), 2, 0), " Hz"); else put_s(b, "off");
@@ -786,6 +786,17 @@ static const fxm_t FXM[FX_PAGES][6] = {
     { { EN_ALGO, FX_RSEND, "SEND", "HALL SEND" }, { EN_PRESET, FX_RDECAY, "DECAY", "DECAY" }, { EN_K1, FX_RLOW, "LOW", "LOW CUT" },
       { EN_K2, FX_RHIGH, "HIGH", "HIGH CUT" }, { EN_K3, FX_RPRE, "PRE", "PRE-DELAY" }, { EN_K4, FX_RLEVEL, "LEVEL", "HALL LEVEL" } } };
 
+/* the formant renames knobs 3 and 4 */
+static const char *fxm_name(const fxp_t *p, const fxm_t *m, int big)
+{
+#if FX_FORMANT
+    if (p->sel[FXS_MOD] == MOD_FORMANT && (m->fx == FX_MRATE || m->fx == FX_MDEPTH)) return m->fx == FX_MRATE ? "TALK" : "VOWEL";
+#else
+    (void)p;
+#endif
+    return big ? m->name : m->label;
+}
+
 static int fx_bipolar(int fx) { return fx == FX_TILT || fx == FX_DJF || fx == FX_OUT; }
 static int fx_dim(const fxp_t *p, int fx)                     /* a knob whose part is switched off */
 {
@@ -816,8 +827,10 @@ static const char *fx_value(char *b, const acid1_t *a, int fx, float v)
                    put_i(b, (int)(fx_djf_hz(v) + 0.5f)); return d < 0.f ? "Hz low-pass" : "Hz high-pass"; }
     case FX_DJRES:  put_fixed(b, fx_djq(v), 1, 0); return "Q";
 #if FX_FORMANT
-    case FX_MRATE:  if (a->fx.sel[FXS_MOD] == MOD_FORMANT && fx_vowel_swing(v) <= 0.f) { put_s(b, "-"); return "still"; }
-                    put_fixed(b, fx_mrate_hz(v), 2, 0); return a->fx.sel[FXS_MOD] == MOD_FORMANT ? "Hz sweep" : "Hz";
+    case FX_MRATE:  if (a->fx.sel[FXS_MOD] == MOD_FORMANT) {
+                        float t = fx_vowel_talk(v); if (t <= 0.f) { put_s(b, "-"); return "still"; }
+                        put_i(b, (int)(t * 100.f + 0.5f)); return "% talk: notes open it"; }
+                    put_fixed(b, fx_mrate_hz(v), 2, 0); return "Hz";
     case FX_MDEPTH: if (a->fx.sel[FXS_MOD] == MOD_FORMANT) { put_s(b, fx_vowel_name(fx_vowel(v))); return "vowel"; }
                     put_i(b, (int)(v * 100.f + 0.5f)); return "% depth";
 #else
@@ -869,7 +882,7 @@ static void draw_fx_knobs(cv_t *c, const acid1_t *a, uint32_t now)
         }
         float v = p->k[M[i].fx];
         const char *unit = fx_value(b, a, M[i].fx, v);
-        text(c, 10, 174, &FONT_S, M[i].name, C_WHITE);
+        text(c, 10, 174, &FONT_S, fxm_name(p, &M[i], 1), C_WHITE);
         text(c, 10, 196, &FONT_XS, unit, C_N3);
         text_r(c, 232, 166, &FONT_L, b, C_WHITE);
         rect(c, 10, 222, 220, 8, C_N1);
@@ -891,7 +904,7 @@ static void draw_fx_knobs(cv_t *c, const acid1_t *a, uint32_t now)
             rect(c, x + 14, 214 - h, 12, h, dim ? C_N2 : C_NOTE);
         }
         char lb[8];
-        text_c(c, x + 20, 219, &FONT_XS, cc_label(lb, a, -1, M[i].fx, M[i].label), a->mdown ? C_WHITE : C_N3);
+        text_c(c, x + 20, 219, &FONT_XS, cc_label(lb, a, -1, M[i].fx, fxm_name(p, &M[i], 0)), a->mdown ? C_WHITE : C_N3);
     }
 }
 

@@ -218,7 +218,7 @@ const fxPage = (e, w) => {                    // FX (0) held, white key w + 1: t
   }
 }
 { // the browser's formant filter (the mod slot's fourth choice): each vowel, held still, plays finite, under the
-  // ceiling and at the 303's loudness; the vowel moves its peaks (I's second resonance high, U's low); a sweep runs
+  // ceiling and at the 303's loudness; the vowel moves its peaks (I's second resonance high, U's low); Talk moves it with the notes
   const L = await import('../tools/preset_levels.mjs'), pg = L.loadPage(), q0 = pg.ACID1_PRESETS[0];
   const ref = L.lufs((await L.play(pg, q0)).x);
   const band = (x, lo, hi) => { let e = 0; const N = 4096; for (let s0 = 0; s0 + N <= x.length; s0 += N) for (let k = Math.ceil(lo * N / 48000); k < hi * N / 48000; k++) {
@@ -231,9 +231,18 @@ const fxPage = (e, w) => {                    // FX (0) held, white key w + 1: t
     check(x.every(Number.isFinite) && Math.abs(l - ref) < 0.5 && pk <= 3.41, `formant, vowel ${v} held: ${(l - ref >= 0 ? '+' : '') + (l - ref).toFixed(2)} LU, peak ${pk.toFixed(2)}`);
   }
   check(hi.I - hi.U > 10, `  the vowel moves the peaks: 1.9-2.7 kHz against 0.7-1 kHz is ${(hi.I - hi.U).toFixed(1)} dB higher for I than for U`);
-  const fk = q0.fk.slice(); fk[10] = .4; fk[11] = .5;
-  const { x } = await L.play(pg, { ...q0, fk, fsel: [0, 3, 0, 0, 0] });
-  check(x.every(Number.isFinite) && L.peak(x) <= 3.41 && Math.abs(L.lufs(x) - ref) < 1.5, `  swept (Mod speed .4, round A): ${(L.lufs(x) - ref).toFixed(2)} LU, peak ${L.peak(x).toFixed(2)}`);
+  // Talk (Mod speed): the notes open the mouth to the vowel and it closes toward U between them, so a plain note sits
+  // nearer U than when held still, and an accent opens wider than a plain note
+  const AC = [1,0,0,1,0,0,1,1,0,1,0,0,1,0,0,1], step = Math.round(48000 * 60 / 138 / 4), m = a => a.reduce((p, v) => p + v, 0) / a.length;
+  const talk = {};
+  for (const t of [0, 1]) {
+    const fk = q0.fk.slice(); fk[10] = t; fk[11] = .5;
+    const { x } = await L.play(pg, { ...q0, fk, fsel: [0, 3, 0, 0, 0] }), r = [];
+    for (let s0 = 0; s0 < 32; s0++) { const w = x.subarray(s0 * step + 960, s0 * step + 960 + 4096); r.push(band(w, 600, 1200) - band(w, 220, 380)); }
+    talk[t] = { acc: m(r.filter((_, i) => AC[i % 16])), nrm: m(r.filter((_, i) => !AC[i % 16])), l: L.lufs(x) - ref, pk: L.peak(x), ok: x.every(Number.isFinite) };
+  }
+  check(talk[1].ok && talk[1].pk <= 3.41 && Math.abs(talk[1].l) < 1.5 && talk[0].nrm - talk[1].nrm > 3 && talk[1].acc - talk[1].nrm > 2,
+        `  talk (vowel A, Talk full): plain notes ${(talk[0].nrm - talk[1].nrm).toFixed(1)} dB nearer U than held still, accents ${(talk[1].acc - talk[1].nrm).toFixed(1)} dB more open; ${(talk[1].l >= 0 ? '+' : '') + talk[1].l.toFixed(2)} LU, peak ${talk[1].pk.toFixed(2)}`);
   // the screen: turning Mod depth on the digital page, the big readout shows each vowel's letter (the big font once
   // lacked U, O and I and drew nothing for them)
   let T = 0;

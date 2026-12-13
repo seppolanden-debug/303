@@ -389,7 +389,7 @@ typedef struct {
     float g, kq, a1, a2, a3, djf_w; int hp;
     float lfo_inc, depth;
 #if FX_FORMANT
-    float fm_v, fm_sw, la1, la2, la3;   /* the vowel (0 U .. 4 I), its sweep (vowels either way), the dry bass's low-pass */
+    float fm_v, fm_talk, fm_ec, fm_dk, la1, la2, la3;   /* the vowel (0 U .. 4 I), the talk (0..1), its follower, the dry bass's low-pass */
 #endif
 } dcoef_t;
 
@@ -416,7 +416,8 @@ static void dcoefs(const fx_t *f, const fxp_t *p, dcoef_t *d)
     d->depth = k[FX_MDEPTH];
 #if FX_FORMANT
     if (d->mod == MOD_FORMANT) {
-        d->fm_v = fx_vowel(k[FX_MDEPTH]); d->fm_sw = fx_vowel_swing(k[FX_MRATE]);
+        d->fm_v = fx_vowel(k[FX_MDEPTH]); d->fm_talk = fx_vowel_talk(k[FX_MRATE]);
+        d->fm_ec = 1.f - expf(-6.2831853f * 10.f / sr); d->fm_dk = expf(-1.f / (2.f * sr));   /* 10 Hz twice; the peak falls 1/e in 2 s */
         float g = tanf(3.14159265f * 160.f / sr), kq = 1.41421356f;          /* 160 Hz, Butterworth */
         d->la1 = 1.f / (1.f + g * (g + kq)); d->la2 = g * d->la1; d->la3 = g * d->la2;
     }
@@ -430,15 +431,25 @@ static void dcoefs(const fx_t *f, const fxp_t *p, dcoef_t *d)
  * at the 303's loudness through it (web/test.mjs) */
 static const float FM_F[5][3] = { { 300.f, 870.f, 2240.f }, { 570.f, 840.f, 2410.f }, { 730.f, 1090.f, 2440.f },
                                   { 530.f, 1840.f, 2480.f }, { 270.f, 2290.f, 3010.f } };
-/* narrow peaks, a strong F2, 40 % of the plain low end: the vowels stand out. Measured over saw, square, dark, bright and
-   low-resonance sounds against the first design (BW 90/110/150, amps 1/.5/.25, all the low end): the share of the
-   loudness that moves between vowels 28 % -> 34 %, F2 about 6 dB nearer the loudest band, notes 1.6 dB more uneven */
-static const float FM_BW[3] = { 58.f, 72.f, 98.f }, FM_AMP[3] = { 1.f, 0.8f, 0.3f }, FM_DRY = 0.4f;
-static const float FM_LVL[5] = { 4.638f, 4.926f, 5.003f, 4.376f, 3.329f };   /* +10.4 to +14.0 dB: the peaks pass little */
-static float formant(fx_t *f, const dcoef_t *d, float x, float tri)
+/* narrower peaks than the first design (90/110/150 Hz), a strong F2, and the plain low end a touch over full: the
+   vowels stand out and the bass stays. Measured over saw, square, dark, bright and low-resonance sounds against that
+   first design: the share of the loudness that moves between vowels 28 % -> 31 %, F2 about 6 dB nearer the loudest
+   band, the bass under 160 Hz level with the plain 303 (a stronger try, 58/72/98 Hz and 40 % of the low end, reached
+   34 % but cost 10 dB of bass) */
+static const float FM_BW[3] = { 72.f, 88.f, 120.f }, FM_AMP[3] = { 1.f, 0.7f, 0.25f }, FM_DRY = 1.2f;
+static const float FM_LVL[5] = { 4.113f, 4.050f, 4.003f, 3.610f, 2.984f };   /* +9.5 to +12.3 dB: the peaks pass little */
+/* Talk (Mod speed): the line's own level opens the mouth. Each note pushes the vowel up to the one Mod depth picks,
+   and as the note dies it closes toward U, so a note says "wow", an accent the loudest; the level is smoothed twice
+   at 10 Hz (about 30 ms to open) and measured against its own peak, so the pedal or the Accent knob does not move it */
+static float formant(fx_t *f, const dcoef_t *d, float x)
 {
+    float a = (x < 0.f ? -x : x) + 1e-18f;                       /* never sinks to denormals in silence */
+    f->fm_e1 += d->fm_ec * (a - f->fm_e1); f->fm_e2 += d->fm_ec * (f->fm_e1 - f->fm_e2);
+    float pk = f->fm_pk * d->fm_dk; f->fm_pk = f->fm_e2 > pk ? f->fm_e2 : pk;
     if (f->fm_n <= 0) {
-        float v = d->fm_v + d->fm_sw * tri; v = clampf(v, 0.f, 4.f);
+        float v = d->fm_v;
+        if (d->fm_talk > 0.f) v *= 1.f - d->fm_talk + d->fm_talk * sqrtf(f->fm_e2 / (f->fm_pk + 1e-3f));
+        v = clampf(v, 0.f, 4.f);
         int i = (int)v; if (i > 3) i = 3;
         float t = v - (float)i;
         for (int j = 0; j < 3; j++) {
@@ -487,7 +498,7 @@ static float digital(fx_t *f, const dcoef_t *d, float x)
         return 0.5f * (x + u);
     }
 #if FX_FORMANT
-    if (d->mod == MOD_FORMANT) return formant(f, d, x, tri);
+    if (d->mod == MOD_FORMANT) return formant(f, d, x);
 #endif
     /* flanger: 0.3 ms plus up to 6 ms, swept; feedback; half and half */
     float dl = (0.3f + 3.f * d->depth * (1.f + tri)) * 0.001f * f->sr;

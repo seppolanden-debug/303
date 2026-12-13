@@ -170,8 +170,8 @@ static inline const char *fx_mod_name(int m)
 /* the formant's vowel from MOD DEPTH: U, O, A, E, I left to right (0 .. 4), dark to bright */
 static inline float fx_vowel(float depth) { return 4.f * depth; }
 static inline const char *fx_vowel_name(float v) { static const char *const N[5] = { "U", "O", "A", "E", "I" }; int i = (int)(v + 0.5f); return N[i < 0 ? 0 : i > 4 ? 4 : i]; }
-/* the formant's sweep: MOD SPEED's left end holds the vowel still; from there it comes in over the next tenth */
-static inline float fx_vowel_swing(float k) { float s = (k - 0.02f) * 10.f; return s < 0.f ? 0.f : s > 1.f ? 1.f : s; }
+/* the formant's talk (MOD SPEED): its left end holds the vowel still; from there, how far each note opens it (0..1) */
+static inline float fx_vowel_talk(float k) { float s = (k - 0.02f) * (1.f / 0.98f); return s < 0.f ? 0.f : s > 1.f ? 1.f : s; }   /* 0: still */
 static inline const char *fx_pump_name(int m) { return m == PUMP_4 ? "1/4" : m == PUMP_8 ? "1/8" : m == PUMP_2 ? "1/2" : "OFF"; }
 static inline const char *fx_dtime_name(int d)
 {
@@ -299,6 +299,7 @@ typedef struct {
     /* the formant: three band-passes (TPT state-variable filters), their coefficients worked out every 8 samples
      * as the vowel moves, and the low-pass that keeps the dry bass under them (last, so the FM-1's layout stays) */
     float fm_s1[3], fm_s2[3], fm_a1[3], fm_a2[3], fm_a3[3], fm_k[3], fm_amp[3], fm_gain, fm_l1, fm_l2; int fm_n;
+    float fm_e1, fm_e2, fm_pk;        /* the talk: the line's level, smoothed twice, and its peak */
 #endif
 } fx_t;
 
