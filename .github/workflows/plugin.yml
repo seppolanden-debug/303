@@ -4,6 +4,7 @@ name: plugin (Windows)
 on:
   push:
     branches: [vst-plugin]
+    tags: ['plugin-test-*']        # also publishes a test release; never "v*", which rebuilds the device's installer
     paths: ['core/**', 'plugin/**', 'assets/fonts/**', '.github/workflows/plugin.yml']
   workflow_dispatch:
 permissions:
@@ -34,3 +35,28 @@ jobs:
           name: ACID-1-windows-vst3
           path: build/ACID1_artefacts/Release/VST3/
           if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/plugin-test-')
+    needs: windows
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ACID-1-windows-vst3
+          path: dist
+      - name: Pack the plugin with its instructions and licences
+        run: |
+          find dist \( -name '*.lib' -o -name '*.exp' -o -name '*.pdb' \) -delete
+          cp plugin/release/READ-ME-FIRST.txt assets/fonts/Barlow-OFL.txt dist/
+          cp LICENSE dist/LICENSE.txt
+          (cd dist && zip -r ../ACID-1-windows-vst3.zip . && find . -type f)
+      - name: Publish as a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" ACID-1-windows-vst3.zip --verify-tag --prerelease
+          --title "ACID-1 plugin, test build 1 (Windows VST3)" --notes-file plugin/release/notes.md
