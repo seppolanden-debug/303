@@ -9,6 +9,8 @@ signal path. Switch between them at any time; the choice is saved with the proje
    sign-in).
 2. Unzip it. Copy the whole `ACID-1.vst3` folder to `C:\Program Files\Common Files\VST3\`.
 3. In Reaper: Options, Preferences, Plug-ins, VST, Re-scan. Then add **ACID-1** as a virtual instrument.
+   In Ableton Live: Settings, Plug-Ins, set **Use VST3 Plug-In System Folders** to On and press Rescan. Then drag
+   **ACID-1** from the plug-ins in the browser onto a MIDI track.
 
 The panel uses the Microsoft Edge WebView2 Runtime, which Windows 11 and an updated Windows 10 already have.
 
@@ -17,7 +19,7 @@ The panel uses the Microsoft Edge WebView2 Runtime, which Windows 11 and an upda
 - The patterns play in time with the host's transport. With the host stopped, **Play** in the panel previews.
 - MIDI notes play the voice too; **Pattern on** switches the pattern playback off.
 - Controllers move the knobs (74 cutoff, 71 resonance, 12 env mod, 75 decay, 16 accent, 104 tune, and the
-  effects' numbers as on the FM-1); a program change picks a pattern.
+  effects' numbers as on the FM-1).
 - Double-click a knob (or Ctrl-click) to set it back to its start; Tune goes to exactly 0. Shift drags finely.
 - **Drag pattern to a track**: the current pattern, or the chain, as a MIDI item.
 - Ctrl-click a pattern number to copy the current pattern there.
