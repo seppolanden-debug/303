@@ -242,11 +242,21 @@ static inline float fx_rlevel_db(float k) { return 36.f * k - 30.f; }           
 #define FX_DT_FINE 192
 #define FX_DT_KNEE 1.5f
 #define FX_DT_MAX 12.f
+/* The delay's and the hall's memory. These sizes are for up to 48 kHz; a host that runs faster (the plugin) sets
+ * bigger ones for every file that includes this one. */
+#ifndef FX_DL_N
 #define FX_DL_N 65536                 /* the delay's line, samples (a power of two) */
+#endif
 /* the hall runs at half the rate: its sizes are in those samples, for up to 48 kHz (24 kHz inside) */
+#ifndef FX_RV_PRE
 #define FX_RV_PRE 2048                /* the hall's pre-delay line (a power of two: 85 ms) */
+#endif
+#ifndef FX_RV_AP
 #define FX_RV_AP 800                  /* its four diffusers (4.8, 3.6, 12.7, 9.3 ms) */
+#endif
+#ifndef FX_RV_N
 #define FX_RV_N 10000                 /* its eight lines (31.7 .. 73.7 ms, and room to wander) */
+#endif
 typedef struct {
     float sr, fs, T;                  /* 1x rate; the oversampled rate (FX_OS) and its period */
     float h[FX_FIR];

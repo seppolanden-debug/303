@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- ACID-1's plugin panel: one set of controls, three layouts. It talks to the plugin over window.__JUCE__. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ACID-1</title>
+<style>
+@font-face { font-family: 'Barlow SC'; font-weight: 500; src: url('BarlowSemiCondensed-Medium.ttf') format('truetype'); }
+@font-face { font-family: 'Barlow SC'; font-weight: 600; src: url('BarlowSemiCondensed-SemiBold.ttf') format('truetype'); }
+@font-face { font-family: 'Barlow SC'; font-weight: 700; src: url('BarlowSemiCondensed-Bold.ttf') format('truetype'); }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
+body { font-family: 'Barlow SC', 'Barlow Semi Condensed', 'Segoe UI', sans-serif; user-select: none; -webkit-user-select: none; }
+#app { width: 1280px; height: 820px; transform-origin: 0 0; position: absolute; left: 0; top: 0; padding: 10px 16px;
+       display: flex; flex-direction: column; gap: 8px; overflow: hidden; background: var(--bg); color: var(--ink); }
+
+/* ------------------------------------------------------------ themes --- */
+.roll { --bg:#121315; --panel:#1d1f22; --btn:#202225; --edge:#45484c; --ink:#ecebe7; --dim:#a7a9ab; --hi:#ff4a32; --hi2:#ff6b5a;
+        --on:#8f1508; --onink:#fff; --cap:#2c2f33; --ring:#ffffff1f; --arc:#ff4a32; --ptr:#f4f3ef; --acc:#ffb020; --sli:#5fb4ff; --note:#ff4a32; --lcd:#0b0c0d; }
+.desk { --bg:linear-gradient(180deg,#e2e4e4,#b5b9bb); --panel:#d3d6d7; --btn:#eceeee; --edge:#8d9295; --ink:#1b1d1f; --dim:#4a4e52; --hi:#c81d0a; --hi2:#a31708;
+        --on:#c81d0a; --onink:#fff; --cap:#2b2e31; --ring:#00000026; --arc:#c81d0a; --ptr:#f4f3ef; --acc:#c97a00; --sli:#1d6fc4; --note:#ff4a32; --lcd:#000; }
+.path { --bg:#070908; --panel:#101512; --btn:#141b17; --edge:#2f4a37; --ink:#e3f2e6; --dim:#8fae97; --hi:#7dff5a; --hi2:#9dff86;
+        --on:#2c7a1d; --onink:#fff; --cap:#1c2620; --ring:#7dff5a2a; --arc:#7dff5a; --ptr:#eafff0; --acc:#ffd23f; --sli:#57c9ff; --note:#7dff5a; --lcd:#000; }
+
+/* ------------------------------------------------------------ controls --- */
+button, select { font-family: inherit; color: var(--ink); background: var(--btn); border: 1px solid var(--edge); border-radius: 8px;
+                 font-size: 16px; font-weight: 600; cursor: pointer; height: 34px; padding: 0 10px; white-space: nowrap; }
+button:hover, select:hover { border-color: var(--hi); }
+button:focus-visible, select:focus-visible, .knob:focus-visible { outline: 2px solid var(--hi); outline-offset: 2px; }
+button.on { background: var(--on); border-color: var(--on); color: var(--onink); }
+button:disabled { opacity: .45; cursor: default; }
+select { appearance: none; -webkit-appearance: none; padding-right: 28px; background-repeat: no-repeat; background-position: right 9px center;
+         background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23888' stroke-width='2'/%3E%3C/svg%3E"); background-color: var(--btn); }
+option { background: #222; color: #fff; }
+.knob { display: flex; flex-direction: column; align-items: center; cursor: ns-resize; touch-action: none; }
+.knob svg { display: block; }
+.knob .nm { font-size: 14px; font-weight: 700; line-height: 17px; white-space: nowrap; }
+.knob .vl { font-size: 13px; font-weight: 600; color: var(--dim); line-height: 15px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.col { display: flex; flex-direction: column; gap: 6px; }
+.panel { background: var(--panel); border-radius: 12px; }
+.grow { flex: 1; min-width: 0; }
+.title { margin: 0; font-size: 30px; font-weight: 700; color: var(--hi); letter-spacing: .5px; }
+.head { height: 40px; }
+.head button, .head select { height: 36px; }
+.label { font-size: 13px; font-weight: 700; color: var(--dim); }
+.stepper { display: flex; align-items: center; gap: 4px; }
+.stepper button { width: 30px; padding: 0; }
+.stepper .v { min-width: 74px; text-align: center; font-weight: 700; font-size: 15px; }
+
+.pats { display: flex; gap: 4px; }
+.pats button { width: 40px; padding: 0 0 4px; position: relative; }
+.pats button.has::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 5px; height: 5px; margin-left: -3px; border-radius: 3px; background: var(--hi2); }
+.pats button.on::after { background: var(--onink); }
+.pats button.queued { border: 2px dashed var(--hi); }
+.pats button .ch { position: absolute; top: 0; right: 3px; font-size: 10px; color: var(--acc); }
+.pats button.on .ch { color: #fff; }
+
+.fx { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 8px; }
+.fx .hd { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+.fx .hd h2 { margin: 0; font-size: 19px; color: var(--hi2); }
+.fx .hd button { height: 28px; font-size: 14px; padding: 0 8px; }
+.fx .hd .sel { min-width: 74px; }
+.fx .grid { display: grid; justify-items: center; }
+.path .fx .hd { flex-wrap: wrap; justify-content: center; align-content: flex-start; min-height: 64px; }
+.path .fx .hd h2 { width: 100%; text-align: center; }
+
+canvas { display: block; touch-action: none; }
+.lcd { background: var(--lcd); border-radius: 10px; }
+.keys { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 6px; }
+.key { display: flex; flex-direction: column; gap: 4px; }
+.key .pad { height: 62px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer;
+            background: var(--btn); border: 1px solid var(--edge); font-weight: 700; touch-action: none; }
+.key .pad .n { font-size: 17px; }
+.key .pad .i { font-size: 12px; color: var(--dim); }
+.key.note .pad { background: var(--on); color: var(--onink); border-color: var(--on); }
+.key.note .pad .i { color: var(--onink); opacity: .75; }
+.key.off { opacity: .35; }
+.key.play .pad { outline: 3px solid var(--acc); }
+.key .marks { display: flex; gap: 3px; }
+.key .marks button { flex: 1; height: 24px; padding: 0; font-size: 12px; border-radius: 6px; }
+.key .marks button.a.on { background: var(--acc); border-color: var(--acc); color: #000; }
+.key .marks button.s.on { background: var(--sli); border-color: var(--sli); color: #000; }
+.hint { font-size: 12px; color: var(--dim); }
+</style>
+</head>
+<body>
+<div id="app" class="roll"></div>
+
+<script>
+'use strict';
+/* the browser version's thirteen sounds: a sound sets Accent, Cutoff, Resonance, Env mod, Decay, the wave and the
+ * whole effect strip; what it leaves out is at the effect's start */
+const SOUND_DEF = [0,.5,.5,.35,1,.7, 0,0,.5,.3,.3,.5, 0,.5,.3,.4,1,.5, .4,.5,.3,.45,.2,.75, .4,.5,.45,.35,.25,.75];
+const SOUND_FX = ['gain','tilt','drive','filter','blend','level','bits','rate','djf','djq','mrate','mdepth','comp','pumpamt','attack','release','mix','out',
+                  'dsend','dfb','dlow','dhigh','wow','dlevel','hsend','hdecay','hlow','hhigh','pre','hlevel'];
+const SEL_ID = ['pedal','modfx','pump','dtime','hsize'];
+const SEL_NAMES = [['off','RAT'],['off','phaser','flanger','vowel'],['off','1/4','1/8','1/2'],['off','1/16','1/8T','1/8','3/16','1/4','3/8','1/2'],['off','room','hall']];
+function sound(n, v, fx = {}, sel = {}) {
+  return { n, v, fk: SOUND_DEF.map((x, i) => SOUND_FX[i] in fx ? fx[SOUND_FX[i]] : x),
+           sel: ['pedal','mod','pump','delay','hall'].map((s, i) => sel[s] ? SEL_NAMES[i].indexOf(sel[s]) : 0) };
+}
+const SOUNDS = [
+  sound('Plain',     {acc:.85,cut:.477,res:.97,env:.52,dec:.7463}),
+  sound('Squelch',   {acc:1,cut:.36,res:1,env:.78,dec:.55}, {hsend:.2,hdecay:.3,pre:.1,out:.434}, {hall:'room'}),
+  sound('Rubber',    {acc:.75,cut:.42,res:.78,env:.45,dec:.3,sq:1}, {comp:.4,attack:.65,release:.3,out:.316}),
+  sound('Deep',      {acc:.55,cut:.25,res:.5,env:.3,dec:.5,sq:1}, {tilt:.2,comp:.3,attack:.5,release:.45,mix:.8,hsend:.12,hdecay:.25,out:.366}, {hall:'room'}),
+  sound('Distorted', {acc:.9,cut:.45,res:.92,env:.62,dec:.6}, {gain:.25,tilt:.55,drive:.45,filter:.4,dsend:.22,dfb:.35,dhigh:.55,dlevel:.65,out:.518}, {pedal:'RAT',delay:'3/16'}),
+  sound('Scream',    {acc:1,cut:.55,res:1,env:.9,dec:.45}, {gain:.65,tilt:.75,dsend:.28,dfb:.4,dhigh:.5,dlevel:.6,out:.36}, {delay:'1/8T'}),
+  sound('Dub',       {acc:.6,cut:.32,res:.7,env:.38,dec:.5,sq:1}, {dsend:.55,dfb:.68,dlow:.45,dhigh:.7,wow:.45,dlevel:.8,hsend:.2,hdecay:.35,out:.541}, {delay:'3/16',hall:'room'}),
+  sound('Space',     {acc:.7,cut:.38,res:.9,env:.5,dec:.85}, {hsend:.45,hdecay:.78,hlow:.5,hhigh:.45,pre:.55,hlevel:.78,dsend:.3,dfb:.5,dhigh:.55,wow:.3,out:.497}, {delay:'3/8',hall:'hall'}),
+  sound('Pump',      {acc:.85,cut:.5,res:.88,env:.55,dec:.6}, {pumpamt:.45,hsend:.15,hdecay:.3,out:.601}, {pump:'1/4',hall:'room'}),
+  sound('Phaser',    {acc:.75,cut:.48,res:.88,env:.5,dec:.65}, {mrate:.3,mdepth:.75,dsend:.2,dfb:.3,out:.658}, {mod:'phaser',delay:'1/8'}),
+  sound('Jet',       {acc:.85,cut:.45,res:.9,env:.6,dec:.55}, {drive:.4,filter:.4,mrate:.22,mdepth:.8,out:.626}, {pedal:'RAT',mod:'flanger'}),
+  sound('Crushed',   {acc:.85,cut:.5,res:.85,env:.58,dec:.55}, {bits:.6,rate:.5,djf:.45,djq:.2,out:.528}),
+  sound('Intro',     {acc:.85,cut:.477,res:.97,env:.52,dec:.7463}, {djf:.75,djq:.45,hsend:.15,hdecay:.3,out:.528}, {hall:'room'})
+];
+
+/* ------------------------------------------------------------ the bridge --- */
+const backend = window.__JUCE__ && window.__JUCE__.backend;
+const send = m => { if (backend) backend.emitEvent('ui', m); if (window.__sent) window.__sent.push(m); };
+
+let P = [];                 // parameter descriptions, from the plugin
+const id = {};              // id -> index
+let S = null;               // the last state from the plugin
+let layout = 'roll';
+let widgets = [];           // each has update()
+let scaleNames = ['Minor','Phrygian','Dorian','Pentatonic','Blues'];
+let chainDraft = null;      // while a chain is being made
+let lowNote = 24;           // the roll's bottom row
+let lowNoteFor = -1;
+const held = new Map();     // parameter -> until when the plugin's value is ignored
+
+const $ = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const k in attrs) {
+    if (k === 'class') e.className = attrs[k];
+    else if (k === 'style') e.style.cssText = attrs[k];
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), attrs[k]);
+    else e.setAttribute(k, attrs[k]);
+  }
+  for (const c of kids.flat()) if (c != null) e.append(c);
+  return e;
+};
+const NOTE = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const noteName = p => NOTE[p % 12] + (Math.floor(p / 12) - 1);
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+
+const val = i => S.v[i];
+function setParam(i, v, gesture) {
+  const d = P[i];
+  v = clamp(v, d.min, d.max);
+  if (d.stepped) v = Math.round(v);
+  if (S) S.v[i] = v;
+  held.set(i, performance.now() + 250);
+  if (gesture === 'once') send({ t: 'gesture', i, on: true });
+  send({ t: 'param', i, v });
+  if (gesture === 'once') send({ t: 'gesture', i, on: false });
+  redraw();
+}
+
+/* ------------------------------------------------------------ widgets --- */
+const SVG = 'http://www.w3.org/2000/svg';
+function arc(a0, a1, r) {
+  const p = a => [(50 + r * Math.cos(a)).toFixed(2), (50 + r * Math.sin(a)).toFixed(2)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `M${x0} ${y0}A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1} ${y1}`;
+}
+const A0 = Math.PI * 0.75, A1 = Math.PI * 2.25;
+
+function knob(pid, size, label) {
+  const i = id[pid], d = P[i];
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('width', size); svg.setAttribute('height', size); svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = `<path d="${arc(A0, A1, 45)}" fill="none" stroke="var(--ring)" stroke-width="7" stroke-linecap="round"/>
+    <path class="v" fill="none" stroke="var(--arc)" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="50" cy="50" r="34" fill="var(--cap)"/><line class="p" x1="50" y1="50" x2="50" y2="20" stroke="var(--ptr)" stroke-width="7" stroke-linecap="round"/>`;
+  const nm = $('div', { class: 'nm' }, label || d.name), vl = $('div', { class: 'vl' });
+  const el = $('div', { class: 'knob', tabindex: '0', role: 'slider', 'data-id': pid, 'aria-label': label || d.name,
+                        title: 'Drag up or down (Shift: fine). Double-click: back to start.' }, svg, nm, vl);
+  const norm = v => (v - d.min) / (d.max - d.min);
+  const show = v => pid === 'tune' ? (v > 0 ? '+' : '') + v.toFixed(2)
+                  : d.stepped ? String(Math.round(v)) : String(Math.round(norm(v) * 100));
+  let drag = null, last = null;
+  const reset = () => setParam(i, d.def, 'once');
+  el.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    if (e.ctrlKey) { reset(); return; }
+    el.setPointerCapture(e.pointerId);
+    drag = { y: e.clientY, n: norm(val(i)) };
+    send({ t: 'gesture', i, on: true });
+  });
+  el.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dy = drag.y - e.clientY; drag.y = e.clientY;
+    if (!dy) return;
+    drag.n = clamp(drag.n + dy / scaleFactor / (e.shiftKey ? 1600 : 200), 0, 1);
+    setParam(i, d.min + drag.n * (d.max - d.min));
+  });
+  const end = () => { if (drag) { drag = null; send({ t: 'gesture', i, on: false }); } };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('dblclick', reset);
+  el.addEventListener('wheel', e => { e.preventDefault(); const st = e.shiftKey ? 0.002 : 0.02;
+    setParam(i, val(i) - Math.sign(e.deltaY || e.deltaX) * st * (d.max - d.min), 'once'); }, { passive: false });
+  el.addEventListener('keydown', e => {
+    const k = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
+    if (k) { e.preventDefault(); setParam(i, val(i) + k * (e.shiftKey ? 0.002 : 0.02) * (d.max - d.min), 'once'); }
+  });
+  widgets.push({ update() {
+    const v = val(i); if (v === last) return; last = v;
+    const n = norm(v), a = A0 + n * (A1 - A0);
+    const from = pid === 'tune' || pid === 'tilt' || pid === 'djf' ? (A0 + A1) / 2 : A0;
+    svg.querySelector('.v').setAttribute('d', Math.abs(a - from) < 0.01 ? '' : arc(Math.min(a, from), Math.max(a, from), 45));
+    const l = svg.querySelector('.p'); l.setAttribute('x2', 50 + 30 * Math.cos(a)); l.setAttribute('y2', 50 + 30 * Math.sin(a));
+    vl.textContent = show(v); el.setAttribute('aria-valuetext', show(v));
+  } });
+  el.label = nm;
+  return el;
+}
+
+/* a choice: click steps forward, right-click back */
+function cycle(pid, prefix = '', width) {
+  const i = id[pid], d = P[i];
+  const b = $('button', { class: 'sel', 'data-id': pid, title: `${d.name}: click for the next, right-click for the one before` });
+  if (width) b.style.width = width + 'px';
+  const step = k => setParam(i, (val(i) - d.min + k + d.choices.length) % d.choices.length + d.min, 'once');
+  b.addEventListener('click', () => step(1));
+  b.addEventListener('contextmenu', e => { e.preventDefault(); step(-1); });
+  if (pid === 'gate') b.title = 'What Mute does. Off: silence. A rhythm: it chops the sound that way while Mute is on.';
+  widgets.push({ update() {
+    const t = prefix + (pid === 'gate' && val(i) === 0 ? 'off' : d.choices[val(i) - d.min]);
+    if (b.textContent !== t) b.textContent = t;
+  } });
+  return b;
+}
+function toggle(pid, text, invert) {
+  const i = id[pid];
+  const b = $('button', { 'data-id': pid }, text);
+  b.addEventListener('click', () => setParam(i, val(i) > 0.5 ? 0 : 1, 'once'));
+  widgets.push({ update() { const on = (val(i) > 0.5) !== !!invert; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } });
+  return b;
+}
+/* held only while the mouse button is down */
+function momentary(pid, text) {
+  const i = id[pid];
+  const b = $('button', { 'data-id': pid, title: 'Hold to open the send fully' }, text);
+  b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); setParam(i, 1); });
+  const up = () => { if (val(i) > 0.5) setParam(i, 0); };
+  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+  widgets.push({ update() { b.classList.toggle('on', val(i) > 0.5); } });
+  return b;
+}
+function stepper(text, get, set) {
+  const v = $('span', { class: 'v' });
+  const el = $('div', { class: 'stepper' }, $('button', { 'aria-label': text + ' down', onclick: () => set(get() - 1) }, '\u2212'), v,
+                $('button', { 'aria-label': text + ' up', onclick: () => set(get() + 1) }, '+'));
+  widgets.push({ update() { const t = `${text} ${get()}`; if (v.textContent !== t) v.textContent = t; } });
+  return el;
+}
+const lengthStepper = () => stepper('Steps', () => S.len, n => { if (n >= 1 && n <= 16) { S.len = n; send({ t: 'len', p: S.cur, n }); redraw(); } });
+const transposeStepper = () => stepper('Transpose', () => val(id.transpose), n => setParam(id.transpose, n, 'once'));
+
+function playButton() {
+  const b = $('button', { style: 'width:150px' });
+  b.addEventListener('click', () => { if (!S.playing) send({ t: 'audition', on: !S.audition }); });
+  widgets.push({ update() {
+    const t = S.playing ? 'Song is playing' : S.audition ? '\u25a0 Stop' : '\u25b6 Play';
+    if (b.textContent !== t) b.textContent = t;
+    b.classList.toggle('on', !!S.audition); b.disabled = S.playing || val(id.seq) < 0.5;
+    b.title = S.playing ? 'The pattern follows the host' : 'Hear the pattern while the host is stopped';
+  } });
+  return b;
+}
+function soundPicker() {
+  const s = $('select', { 'aria-label': 'Sound', style: 'width:170px' },
+              $('option', { value: '' }, 'Sound\u2026'), SOUNDS.map((q, i) => $('option', { value: i }, q.n)));
+  s.addEventListener('change', () => {
+    const q = SOUNDS[+s.value]; if (!q) return;
+    const set = [['accent', q.v.acc], ['cutoff', q.v.cut], ['reso', q.v.res], ['envmod', q.v.env], ['decay', q.v.dec], ['wave', q.v.sq ? 1 : 0], ['bypass', 0]];
+    q.fk.forEach((v, i) => set.push([SOUND_FX[i], v]));
+    q.sel.forEach((v, i) => set.push([SEL_ID[i], v]));
+    for (const [p, v] of set) setParam(id[p], v, 'once');
+    s.blur();
+  });
+  widgets.push({ update() {
+    const near = (a, b) => Math.abs(a - b) < 1e-3;
+    const at = SOUNDS.findIndex(q => near(val(id.accent), q.v.acc) && near(val(id.cutoff), q.v.cut) && near(val(id.reso), q.v.res)
+      && near(val(id.envmod), q.v.env) && near(val(id.decay), q.v.dec) && val(id.wave) === (q.v.sq ? 1 : 0)
+      && q.fk.every((v, i) => near(val(id[SOUND_FX[i]]), v)) && q.sel.every((v, i) => val(id[SEL_ID[i]]) === v));
+    if (document.activeElement !== s) s.value = at < 0 ? '' : String(at);
+  } });
+  return s;
+}
+
+function patternStrip() {
+  const wrap = $('div', { class: 'pats', role: 'group', 'aria-label': 'Patterns' });
+  const buttons = [];
+  for (let p = 0; p < 16; p++) {
+    const ch = $('span', { class: 'ch' });
+    const b = $('button', { 'data-pat': p, title: `Pattern ${p + 1}. Ctrl-click: copy the current pattern here.` }, String(p + 1), ch);
+    b.addEventListener('click', e => {
+      if (chainDraft) { if (chainDraft.length < 16) chainDraft.push(p); redraw(); return; }
+      if (e.ctrlKey) { send({ t: 'copy', to: p }); return; }
+      send({ t: 'pattern', p }); S.v[id.pattern] = p + 1; held.set(id.pattern, performance.now() + 250);
+    });
+    buttons.push([b, ch]); wrap.append(b);
+  }
+  widgets.push({ update() {
+    const chain = chainDraft || S.chain;
+    buttons.forEach(([b, ch], p) => {
+      b.classList.toggle('on', p === S.cur); b.classList.toggle('queued', p === S.next);
+      b.classList.toggle('has', !!(S.has >> p & 1));
+      const at = chain.map((q, i) => q === p ? i + 1 : 0).filter(Boolean).join(',');
+      if (ch.textContent !== at) ch.textContent = at;
+    });
+  } });
+  return wrap;
+}
+function chainButton() {
+  const b = $('button', { 'data-act': 'chain', title: 'Play patterns in turn: press, tap the patterns in order, press again' });
+  b.addEventListener('click', () => {
+    if (chainDraft) { send({ t: 'chain', list: chainDraft }); S.chain = chainDraft.length >= 2 ? chainDraft : []; chainDraft = null; }
+    else chainDraft = [];
+    redraw();
+  });
+  widgets.push({ update() {
+    const t = chainDraft ? 'Done' : S.chain.length ? 'New chain' : 'Chain';
+    if (b.textContent !== t) b.textContent = t;
+    b.classList.toggle('on', !!chainDraft || S.chain.length > 0);
+  } });
+  return b;
+}
+function toolButtons() {
+  const t = (name, text, title) => $('button', { 'data-act': name, title, onclick: () => send({ t: 'tool', name }) }, text);
+  const undo = t('undo', 'Undo', 'Undo the last change to a pattern');
+  widgets.push({ update() { undo.disabled = !S.canUndo; } });
+  return [ t('new', 'New line', 'A new random line in the chosen scale'), t('vary', 'Vary', 'Change a few steps and keep the result'), undo,
+           t('rotl', '\u25c0 Rotate', 'Every step one earlier'), t('rotr', 'Rotate \u25b6', 'Every step one later'), t('clear', 'Clear', 'Every step a rest') ];
+}
+function scaleButton() {
+  const b = $('button', { style: 'width:112px', title: 'The scale New line and Vary use', 'data-act': 'scale' });
+  const step = k => { S.scale = (S.scale + k + scaleNames.length) % scaleNames.length; send({ t: 'scale', s: S.scale }); redraw(); };
+  b.addEventListener('click', () => step(1));
+  b.addEventListener('contextmenu', e => { e.preventDefault(); step(-1); });
+  widgets.push({ update() { if (b.textContent !== scaleNames[S.scale]) b.textContent = scaleNames[S.scale]; } });
+  return b;
+}
+
+/* ------------------------------------------------------------ the pattern --- */
+function setStep(s, flags, pitch) {
+  S.flags[s] = flags; S.pitch[s] = pitch;
+  held.set('pattern-data', performance.now() + 250);
+  send({ t: 'step', p: S.cur, s, flags, pitch });
+  redraw();
+}
+function followNotes(rows) {   // when the pattern changes, move the roll to where its notes are
+  if (lowNoteFor === S.cur) return;
+  lowNoteFor = S.cur;
+  const ps = S.pitch.filter((_, i) => S.flags[i] & 1);
+  if (ps.length) { const lo = Math.min(...ps), hi = Math.max(...ps);
+    lowNote = clamp(hi - lo < rows ? Math.floor((lo + hi - rows + 1) / 2) : lo, 12, 96 - rows + 1); }
+}
+
+function pianoRoll(w, h, rows = 25) {
+  const KW = 34, LANE = 26, gridH = h - 2 * LANE;
+  const c = $('canvas', { width: w * 2, height: h * 2, style: `width:${w}px;height:${h}px;border-radius:10px;cursor:crosshair`,
+    role: 'img', 'aria-label': 'Piano roll: click to place or remove a note, drag to move it; bottom rows are accent and slide', 'data-roll': '1' });
+  const g = c.getContext('2d');
+  const cw = (w - KW) / 16, rh = gridH / rows;
+  let drag = null, key = '';
+  const at = e => { const r = c.getBoundingClientRect(); return { x: (e.clientX - r.left) * w / r.width, y: (e.clientY - r.top) * h / r.height }; };
+  c.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    const { x, y } = at(e); if (x < KW) return;
+    const s = clamp(Math.floor((x - KW) / cw), 0, 15), f = S.flags[s], p = S.pitch[s];
+    if (y >= gridH) { const bit = y < gridH + LANE ? 2 : 4; setStep(s, f ^ bit, p); return; }
+    const note = clamp(lowNote + rows - 1 - Math.floor(y / rh), 12, 96);
+    if ((f & 1) && p === note) { c.setPointerCapture(e.pointerId); drag = { s, note, moved: false }; }
+    else { setStep(s, f | 1, note); c.setPointerCapture(e.pointerId); drag = { s, note, moved: true }; }
+  });
+  c.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const note = clamp(lowNote + rows - 1 - Math.floor(at(e).y / rh), 12, 96);
+    if (note !== drag.note) { drag.note = note; drag.moved = true; setStep(drag.s, S.flags[drag.s] | 1, note); }
+  });
+  c.addEventListener('pointerup', () => { if (drag && !drag.moved) setStep(drag.s, S.flags[drag.s] & ~1, S.pitch[drag.s]); drag = null; });
+  c.addEventListener('pointercancel', () => drag = null);
+  c.addEventListener('wheel', e => { e.preventDefault(); lowNote = clamp(lowNote - Math.sign(e.deltaY) * 2, 12, 96 - rows + 1); redraw(); }, { passive: false });
+  widgets.push({ update() {
+    followNotes(rows);
+    const k = [S.pos, S.len, lowNote, S.flags, S.pitch].join('|');
+    if (k === key) return; key = k;
+    const css = getComputedStyle(app), v = n => css.getPropertyValue(n).trim();
+    g.setTransform(2, 0, 0, 2, 0, 0);
+    g.fillStyle = '#0b0c0d'; g.fillRect(0, 0, w, h);
+    for (let r = 0; r < rows; r++) {
+      const note = lowNote + rows - 1 - r, black = [1,3,6,8,10].includes(note % 12);
+      g.fillStyle = black ? '#111214' : '#1a1c1f'; g.fillRect(KW, r * rh, w - KW, rh - 0.5);
+      g.fillStyle = black ? '#1c1d1f' : '#c9cbcd'; g.fillRect(0, r * rh, KW - 3, rh - 0.5);
+      if (note % 12 === 0) { g.fillStyle = '#111'; g.font = `700 ${Math.min(12, rh + 2)}px "Barlow SC", sans-serif`; g.textBaseline = 'middle'; g.fillText(noteName(note), 3, r * rh + rh / 2); }
+    }
+    if (S.pos >= 0) { g.fillStyle = '#ffffff1c'; g.fillRect(KW + S.pos * cw, 0, cw, h); }
+    for (let s = 0; s <= 16; s++) { g.fillStyle = s % 4 === 0 ? '#6a6e73' : '#2c2f33'; g.fillRect(KW + s * cw - (s % 4 === 0 ? 1 : 0.5), 0, s % 4 === 0 ? 2 : 1, h); }
+    g.fillStyle = '#55595d'; g.fillRect(0, gridH - 1, w, 2);
+    g.textBaseline = 'middle'; g.font = '700 11px "Barlow SC", sans-serif';
+    g.fillStyle = v('--acc'); g.fillText('ACC', 6, gridH + LANE / 2); g.fillStyle = v('--sli'); g.fillText('SLIDE', 3, gridH + LANE * 1.5);
+    for (let s = 0; s < 16; s++) {
+      const f = S.flags[s], x = KW + s * cw;
+      if (f & 1) {
+        const r = lowNote + rows - 1 - S.pitch[s];
+        g.fillStyle = f & 2 ? v('--acc') : v('--note');
+        if (r >= 0 && r < rows) { g.beginPath(); g.roundRect(x + 2, r * rh + 0.5, (f & 4 ? cw * 1.12 : cw * 0.72), rh - 1.5, 3); g.fill(); }
+        else { g.fillRect(x + cw / 2 - 5, r < 0 ? 1 : gridH - 6, 10, 4); }
+      }
+      g.fillStyle = f & 2 ? v('--acc') : '#222427'; g.beginPath(); g.roundRect(x + 3, gridH + 3, cw - 6, LANE - 6, 5); g.fill();
+      g.fillStyle = f & 4 ? v('--sli') : '#222427'; g.beginPath(); g.roundRect(x + 3, gridH + LANE + 3, cw - 6, LANE - 6, 5); g.fill();
+    }
+    if (S.len < 16) { g.fillStyle = '#000000a8'; g.fillRect(KW + S.len * cw, 0, w - KW - S.len * cw, h); }
+  } });
+  return c;
+}
+
+/* sixteen step keys: click on/off, drag up or down for the pitch, accent and slide under each */
+function stepKeys(padHeight) {
+  const wrap = $('div', { class: 'keys' });
+  for (let s = 0; s < 16; s++) {
+    const n = $('span', { class: 'n' }), i = $('span', { class: 'i' }, String(s + 1));
+    const pad = $('div', { class: 'pad', tabindex: '0', role: 'button', 'data-step': s, 'aria-label': `Step ${s + 1}`,
+                           title: 'Click: note on or off. Drag up or down: pitch.', style: padHeight ? `height:${padHeight}px` : '' }, n, i);
+    let drag = null;
+    pad.addEventListener('pointerdown', e => { if (e.button !== 0) return; pad.setPointerCapture(e.pointerId); drag = { y: e.clientY, p: S.pitch[s], moved: false }; });
+    pad.addEventListener('pointermove', e => {
+      if (!drag) return;
+      const semis = Math.round((drag.y - e.clientY) / scaleFactor / 9);
+      if (!semis && !drag.moved) return;
+      drag.moved = true;
+      const p = clamp(drag.p + semis, 12, 96);
+      if (p !== S.pitch[s] || !(S.flags[s] & 1)) setStep(s, S.flags[s] | 1, p);
+    });
+    pad.addEventListener('pointerup', () => { if (drag && !drag.moved) setStep(s, S.flags[s] ^ 1, S.pitch[s]); drag = null; });
+    pad.addEventListener('pointercancel', () => drag = null);
+    pad.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setStep(s, S.flags[s] ^ 1, S.pitch[s]); }
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setStep(s, S.flags[s] | 1, clamp(S.pitch[s] + (e.key === 'ArrowUp' ? 1 : -1), 12, 96)); }
+    });
+    const acc = $('button', { class: 'a', 'aria-label': `Accent step ${s + 1}`, onclick: () => setStep(s, S.flags[s] ^ 2, S.pitch[s]) }, 'ACC');
+    const sli = $('button', { class: 's', 'aria-label': `Slide step ${s + 1}`, onclick: () => setStep(s, S.flags[s] ^ 4, S.pitch[s]) }, 'SL');
+    const key = $('div', { class: 'key' }, pad, $('div', { class: 'marks' }, acc, sli));
+    wrap.append(key);
+    let last = '';
+    widgets.push({ update() {
+      const f = S.flags[s], k = `${f}|${S.pitch[s]}|${S.pos === s}|${s < S.len}`;
+      if (k === last) return; last = k;
+      n.textContent = f & 1 ? noteName(S.pitch[s]) : '\u2013';
+      key.classList.toggle('note', !!(f & 1)); key.classList.toggle('play', S.pos === s); key.classList.toggle('off', s >= S.len);
+      acc.classList.toggle('on', !!(f & 2)); sli.classList.toggle('on', !!(f & 4));
+    } });
+  }
+  return wrap;
+}
+
+/* ------------------------------------------------------------ the acid face --- */
+function face(size) {
+  const c = $('canvas', { width: size * 2, height: size * 2, style: `width:${size}px;height:${size}px`, role: 'img', 'aria-label': 'The acid face', 'data-face': '1' });
+  const g = c.getContext('2d');
+  widgets.push({ update() {
+    const u = size / 100, glow = clamp((S.lv - 1) / 8, 0, 1);
+    g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, size, size);
+    g.save(); g.translate(size / 2 + S.sx * u, size / 2 + S.sy * u); g.scale(u, u);
+    const hue = 100 - 45 * glow;
+    g.fillStyle = `hsl(${hue} 90% ${5 + 17 * glow}%)`; g.beginPath(); g.arc(0, 0, 47, 0, 7); g.fill();
+    g.strokeStyle = g.fillStyle = `hsl(${hue} 100% ${38 + 30 * glow}%)`;
+    g.shadowColor = `hsl(${hue} 100% 60%)`; g.shadowBlur = 18 * glow * u;
+    g.lineWidth = 2; g.lineCap = 'round'; g.lineJoin = 'round';
+    g.beginPath(); g.arc(0, 0, 47, 0, 7); g.stroke();
+    const B = 12 / (5 * Math.PI);
+    for (const e of [-1, 1]) {
+      g.beginPath();
+      for (let t = 0.3; t < 5 * Math.PI; t += 0.12) {
+        const r = B * t, x = 17 * e + e * r * Math.cos(t + S.phi), y = -13 + r * Math.sin(t + S.phi);
+        t < 0.4 ? g.moveTo(x, y) : g.lineTo(x, y);
+      }
+      g.stroke();
+    }
+    g.lineWidth = 2.4; g.beginPath();
+    S.mouth.forEach((m, k) => k ? g.lineTo(k - 31, m) : g.moveTo(-31, m));
+    g.stroke(); g.restore();
+  } });
+  return c;
+}
+
+/* ------------------------------------------------------------ the effects --- */
+const FX = [
+  { n: 'Drive',   sel: 'pedal', pre: 'Pedal: ', k: ['gain','tilt','drive','filter','blend','level'], l: ['Mixer gain','EQ tilt','Drive','Filter','Blend','Level'] },
+  { n: 'Digital', sel: 'modfx', pre: 'Mod: ',   k: ['bits','rate','djf','djq','mrate','mdepth'],     l: ['Bits','Rate','DJ filter','DJ reso','Mod speed','Mod depth'] },
+  { n: 'Delay',   sel: 'dtime', pre: 'Time: ',  k: ['dsend','dfb','dlow','dhigh','wow','dlevel'],    l: ['Send','Feedback','Low cut','High cut','Wow','Level'], throw: 'dthrow' },
+  { n: 'Reverb',  sel: 'hsize', pre: 'Size: ',  k: ['hsend','hdecay','hlow','hhigh','pre','hlevel'], l: ['Send','Decay','Low cut','High cut','Pre-delay','Level'], throw: 'hthrow' },
+  { n: 'Master',  sel: 'pump',  pre: 'Pump: ',  k: ['comp','pumpamt','attack','release','mix','out'], l: ['Compress','Pump','Attack','Release','Mix','Output'] }
+];
+function fxModule(m, size, cols, extra = '') {
+  const knobs = m.k.map((p, i) => knob(p, size, m.l[i]));
+  if (m.sel === 'modfx') widgets.push({ update() {          // the vowel filter renames its two knobs
+    const vowel = val(id.modfx) === 3;
+    knobs[4].label.textContent = vowel ? 'Talk' : 'Mod speed'; knobs[5].label.textContent = vowel ? 'Vowel' : 'Mod depth';
+  } });
+  return $('section', { class: 'panel fx', style: extra },
+    $('div', { class: 'hd' }, $('h2', {}, m.n), m.throw ? momentary(m.throw, 'Throw') : null, cycle(m.sel, m.pre)),
+    $('div', { class: 'grid', style: `grid-template-columns:repeat(${cols},minmax(0,1fr));row-gap:${cols === 2 ? 10 : 6}px` }, knobs));
+}
+
+/* ------------------------------------------------------------ the three layouts --- */
+const muteBlock = () => $('div', { class: 'col', style: 'width:120px' }, toggle('mute', 'Mute'), cycle('gate', 'Gate: '));
+const head = (...extra) => $('div', { class: 'row head' }, $('h1', { class: 'title' }, 'ACID-1'), soundPicker(), playButton(),
+  toggle('seq', 'Pattern on'), $('div', { class: 'grow' }), ...extra);
+const bypassButton = () => toggle('bypass', 'Effects on', true);
+
+const LAYOUTS = {
+  /* sketch 2: dark, the big note grid */
+  roll: () => [
+    head(scaleButton(), toolButtons(), chainButton()),
+    $('div', { class: 'panel row', style: 'height:128px;justify-content:space-around;padding:0 10px' },
+      ['tune','cutoff','reso','envmod','decay','accent','character'].map(p => knob(p, 78)),
+      $('div', { class: 'col', style: 'width:124px' }, cycle('wave', 'Wave: '), bypassButton()), muteBlock()),
+    $('div', { class: 'row', style: 'align-items:stretch;gap:10px;height:318px' },
+      $('div', { class: 'col panel', style: 'width:178px;align-items:center;justify-content:space-between;padding:8px' },
+        face(148), knob('vary', 50), lengthStepper(), transposeStepper()),
+      pianoRoll(1060, 318)),
+    $('div', { class: 'row', style: 'justify-content:space-between' }, patternStrip(),
+      $('span', { class: 'hint' }, 'Grid: click to add or remove a note, drag to move it, wheel to scroll')),
+    $('div', { class: 'row grow', style: 'align-items:stretch' }, FX.map(m => fxModule(m, 56, 3, 'flex:1;min-width:0')))
+  ],
+  /* sketch 1: the light desk, a screen, big knobs and step keys */
+  desk: () => [
+    head(bypassButton()),
+    $('div', { class: 'row', style: 'height:262px;align-items:stretch;gap:12px' },
+      $('div', { class: 'lcd row', style: 'padding:8px;gap:8px' }, pianoRoll(470, 246, 25), face(190)),
+      $('div', { class: 'panel grow', style: 'display:grid;grid-template-columns:repeat(4,1fr);justify-items:center;align-items:center' },
+        ['tune','cutoff','reso','envmod','decay','accent','character'].map(p => knob(p, 82)),
+        $('div', { class: 'col', style: 'width:118px' }, cycle('wave', 'Wave: '), toggle('mute', 'Mute'), cycle('gate', 'Gate: ')))),
+    $('div', { class: 'row' }, toolButtons(), $('div', { class: 'grow' }), scaleButton(), lengthStepper(), transposeStepper()),
+    $('div', { class: 'row' }, patternStrip(), chainButton(), $('div', { class: 'grow' }), $('span', { class: 'label' }, 'Vary each loop'), knob('vary', 34, ' ')),
+    stepKeys(56),
+    $('div', { class: 'row grow', style: 'align-items:stretch' }, FX.map(m => fxModule(m, 64, 3, 'flex:1;min-width:0')))
+  ],
+  /* sketch 3: the signal path, left to right */
+  path: () => [
+    head(bypassButton()),
+    $('div', { class: 'row', style: 'align-items:stretch;gap:8px;height:566px' },
+      $('section', { class: 'panel col', style: 'width:332px;align-items:center;justify-content:space-between;padding:12px 8px' },
+        face(244),
+        $('div', { style: 'display:grid;grid-template-columns:repeat(4,1fr);justify-items:center;width:100%;row-gap:8px' },
+          ['tune','cutoff','reso','envmod','decay','accent','character','vary'].map(p => knob(p, 66, p === 'vary' ? 'Vary loop' : null))),
+        $('div', { class: 'row' }, cycle('wave', 'Wave: ', 122), toggle('mute', 'Mute'), cycle('gate', 'Gate: ', 122))),
+      FX.map(m => fxModule(m, 72, 2, 'flex:1;min-width:0;border-top:4px solid var(--edge)'))),
+    $('div', { class: 'row', style: 'gap:6px' }, toolButtons(), $('div', { class: 'grow' }), scaleButton(), lengthStepper(), transposeStepper()),
+    $('div', { class: 'row' }, patternStrip(), chainButton()),
+    stepKeys(54)
+  ]
+};
+
+/* ------------------------------------------------------------ run --- */
+const app = document.getElementById('app');
+let scaleFactor = 1;
+function fit() {
+  scaleFactor = Math.min(window.innerWidth / 1280, window.innerHeight / 820) || 1;
+  app.style.transform = `scale(${scaleFactor})`;
+  app.style.left = `${Math.max(0, (window.innerWidth - 1280 * scaleFactor) / 2)}px`;
+  document.body.style.background = layout === 'desk' ? '#b5b9bb' : layout === 'path' ? '#070908' : '#121315';
+}
+window.addEventListener('resize', fit);
+window.addEventListener('contextmenu', e => e.preventDefault());
+// a clicked button gives up the focus, so that a later Space or Enter does not press it again
+document.addEventListener('click', e => { const b = e.detail && e.target.closest('button'); if (b) b.blur(); });
+
+function build() {
+  widgets = []; app.className = layout; app.replaceChildren(...LAYOUTS[layout]().flat());
+  fit(); redraw();
+}
+function redraw() { if (S) for (const w of widgets) w.update(); }
+
+function onInit(m) {
+  P = m.params; P.forEach((d, i) => id[d.id] = i);
+  if (m.scales) scaleNames = m.scales;
+}
+function onState(m) {
+  if (!P.length) return;
+  const now = performance.now();
+  if (S) {
+    for (const [k, until] of held) {
+      if (until < now) { held.delete(k); continue; }
+      if (k === 'pattern-data') { m.flags = S.flags; m.pitch = S.pitch; }
+      else m.v[k] = S.v[k];
+    }
+  }
+  const rebuild = !S || m.layout !== layout;
+  if (S && m.cur !== S.cur) held.delete('pattern-data');
+  S = m;
+  if (rebuild) { layout = m.layout; lowNoteFor = -1; build(); } else redraw();
+}
+if (backend) {
+  backend.addEventListener('init', onInit);
+  backend.addEventListener('state', onState);
+}
+window.acid = { onInit, onState };       // for testing the page without the plugin
+send({ t: 'ready' });
+</script>
+</body>
+</html>

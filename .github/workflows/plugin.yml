@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Builds ACID-1 as a Windows VST3, tests it, and keeps the plugin as a download on the run's page.
+name: plugin (Windows)
+on:
+  push:
+    branches: [vst-plugin]
+    paths: ['core/**', 'plugin/**', 'assets/fonts/**', '.github/workflows/plugin.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: WebView2 (the panel's browser, linked in)
+        run: nuget install Microsoft.Web.WebView2 -Version 1.0.3485.44 -OutputDirectory packages -Source https://api.nuget.org/v3/index.json
+      - name: Configure
+        run: cmake -S plugin -B build -A x64 -T ClangCL "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=${{ github.workspace }}/packages"
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Tests (engine, plugin, panel)
+        run: ctest --test-dir build -C Release --output-on-failure --verbose
+      - name: pluginval
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          $plugin = (Resolve-Path build/ACID1_artefacts/Release/VST3/ACID-1.vst3).Path
+          $run = Start-Process pluginval/pluginval.exe -ArgumentList '--strictness-level','5','--validate',"`"$plugin`"" -PassThru -Wait -NoNewWindow
+          exit $run.ExitCode
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ACID-1-windows-vst3
+          path: build/ACID1_artefacts/Release/VST3/
+          if-no-files-found: error
