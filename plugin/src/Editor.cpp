@@ -254,6 +254,8 @@ void AcidEditor::timerCallback()
     o->setProperty("has", (int)s.hasNotes);
     o->setProperty("scale", scale);
     o->setProperty("canUndo", canUndo);
+    o->setProperty("gc", s.compDb);
+    o->setProperty("gp", s.pumpDb);
     o->setProperty("lv", face.level);
     o->setProperty("phi", face.phi);
     o->setProperty("sx", face.shakeX);

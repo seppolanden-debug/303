@@ -58,6 +58,7 @@ struct Snapshot {
     pattern_t pattern = {};
     uint16_t hasNotes = 0;                  // a bit per pattern
     bool gateCut = false;
+    float compDb = 0.f, pumpDb = 0.f;       // what the compressor and the pump take off now, dB (the FM-1's two meters)
     // the acid face
     float fbl = 0.f, cutHz = 500.f, noteHz = 55.f;
     bool accented = false;

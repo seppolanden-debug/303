@@ -427,6 +427,8 @@ void Engine::snapshot(Snapshot& s) const
         for (int i = 0; i < a->pat[p].len; i++)
             if (a->pat[p].step[i].flags & ST_NOTE) { s.hasNotes |= (uint16_t)(1u << p); break; }
     s.gateCut = a->muted && !acid1_gate_open(a->gate, acid1_gate_pos(a.get()));
+    s.compDb = a->fx.m_comp;
+    s.pumpDb = a->fx.m_pump;
     s.fbl = a->voice.fbl;
     s.cutHz = a->voice.cut_hz;
     s.noteHz = a->voice.f_cur;

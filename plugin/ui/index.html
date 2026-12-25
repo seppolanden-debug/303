@@ -63,6 +63,11 @@ option { background: #222; color: #fff; }
 .fx .hd button { height: 28px; font-size: 14px; padding: 0 8px; }
 .fx .hd .sel { min-width: 74px; }
 .fx .grid { display: grid; justify-items: center; }
+.meters { margin-top: auto; display: flex; flex-direction: column; gap: 5px; }
+.meter { display: grid; grid-template-columns: 36px 1fr 42px; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; line-height: 14px; }
+.meter .tr { height: 10px; border-radius: 5px; background: #8886; overflow: hidden; }
+.meter .tr i { display: block; width: 0; height: 100%; }
+.meter .db { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .path .fx .hd { flex-wrap: wrap; justify-content: center; align-content: flex-start; min-height: 64px; }
 .path .fx .hd h2 { width: 100%; text-align: center; }
 
@@ -498,6 +503,20 @@ const FX = [
   { n: 'Reverb',  sel: 'hsize', pre: 'Size: ',  k: ['hsend','hdecay','hlow','hhigh','pre','hlevel'], l: ['Send','Decay','Low cut','High cut','Pre-delay','Level'], throw: 'hthrow' },
   { n: 'Master',  sel: 'pump',  pre: 'Pump: ',  k: ['comp','pumpamt','attack','release','mix','out'], l: ['Compress','Pump','Attack','Release','Mix','Output'] }
 ];
+/* how much the compressor and the pump are taking off right now: two bars, on the same scales as the FM-1's */
+function reductionMeters() {
+  const rows = [['Comp', 'gc', 24, '--acc'], ['Pump', 'gp', 18, '--sli']].map(([name, key, full, colour]) => {
+    const fill = $('i', { style: `background:var(${colour})` }), db = $('span', { class: 'db' });
+    widgets.push({ update() {
+      const v = S[key] || 0;
+      fill.style.width = `${clamp(v / full, 0, 1) * 100}%`;
+      db.textContent = v >= 0.5 ? `-${Math.round(v)} dB` : '0 dB';
+    } });
+    return $('div', { class: 'meter', role: 'group', 'aria-label': `${name} gain reduction` },
+      $('span', {}, name), $('span', { class: 'tr' }, fill), db);
+  });
+  return $('div', { class: 'meters' }, ...rows);
+}
 function fxModule(m, size, cols, extra = '') {
   const knobs = m.k.map((p, i) => knob(p, size, m.l[i]));
   if (m.sel === 'modfx') widgets.push({ update() {          // the vowel filter renames its two knobs
@@ -506,7 +525,8 @@ function fxModule(m, size, cols, extra = '') {
   } });
   return $('section', { class: 'panel fx', style: extra },
     $('div', { class: 'hd' }, $('h2', {}, m.n), m.throw ? momentary(m.throw, 'Throw') : null, cycle(m.sel, m.pre)),
-    $('div', { class: 'grid', style: `grid-template-columns:repeat(${cols},minmax(0,1fr));row-gap:${cols === 2 ? 10 : 6}px` }, knobs));
+    $('div', { class: 'grid', style: `grid-template-columns:repeat(${cols},minmax(0,1fr));row-gap:${cols === 2 ? 10 : 6}px` }, knobs),
+    m.sel === 'pump' ? reductionMeters() : null);
 }
 
 /* ------------------------------------------------------------ the three layouts --- */

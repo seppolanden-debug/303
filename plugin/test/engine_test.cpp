@@ -172,6 +172,26 @@ int main()
         e.snapshot(s);
         CHECK(s.cur == 1, "queued pattern did not start: %d", s.cur);
     }
+    {   // the two meters: the compressor and the pump report what they take off, and rest when bypassed
+        Engine e; e.prepare(sr);
+        e.setParam(pFx0 + FX_COMP, 0.6f); e.setParam(pFx0 + FX_PUMPAMT, 0.5f); e.setParam(pPump, PUMP_4);
+        std::vector<float> out(128); Snapshot s;
+        HostInfo h; h.playing = true; h.hasPosition = true; h.bpm = bpm;
+        float comp = 0.f, hi = 0.f, lo = 100.f;
+        for (int i = 0; i < 1500; i++) {
+            h.ppq = i * 128.0 * bpm / (60.0 * sr);
+            e.process(out.data(), 128, h, nullptr, 0); e.snapshot(s);
+            if (i < 400) continue;
+            comp = std::max(comp, s.compDb); hi = std::max(hi, s.pumpDb); lo = std::min(lo, s.pumpDb);
+        }
+        CHECK(comp > 1.f, "compressor meter stays at %.2f dB", comp);
+        CHECK(hi > 6.f && lo < hi * 0.6f, "pump meter %.2f to %.2f dB", lo, hi);
+        std::printf("meters: compressor up to %.1f dB, pump %.1f to %.1f dB\n", comp, lo, hi);
+        e.setParam(pBypass, 1);
+        for (int i = 0; i < 600; i++) { h.ppq = (1500 + i) * 128.0 * bpm / (60.0 * sr); e.process(out.data(), 128, h, nullptr, 0); }
+        e.snapshot(s);
+        CHECK(s.compDb < 0.5f && s.pumpDb < 0.5f, "meters do not rest: %.2f %.2f", s.compDb, s.pumpDb);
+    }
     std::printf(failures ? "%d FAILURES\n" : "all engine tests pass\n", failures);
     return failures ? 1 : 0;
 }
