@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- DRUM-1's panel: desk, grid, one sound's page and the master. It talks to the plugin over window.__JUCE__. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DRUM-1</title>
+<style>
+@font-face { font-family: 'Barlow SC'; font-weight: 500; src: url('BarlowSemiCondensed-Medium.ttf') format('truetype'); }
+@font-face { font-family: 'Barlow SC'; font-weight: 600; src: url('BarlowSemiCondensed-SemiBold.ttf') format('truetype'); }
+@font-face { font-family: 'Barlow SC'; font-weight: 700; src: url('BarlowSemiCondensed-Bold.ttf') format('truetype'); }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #121315; }
+body { font-family: 'Barlow SC', 'Barlow Semi Condensed', 'Segoe UI', sans-serif; user-select: none; -webkit-user-select: none; }
+#app { width: 1280px; height: 820px; transform-origin: 0 0; position: absolute; left: 0; top: 0; padding: 10px 16px;
+       display: flex; flex-direction: column; gap: 8px; overflow: hidden; background: var(--bg); color: var(--ink); }
+
+.roll { --bg:#121315; --panel:#1d1f22; --btn:#202225; --edge:#45484c; --ink:#ecebe7; --dim:#a7a9ab; --hi:#ff4a32; --hi2:#ff6b5a;
+        --on:#8f1508; --onink:#fff; --cap:#2c2f33; --ring:#ffffff1f; --arc:#ff4a32; --ptr:#f4f3ef; --note:#ff4a32; --cell:#1a1c1f; --beat:#6a6e73; --line:#2c2f33; }
+.desk { --bg:linear-gradient(180deg,#e2e4e4,#b5b9bb); --panel:#d3d6d7; --btn:#eceeee; --edge:#8d9295; --ink:#1b1d1f; --dim:#3f4346; --hi:#c81d0a; --hi2:#a31708;
+        --on:#c81d0a; --onink:#fff; --cap:#2b2e31; --ring:#00000026; --arc:#c81d0a; --ptr:#f4f3ef; --note:#e8361f; --cell:#eceeee; --beat:#4a4e52; --line:#8d9295; }
+.path { --bg:#070908; --panel:#101512; --btn:#141b17; --edge:#2f4a37; --ink:#e3f2e6; --dim:#8fae97; --hi:#7dff5a; --hi2:#9dff86;
+        --on:#2c7a1d; --onink:#fff; --cap:#1c2620; --ring:#7dff5a2a; --arc:#7dff5a; --ptr:#eafff0; --note:#3fbf2a; --cell:#141b17; --beat:#5f8a69; --line:#2f4a37; }
+
+button, select { font-family: inherit; color: var(--ink); background: var(--btn); border: 1px solid var(--edge); border-radius: 8px;
+                 font-size: 15px; font-weight: 600; cursor: pointer; height: 34px; padding: 0 10px; white-space: nowrap; }
+button:hover, select:hover { border-color: var(--hi); }
+button:focus-visible, select:focus-visible, .knob:focus-visible, .cell:focus-visible { outline: 2px solid var(--hi); outline-offset: 2px; }
+button.on { background: var(--on); border-color: var(--on); color: var(--onink); }
+button:disabled { opacity: .45; cursor: default; }
+select { appearance: none; -webkit-appearance: none; padding-right: 28px; background-repeat: no-repeat; background-position: right 9px center;
+         background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23888' stroke-width='2'/%3E%3C/svg%3E"); }
+option { background: #222; color: #fff; }
+
+.knob { display: flex; flex-direction: column; align-items: center; cursor: ns-resize; touch-action: none; border-radius: 8px; min-width: 0; }
+.knob svg { display: block; }
+.knob .nm { font-size: 14px; font-weight: 700; line-height: 17px; white-space: nowrap; }
+.knob .vl { font-size: 13px; font-weight: 600; color: var(--dim); line-height: 15px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.col { display: flex; flex-direction: column; gap: 6px; }
+.panel { background: var(--panel); border-radius: 12px; }
+.grow { flex: 1; min-width: 0; }
+.title { margin: 0 6px 0 0; font-size: 30px; font-weight: 700; color: var(--hi); letter-spacing: .5px; }
+.head { height: 40px; }
+.head button, .head select { height: 36px; }
+.label { font-size: 13px; font-weight: 700; color: var(--dim); }
+.stepper { display: flex; align-items: center; gap: 4px; }
+.stepper button { width: 30px; padding: 0; }
+.stepper .v { min-width: 62px; text-align: center; font-weight: 700; font-size: 15px; }
+
+.pats { display: flex; gap: 4px; }
+.pats button { width: 38px; padding: 0 0 4px; position: relative; }
+.pats button.has::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 5px; height: 5px; margin-left: -3px; border-radius: 3px; background: var(--hi2); }
+.pats button.on::after { background: var(--onink); }
+.pats button.queued { border: 2px dashed var(--hi); }
+.pats button .ch { position: absolute; top: 0; right: 3px; font-size: 10px; }
+
+.brush button { display: flex; align-items: center; gap: 6px; }
+.brush button i { width: 12px; height: 12px; border-radius: 3px; display: block; }
+.brush button.on { background: var(--btn); color: var(--ink); border: 2px solid var(--c); }
+
+.strip { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 6px 8px 8px; }
+.strip.sel { outline: 2px solid var(--hi); outline-offset: -2px; }
+.strip .name { display: flex; justify-content: space-between; align-items: center; height: 32px; border: 0; border-bottom: 2px solid var(--edge);
+               border-radius: 0; background: none; padding: 0; font-size: 16px; font-weight: 700; }
+.strip .knobs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 6px; justify-items: center; }
+.strip.big { flex: none; width: 272px; }
+.strip.big .knobs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.strip .foot { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
+.strip .ms { display: flex; gap: 6px; }
+.strip .ms button { flex: 1; height: 28px; padding: 0; }
+.hitpad { height: 54px; background: var(--cap); color: #fff; font-size: 18px; position: relative; overflow: hidden; }
+.hitpad i { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--hi); opacity: 0; }
+
+.cells { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 5px; }
+.cell { position: relative; border-radius: 7px; border: 1px solid var(--line); background: var(--cell); cursor: pointer; overflow: hidden; touch-action: none; }
+.cell.beat { border-color: var(--beat); }
+.cell .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: var(--note); }
+.cell span { position: absolute; font-weight: 700; line-height: 1; pointer-events: none; }
+.cell .num { left: 5px; top: 4px; font-size: 12px; color: var(--dim); }
+.cell .rp { right: 4px; top: 3px; font-size: 13px; }
+.cell .cd { left: 0; right: 0; bottom: 4px; text-align: center; font-size: 13px; }
+.cell .nd { left: 0; right: 0; top: 40%; text-align: center; font-size: 13px; }
+.cell .lk { left: 4px; bottom: 4px; width: 8px; height: 8px; border-radius: 4px; background: #ffd23f; border: 1px solid #000; display: none; }
+.cell.on span { color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; }
+.cell.locked .lk { display: block; }
+.cell.play { outline: 3px solid #ffb020; outline-offset: -1px; }
+.cell.out { opacity: .28; }
+.tall .cell { height: 66px; }
+.low .cell { height: 50px; }
+.gridrow { display: flex; gap: 6px; align-items: center; }
+.gridrow .cells { flex: 1; gap: 4px; }
+.gridrow .cell { height: 40px; }
+.gridrow .cell .num { display: none; }
+.gridrow .cell .nd { top: 12px; }
+.gridrow .lab { width: 140px; display: flex; justify-content: space-between; align-items: center; height: 38px; }
+.gridrow .lab.sel { border-color: var(--hi); background: #2c1512; }
+.gridrow .m { width: 32px; padding: 0; height: 36px; }
+.gridrow .ln { width: 40px; padding: 0; height: 36px; font-size: 14px; }
+
+.mod { display: flex; flex-direction: column; gap: 6px; padding: 4px 8px 4px; border-top: 4px solid var(--edge); flex: 1; min-width: 0; }
+.mod h2 { margin: 0; text-align: center; font-size: 19px; color: var(--hi2); }
+.mod .picks { display: flex; flex-direction: column; gap: 4px; }
+.mod .picks button { height: 28px; font-size: 14px; }
+.mod .g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 2px; justify-items: center; }
+
+canvas { display: block; touch-action: none; }
+.meters { display: flex; flex-direction: column; gap: 8px; width: 190px; }
+.meter { display: grid; grid-template-columns: 38px 1fr 44px; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; }
+.meter .tr { height: 10px; border-radius: 5px; background: #8886; overflow: hidden; }
+.meter .tr i { display: block; width: 0; height: 100%; }
+.meter .db { text-align: right; font-variant-numeric: tabular-nums; }
+.hint { font-size: 13px; color: var(--dim); font-weight: 600; }
+</style>
+</head>
+<body>
+<div id="app" class="desk"></div>
+
+<script>
+'use strict';
+const backend = window.__JUCE__ && window.__JUCE__.backend;
+const send = m => { if (backend) backend.emitEvent('ui', m); if (window.__sent) window.__sent.push(m); };
+
+let P = [], INIT = null, PER = 0;       // the parameter descriptions and names, from the plugin
+const id = {};                          // id -> index
+let S = null;                           // the last state
+let PAT = null;                         // the current pattern
+let WAVE = null;
+let widgets = [];
+let view = 0, sel = 0;                  // 0 desk 1 grid 2 sound 3 master; the sound in hand
+let brush = 'vel', lockP = null;        // lockP: the knob (its place among a sound's) the Lock brush sets
+let page = 0, pageHeld = 0;
+let chainDraft = null;
+let scaleFactor = 1;
+const held = new Map();                 // parameter -> until when the plugin's value is ignored
+
+const VIEWS = ['Desk', 'Grid', 'Sound', 'Master'];
+const BRUSHES = [['vel', 'Velocity', '#ff9d1e'], ['rep', 'Repeats', '#3f8ef0'], ['nudge', 'Nudge', '#2fbf5a'], ['cond', 'When', '#a259e6'], ['lock', 'Lock knob', '#ffd23f']];
+const REPS = ['', 'flam', '\u00d72', '\u00d73', '\u00d74', '\u00d76', '\u00d78'];
+const CONDS = ['', '10%', '25%', '33%', '50%', '66%', '75%', '90%', '1:2', '2:2', '1:3', '2:3', '3:3', '1:4', '2:4', '3:4', '4:4', '1st', 'not 1st', 'fill', 'no fill'];
+const BIPOLAR = ['pan', 'fenv', 'eqlo', 'eqmid', 'eqhi', 'drvtrim', 'mtilt', 'djf'];
+
+const $ = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const k in attrs) {
+    if (k === 'class') e.className = attrs[k];
+    else if (k === 'style') e.style.cssText = attrs[k];
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), attrs[k]);
+    else e.setAttribute(k, attrs[k]);
+  }
+  for (const c of kids.flat()) if (c != null) e.append(c);
+  return e;
+};
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const sid = (s, suffix) => `s${s + 1}_${suffix}`;
+const val = i => S.v[i];
+const V = pid => S.v[id[pid]];
+const text = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+
+function setParam(i, v, gesture) {
+  const d = P[i];
+  v = clamp(v, d.min, d.max);
+  if (d.stepped) v = Math.round(v);
+  if (S) S.v[i] = v;
+  held.set(i, performance.now() + 300);
+  if (gesture === 'once') send({ t: 'gesture', i, on: true });
+  send({ t: 'param', i, v });
+  if (gesture === 'once') send({ t: 'gesture', i, on: false });
+  redraw();
+}
+/* turning a drive or cutoff knob of a sound whose drive or filter is off switches it on: a dead knob helps nobody */
+function wake(pid) {
+  const m = /^s(\d)_(drvamt|cut)$/.exec(pid);
+  if (!m) return;
+  const type = id[`s${m[1]}_${m[2] === 'cut' ? 'ftype' : 'drvtype'}`];
+  if (val(type) === 0) setParam(type, 1, 'once');
+}
+
+/* ------------------------------------------------------------ widgets --- */
+const SVG = 'http://www.w3.org/2000/svg';
+function arc(a0, a1, r) {
+  const p = a => [(50 + r * Math.cos(a)).toFixed(2), (50 + r * Math.sin(a)).toFixed(2)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `M${x0} ${y0}A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1} ${y1}`;
+}
+const A0 = Math.PI * 0.75, A1 = Math.PI * 2.25;
+
+function knob(pid, size, label) {
+  const i = id[pid], d = P[i], tail = pid.replace(/^s\d_/, '');
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('width', size); svg.setAttribute('height', size); svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = `<path d="${arc(A0, A1, 45)}" fill="none" stroke="var(--ring)" stroke-width="7" stroke-linecap="round"/>
+    <path class="v" fill="none" stroke="var(--arc)" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="50" cy="50" r="34" fill="var(--cap)"/><line class="p" x1="50" y1="50" x2="50" y2="20" stroke="var(--ptr)" stroke-width="7" stroke-linecap="round"/>`;
+  const name = label || d.name.replace(/^\S+ /, '');
+  const nm = $('div', { class: 'nm' }, name), vl = $('div', { class: 'vl' });
+  const el = $('div', { class: 'knob', tabindex: '0', role: 'slider', 'data-id': pid, 'aria-label': d.name,
+                        title: 'Drag up or down (Shift: fine). Double-click: back to start.' }, svg, nm, vl);
+  const norm = v => (v - d.min) / (d.max - d.min);
+  const show = v => {
+    if (tail === 'pan') { const x = Math.round((v - 0.5) * 100); return x === 0 ? 'C' : (x < 0 ? 'L' : 'R') + Math.abs(x); }
+    if (BIPOLAR.includes(tail)) { const x = Math.round((v - 0.5) * 100); return (x > 0 ? '+' : '') + x; }
+    return d.stepped ? String(Math.round(v)) : String(Math.round(norm(v) * 100));
+  };
+  const touched = () => {                       // the Lock brush follows the knob last touched
+    if (/^s\d_/.test(pid) && lockables(Math.floor(i / PER)).some(x => x[0] === i % PER)) { lockP = i % PER; redraw(); }
+  };
+  let drag = null, last = null;
+  // the Drive and Cutoff of a sound whose drive or filter is off say so (turning them switches it on)
+  const gate = /^s\d_(drvamt|cut)$/.test(pid) ? id[pid.replace(/(drvamt|cut)$/, x => x === 'cut' ? 'ftype' : 'drvtype')] : null;
+  const reset = () => setParam(i, d.def, 'once');
+  el.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    touched();
+    if (e.ctrlKey) { reset(); return; }
+    el.setPointerCapture(e.pointerId);
+    wake(pid);
+    drag = { y: e.clientY, n: norm(val(i)) };
+    send({ t: 'gesture', i, on: true });
+  });
+  el.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dy = drag.y - e.clientY; drag.y = e.clientY;
+    if (!dy) return;
+    drag.n = clamp(drag.n + dy / scaleFactor / (e.shiftKey ? 1600 : 200), 0, 1);
+    setParam(i, d.min + drag.n * (d.max - d.min));
+  });
+  const end = () => { if (drag) { drag = null; send({ t: 'gesture', i, on: false }); } };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('dblclick', reset);
+  el.addEventListener('wheel', e => { e.preventDefault(); touched(); wake(pid);
+    setParam(i, val(i) - Math.sign(e.deltaY || e.deltaX) * (e.shiftKey ? 0.002 : 0.02) * (d.max - d.min), 'once'); }, { passive: false });
+  el.addEventListener('keydown', e => {
+    const k = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
+    if (k) { e.preventDefault(); wake(pid); setParam(i, val(i) + k * (e.shiftKey ? 0.002 : 0.02) * (d.max - d.min), 'once'); }
+  });
+  widgets.push({ update() {
+    const v = val(i), off = gate !== null && val(gate) === 0, key = off ? -v - 1 : v; if (key === last) return; last = key;
+    const n = norm(v), a = A0 + n * (A1 - A0);
+    const from = BIPOLAR.includes(tail) ? (A0 + A1) / 2 : A0;
+    svg.querySelector('.v').setAttribute('d', Math.abs(a - from) < 0.01 ? '' : arc(Math.min(a, from), Math.max(a, from), 45));
+    const l = svg.querySelector('.p'); l.setAttribute('x2', 50 + 30 * Math.cos(a)); l.setAttribute('y2', 50 + 30 * Math.sin(a));
+    const shown = off ? 'off' : show(v);
+    svg.style.opacity = off ? 0.5 : 1;
+    text(vl, shown); el.setAttribute('aria-valuetext', shown);
+  } });
+  return el;
+}
+
+/* a choice: click steps forward, right-click back */
+function cycle(pid, prefix = '', width) {
+  const i = id[pid], d = P[i];
+  const b = $('button', { 'data-id': pid, title: `${d.name}: click for the next, right-click for the one before` });
+  if (width) b.style.width = width + 'px';
+  const step = k => setParam(i, (val(i) - d.min + k + d.choices.length) % d.choices.length + d.min, 'once');
+  b.addEventListener('click', () => step(1));
+  b.addEventListener('contextmenu', e => { e.preventDefault(); step(-1); });
+  widgets.push({ update() { text(b, prefix + d.choices[val(i) - d.min]); } });
+  return b;
+}
+function toggle(pid, label, attrs = {}) {
+  const i = id[pid];
+  const b = $('button', Object.assign({ 'data-id': pid }, attrs), label);
+  b.addEventListener('click', () => setParam(i, val(i) > 0.5 ? 0 : 1, 'once'));
+  widgets.push({ update() { const on = val(i) > 0.5; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } });
+  return b;
+}
+/* held only while the mouse button is down */
+function momentary(pid, label, title) {
+  const i = id[pid];
+  const b = $('button', { 'data-id': pid, title }, label);
+  b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); setParam(i, 1); });
+  const up = () => { if (val(i) > 0.5) setParam(i, 0); };
+  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+  widgets.push({ update() { b.classList.toggle('on', val(i) > 0.5); } });
+  return b;
+}
+function stepper(label, get, set) {
+  const v = $('span', { class: 'v' });
+  const el = $('div', { class: 'stepper' }, $('button', { 'aria-label': label + ' down', onclick: e => set(get() - (e.shiftKey ? 16 : 1)) }, '\u2212'), v,
+                $('button', { 'aria-label': label + ' up', onclick: e => set(get() + (e.shiftKey ? 16 : 1)) }, '+'));
+  widgets.push({ update() { text(v, `${label} ${get()}`); } });
+  return el;
+}
+
+/* ------------------------------------------------------------ views and selection --- */
+function show(v, s = sel) {
+  view = v; sel = s;
+  send({ t: 'view', v, s });
+  build();
+}
+function select(s) {
+  if (s === sel) return;
+  sel = s;
+  send({ t: 'view', v: view, s });
+  if (view === 2) build(); else redraw();
+}
+
+/* ------------------------------------------------------------ the pattern --- */
+const rowLen = s => PAT.rowLen[s] || PAT.len;
+function readStep(s, i) {
+  const a = PAT.rows[s][i];
+  if (!a) return { on: false, vel: 100, rep: 0, cond: 0, nudge: 0, locks: [] };
+  return { on: true, vel: a[0], rep: a[1], cond: a[2], nudge: a[3], locks: a.slice(4) };
+}
+function writeStep(s, i, st) {
+  PAT.rows[s][i] = st.on ? [st.vel, st.rep, st.cond, st.nudge, ...st.locks] : 0;
+  send({ t: 'step', p: PAT.p, s, i, on: st.on, vel: st.vel, rep: st.rep, cond: st.cond, nudge: st.nudge, locks: st.locks });
+  redraw();
+}
+function lockables(s) {
+  const names = INIT.body[s];
+  const list = names.map((n, k) => [k, n]);
+  for (const [suffix, name] of [['drvamt', 'Drive'], ['cut', 'Cutoff'], ['res', 'Resonance'], ['bits', 'Crush bits'], ['rate', 'Crush rate'],
+                                ['level', 'Level'], ['pan', 'Pan'], ['width', 'Width'], ['dsend', 'Delay send'], ['rsend', 'Reverb send']])
+    list.push([id[sid(0, suffix)], name]);
+  return list;
+}
+const lockValue = (st, k) => { for (let j = 0; j < st.locks.length; j += 2) if (st.locks[j] === k) return st.locks[j + 1]; return null; };
+function setLock(st, k, v) {
+  const out = [];
+  for (let j = 0; j < st.locks.length; j += 2) if (st.locks[j] !== k) out.push(st.locks[j], st.locks[j + 1]);
+  if (v !== null) { if (out.length >= 8) out.splice(0, 2); out.push(k, v); }
+  st.locks = out;
+}
+/* one notch of the wheel (or of a drag) on a step, with the brush in hand */
+function paint(s, i, k, fine) {
+  const st = readStep(s, i);
+  st.on = true;
+  if (brush === 'vel') st.vel = clamp(st.vel + k * (fine ? 1 : 8), 1, 127);
+  else if (brush === 'rep') st.rep = clamp(st.rep + k, 0, REPS.length - 1);
+  else if (brush === 'nudge') st.nudge = clamp(st.nudge + k * (fine ? 1 : 5), -50, 50);
+  else if (brush === 'cond') st.cond = clamp(st.cond + k, 0, CONDS.length - 1);
+  else {
+    const par = id[sid(s, 'b0')] + lockP, d = P[par];
+    let v = lockValue(st, lockP);
+    if (v === null) v = Math.round((val(par) - d.min) / (d.max - d.min) * 127);
+    const notch = d.stepped ? Math.ceil(127 / (d.max - d.min)) : fine ? 1 : 5;
+    setLock(st, lockP, clamp(v + k * notch, 0, 127));
+    note(`${INIT.sounds[s]} step ${i + 1}: ${lockName(s)} ${Math.round(lockValue(st, lockP) / 1.27)}`);
+  }
+  if (brush !== 'lock') note(`${INIT.sounds[s]} step ${i + 1}: ${brush === 'vel' ? 'velocity ' + st.vel : brush === 'rep' ? (REPS[st.rep] || 'one hit')
+    : brush === 'nudge' ? (st.nudge ? Math.abs(st.nudge) + '% ' + (st.nudge < 0 ? 'early' : 'late') : 'on the grid') : (CONDS[st.cond] || 'always')}`);
+  writeStep(s, i, st);
+}
+const lockName = s => (lockables(s).find(x => x[0] === lockP) || [0, ''])[1];
+function resetBrush(s, i) {
+  const st = readStep(s, i);
+  if (!st.on) return;
+  send({ t: 'keep' });
+  if (brush === 'vel') st.vel = 100; else if (brush === 'rep') st.rep = 0; else if (brush === 'nudge') st.nudge = 0;
+  else if (brush === 'cond') st.cond = 0; else setLock(st, lockP, null);
+  writeStep(s, i, st);
+}
+let noteText = '', noteUntil = 0;
+function note(t) { noteText = t; noteUntil = performance.now() + 2500; }
+
+/* one step: click on or off, wheel or drag up and down for the brush, right-click puts the brush's value back */
+function cell(row, col) {
+  const fill = $('div', { class: 'fill' }), num = $('span', { class: 'num' }), rp = $('span', { class: 'rp' }),
+        cd = $('span', { class: 'cd' }), nd = $('span', { class: 'nd' }), lk = $('span', { class: 'lk' });
+  const el = $('div', { class: 'cell' + (col % 4 === 0 ? ' beat' : ''), tabindex: '0', role: 'button', 'data-step': col }, fill, num, nd, rp, cd, lk);
+  const s = () => row === null ? sel : row;
+  const i = () => page * 16 + col;
+  let drag = null, lastWheel = 0;
+  el.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !PAT) return;
+    el.setPointerCapture(e.pointerId);
+    const was = readStep(s(), i());
+    send({ t: 'keep' });
+    drag = { y: e.clientY, moved: false, was: was.on, s: s(), i: i() };
+    if (row !== null) select(row);
+    if (!was.on) { was.on = true; writeStep(drag.s, drag.i, was); }
+  });
+  el.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const notches = Math.trunc((drag.y - e.clientY) / scaleFactor / 9);
+    if (!notches) return;
+    drag.y = e.clientY; drag.moved = true;
+    for (let k = 0; k < Math.abs(notches); k++) paint(drag.s, drag.i, Math.sign(notches), e.shiftKey);
+  });
+  el.addEventListener('pointerup', () => {
+    if (drag && !drag.moved && drag.was) { const st = readStep(drag.s, drag.i); st.on = false; st.locks = []; writeStep(drag.s, drag.i, st); }
+    drag = null;
+  });
+  el.addEventListener('pointercancel', () => drag = null);
+  el.addEventListener('contextmenu', e => { e.preventDefault(); if (PAT) resetBrush(s(), i()); });
+  el.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (!PAT) return;
+    const t = performance.now();
+    if (t - lastWheel > 600) send({ t: 'keep' });
+    lastWheel = t;
+    if (row !== null) select(row);
+    paint(s(), i(), -Math.sign(e.deltaY || e.deltaX), e.shiftKey);
+  }, { passive: false });
+  el.addEventListener('keydown', e => {
+    if (!PAT) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); const st = readStep(s(), i()); st.on = !st.on; send({ t: 'keep' }); writeStep(s(), i(), st); }
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); paint(s(), i(), e.key === 'ArrowUp' ? 1 : -1, e.shiftKey); }
+  });
+  let last = '';
+  widgets.push({ update() {
+    if (!PAT) return;
+    const a = s(), n = i(), st = readStep(a, n), playing = S.pos[a] === n, out = n >= rowLen(a);
+    const k = `${a}|${n}|${PAT.rows[a][n]}|${playing}|${out}|${brush}|${lockP}`;
+    if (k === last) return; last = k;
+    el.classList.toggle('on', st.on); el.classList.toggle('play', playing); el.classList.toggle('out', out);
+    fill.style.height = st.on ? `${Math.max(14, st.vel / 1.27)}%` : '0';
+    text(num, String(n + 1));
+    text(rp, st.on ? REPS[st.rep] : '');
+    text(cd, st.on ? CONDS[st.cond] : '');
+    text(nd, st.on && st.nudge ? (st.nudge < 0 ? '\u25c2' + -st.nudge : st.nudge + '\u25b8') : '');
+    el.classList.toggle('locked', st.on && st.locks.length > 0);
+    el.setAttribute('aria-label', `${INIT.sounds[a]} step ${n + 1}${st.on ? ', on, velocity ' + st.vel : ''}`);
+  } });
+  return el;
+}
+function stepRow(row, cls) {
+  const wrap = $('div', { class: 'cells ' + cls });
+  for (let c = 0; c < 16; c++) wrap.append(cell(row, c));
+  return wrap;
+}
+
+function brushBar() {
+  const bar = $('div', { class: 'row brush', style: 'height:34px;gap:6px' });
+  for (const [key, label, colour] of BRUSHES) {
+    const b = $('button', { 'data-brush': key, style: `--c:${colour}`, title: 'Pick, then turn the wheel on a step (or drag it up and down). Right-click a step to reset.' },
+                $('i', { style: `background:${colour}` }), label);
+    b.addEventListener('click', () => { brush = key; redraw(); });
+    widgets.push({ update() { b.classList.toggle('on', brush === key); b.setAttribute('aria-pressed', brush === key); } });
+    bar.append(b);
+  }
+  const which = $('select', { 'aria-label': 'The knob the Lock brush sets', style: 'width:140px' });
+  let filled = -1;
+  which.addEventListener('change', () => { lockP = +which.value; brush = 'lock'; which.blur(); redraw(); });
+  widgets.push({ update() {
+    if (filled !== sel) { filled = sel; which.replaceChildren(...lockables(sel).map(([k, n]) => $('option', { value: k }, n))); }
+    if (document.activeElement !== which) which.value = String(lockP);
+  } });
+  const info = $('div', { class: 'grow hint', style: 'text-align:center;white-space:nowrap;overflow:hidden' });
+  widgets.push({ update() { text(info, performance.now() < noteUntil ? noteText : `${INIT.sounds[sel]} in hand. Click a step, turn the wheel.`); } });
+  const tool = (name, label, title) => $('button', { 'data-act': name, title, onclick: () => send({ t: 'tool', name, s: sel }) }, label);
+  const undo = tool('undo', 'Undo', 'Take back the last change to a pattern');
+  widgets.push({ update() { undo.disabled = !S.canUndo; } });
+  bar.append(which, info, undo, tool('rotl', '\u25c0', 'This sound one step earlier'), tool('rotr', '\u25b6', 'This sound one step later'),
+             tool('clearRow', 'Clear sound', 'Empty the selected sound\u2019s row'), tool('clear', 'Clear all', 'Empty the whole pattern'));
+  return bar;
+}
+
+function patternBar() {
+  const wrap = $('div', { class: 'pats', role: 'group', 'aria-label': 'Patterns' });
+  const buttons = [];
+  for (let p = 0; p < 16; p++) {
+    const ch = $('span', { class: 'ch' });
+    const b = $('button', { 'data-pat': p, title: `Pattern ${p + 1}. Ctrl-click: copy the current pattern here.` }, String(p + 1), ch);
+    b.addEventListener('click', e => {
+      if (chainDraft) { if (chainDraft.length < 16) chainDraft.push(p); redraw(); return; }
+      if (e.ctrlKey) { send({ t: 'copy', p }); return; }
+      send({ t: 'pattern', p }); S.v[id.pattern] = p + 1; held.set(id.pattern, performance.now() + 300);
+    });
+    buttons.push([b, ch]); wrap.append(b);
+  }
+  widgets.push({ update() {
+    const chain = chainDraft || S.chain;
+    buttons.forEach(([b, ch], p) => {
+      b.classList.toggle('on', p === S.cur); b.classList.toggle('queued', p === S.next);
+      b.classList.toggle('has', !!(PAT && PAT.has >> p & 1));
+      text(ch, chain.map((q, i) => q === p ? i + 1 : 0).filter(Boolean).join(','));
+    });
+  } });
+  const chain = $('button', { 'data-act': 'chain', title: 'Play patterns in turn: press, tap the patterns in order, press again' });
+  chain.addEventListener('click', () => {
+    if (chainDraft) { send({ t: 'chain', list: chainDraft }); S.chain = chainDraft.length >= 2 ? chainDraft : []; chainDraft = null; }
+    else chainDraft = [];
+    redraw();
+  });
+  widgets.push({ update() { text(chain, chainDraft ? 'Done' : S.chain.length ? 'New chain' : 'Chain'); chain.classList.toggle('on', !!chainDraft || S.chain.length > 0); } });
+  const length = stepper('Steps', () => PAT ? PAT.len : 16, n => { if (!PAT || n < 1 || n > 64) return; PAT.len = n; send({ t: 'len', p: PAT.p, n }); redraw(); });
+  const pages = $('div', { class: 'row', style: 'gap:3px', role: 'group', 'aria-label': 'Which 16 steps are shown' });
+  for (let g = 0; g < 4; g++) {
+    const b = $('button', { style: 'width:52px;padding:0', 'data-page': g }, `${g * 16 + 1}\u2013${g * 16 + 16}`);
+    b.addEventListener('click', () => { page = g; pageHeld = performance.now() + 8000; redraw(); });
+    widgets.push({ update() { b.classList.toggle('on', page === g); b.style.opacity = PAT && g * 16 < Math.max(PAT.len, ...PAT.rowLen) ? 1 : .4; } });
+    pages.append(b);
+  }
+  return $('div', { class: 'row', style: 'height:34px;gap:8px' }, wrap, chain, $('div', { class: 'grow' }), length, pages);
+}
+
+/* ------------------------------------------------------------ the header --- */
+function header() {
+  const kit = $('select', { 'aria-label': 'Kit', 'data-act': 'kit', style: 'width:170px' }, INIT.kits.map((n, k) => $('option', { value: k }, 'Kit: ' + n)));
+  kit.addEventListener('change', () => { send({ t: 'kit', k: +kit.value }); kit.blur(); });
+  widgets.push({ update() { if (document.activeElement !== kit) kit.value = String(S.kit); } });
+  const play = $('button', { 'data-act': 'play', style: 'width:140px' });
+  play.addEventListener('click', () => { if (!S.playing) send({ t: 'audition', on: !S.audition }); });
+  widgets.push({ update() {
+    text(play, S.playing ? 'Song is playing' : S.audition ? '\u25a0 Stop' : '\u25b6 Play');
+    play.classList.toggle('on', !!S.audition); play.disabled = !!S.playing;
+  } });
+  const tabs = VIEWS.map((n, v) => $('button', { class: v === view ? 'on' : '', 'data-view': v, onclick: () => show(v), style: 'width:76px' }, n));
+  return $('div', { class: 'row head', style: 'gap:6px' }, $('h1', { class: 'title' }, 'DRUM-1'), kit, play,
+    toggle('run', 'Pattern on', { title: 'The pattern plays with the song' }),
+    momentary('fill', 'Fill', 'Hold: the steps marked "fill" play'),
+    toggle('fxon', 'Effects on', { title: 'Off: the drums alone, to compare' }),
+    $('div', { class: 'grow' }), tabs);
+}
+
+function meters() {
+  const rows = [['Comp', 'gc', 24, '#c97a00'], ['Pump', 'gp', 18, '#1d6fc4']].map(([name, key, full, colour]) => {
+    const fill = $('i', { style: `background:${colour}` }), db = $('span', { class: 'db' });
+    widgets.push({ update() { const v = Math.abs(S[key] || 0); fill.style.width = `${clamp(v / full, 0, 1) * 100}%`; text(db, v >= 0.5 ? `-${Math.round(v)} dB` : '0 dB'); } });
+    return $('div', { class: 'meter', role: 'group', 'aria-label': `${name} gain reduction` }, $('span', {}, name), $('span', { class: 'tr' }, fill), db);
+  });
+  return $('div', { class: 'meters' }, ...rows);
+}
+
+/* the acid face: it dips with each bass drum, its mouth is the output */
+function face(size) {
+  const c = $('canvas', { width: size * 2, height: size * 2, style: `width:${size}px;height:${size}px;flex:none`, role: 'img', 'aria-label': 'The acid face', 'data-face': '1' });
+  const g = c.getContext('2d');
+  let phi = 0, dip = 0, loud = 0, tick = 0;
+  widgets.push({ update() {
+    dip = Math.max(dip * 0.7, S.level[0] / 100); loud = Math.max(loud * 0.75, S.out); phi += loud * 0.5; tick++;
+    const u = size / 100, glow = clamp(loud * 1.3, 0, 1);
+    g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, size, size);
+    g.save(); g.translate(size / 2, size / 2 + dip * 3 * u); g.scale(u * 0.95, u * 0.95);
+    g.fillStyle = '#000'; g.beginPath(); g.arc(0, 0, 47, 0, 7); g.fill();
+    g.strokeStyle = `hsl(${8 + 30 * glow} 100% ${52 + 14 * glow}%)`; g.lineWidth = 2; g.lineCap = 'round'; g.lineJoin = 'round';
+    g.beginPath(); g.arc(0, 0, 47, 0, 7); g.stroke();
+    const B = 12 / (5 * Math.PI);
+    for (const e of [-1, 1]) {
+      g.beginPath();
+      for (let t = 0.3; t < 5 * Math.PI; t += 0.2) {
+        const r = B * t, x = 17 * e + e * r * Math.cos(t + phi), y = -13 + r * Math.sin(t + phi);
+        t < 0.4 ? g.moveTo(x, y) : g.lineTo(x, y);
+      }
+      g.stroke();
+    }
+    g.lineWidth = 2.4; g.beginPath(); g.moveTo(-31, 14);
+    for (let k = 1; k < 10; k++) g.lineTo(-31 + k * 6.9, 14 + (k % 2 ? 1 : -1) * loud * 15 * (0.55 + 0.45 * Math.sin(k * 7 + tick)));
+    g.lineTo(31, 14); g.stroke(); g.restore();
+  } });
+  return c;
+}
+
+const muteSolo = (s, attrs = {}) => [toggle(sid(s, 'mute'), 'M', Object.assign({ 'aria-label': `Mute ${INIT.sounds[s]}` }, attrs)),
+                                     toggle(sid(s, 'solo'), 'S', Object.assign({ 'aria-label': `Solo ${INIT.sounds[s]}` }, attrs))];
+function hitPad(s, label, attrs) {
+  const light = $('i');
+  const b = $('button', Object.assign({ class: 'hitpad', 'data-hit': s, 'aria-label': `Hit ${INIT.sounds[s]}` }, attrs), label, light);
+  b.addEventListener('pointerdown', e => {
+    const r = b.getBoundingClientRect();
+    select(s);
+    send({ t: 'hit', s, vel: Math.round(clamp(127 - (e.clientY - r.top) / r.height * 77, 50, 127)) });   // higher on the pad, harder
+  });
+  widgets.push({ update() { light.style.opacity = clamp(S.level[s] / 80, 0, 1); } });
+  return b;
+}
+
+/* ------------------------------------------------------------ the desk --- */
+function desk() {
+  const strips = $('div', { class: 'row', style: 'height:424px;align-items:stretch' });
+  for (let s = 0; s < 8; s++) {
+    const body = INIT.body[s];
+    const k = (suffix, label) => knob(sid(s, suffix), 56, label);
+    const knobs = s === 0 ? [k('b0', body[0]), k('b1', body[1]), k('b5', body[5]), k('b6', body[6]), k('b2', body[2]), k('b3', body[3]), k('b4', body[4]), k('b7', body[7]),
+                             k('drvamt', 'Drive'), k('cut', 'Cutoff'), k('pan', 'Pan'), k('level', 'Level')]
+                          : [k('b0', body[0]), k('b1', body[1]), s >= 4 ? k('b7', body[7]) : k('b2', body[2]), k('drvamt', 'Drive'), k('pan', 'Pan'), k('level', 'Level')];
+    const name = $('button', { class: 'name', 'data-open': s, title: 'Open this sound', onclick: () => show(2, s) },
+                   $('span', {}, `${s + 1}  ${INIT.sounds[s].toUpperCase().replace('CLOSED', 'CL').replace('OPEN ', 'OP ')}`), $('span', {}, '\u25b8'));
+    const el = $('div', { class: 'strip panel' + (s === 0 ? ' big' : '') }, name, $('div', { class: 'knobs' }, knobs),
+                 $('div', { class: 'foot' }, $('div', { class: 'ms' }, muteSolo(s)), hitPad(s, 'HIT')));
+    el.addEventListener('pointerdown', () => select(s), true);
+    widgets.push({ update() { el.classList.toggle('sel', sel === s); } });
+    strips.append(el);
+  }
+  const master = [['mdrive', 'Drive'], ['mbits', 'Crush'], ['djf', 'Filter'], ['comp', 'Comp'], ['pump', 'Pump'], ['dlevel', 'Delay'], ['rlevel', 'Reverb'], ['out', 'Output']];
+  return [strips, patternBar(), brushBar(), stepRow(null, 'tall'),
+    $('div', { class: 'row panel', style: 'flex:1;min-height:0;padding:4px 14px;gap:14px' }, face(128),
+      $('div', { class: 'row grow', style: 'justify-content:space-around' }, master.map(([p, n]) => knob(p, 66, n))), meters())];
+}
+
+/* ------------------------------------------------------------ the grid --- */
+function grid() {
+  const rows = $('div', { class: 'col panel', style: 'padding:8px;gap:4px' });
+  for (let s = 0; s < 8; s++) {
+    const lab = $('button', { class: 'lab', 'data-open': s, title: 'Select; click again to open', onclick: () => sel === s ? show(2, s) : select(s) },
+                  $('span', {}, `${s + 1}  ${INIT.sounds[s]}`), $('span', {}, '\u25b8'));
+    widgets.push({ update() { lab.classList.toggle('sel', sel === s); } });
+    const len = $('button', { class: 'ln', title: 'This sound\u2019s own length: click longer, right-click shorter, wheel. A dash follows the pattern.', 'data-len': s });
+    const change = k => { if (!PAT) return; const now = PAT.rowLen[s] || PAT.len; let n = now + k; if (n === PAT.len) n = 0; n = n === 0 ? 0 : clamp(n, 1, 64);
+      PAT.rowLen[s] = n; send({ t: 'rowLen', p: PAT.p, s, n }); redraw(); };
+    len.addEventListener('click', e => change(e.shiftKey ? -1 : 1));
+    len.addEventListener('contextmenu', e => { e.preventDefault(); change(-1); });
+    len.addEventListener('wheel', e => { e.preventDefault(); change(-Math.sign(e.deltaY || e.deltaX)); }, { passive: false });
+    widgets.push({ update() { text(len, PAT && PAT.rowLen[s] ? String(PAT.rowLen[s]) : '\u2013'); len.classList.toggle('on', !!(PAT && PAT.rowLen[s])); } });
+    rows.append($('div', { class: 'gridrow' }, lab, muteSolo(s, { class: 'm' }), stepRow(s, ''), len));
+  }
+  const hand = $('div', { class: 'row panel', style: 'height:118px;padding:0 14px;gap:10px' });
+  let built = -1;
+  widgets.push({ update() {
+    if (built === sel) { inner.forEach(w => w.update()); return; }
+    built = sel;
+    const keep = widgets; widgets = [];
+    const s = sel, body = INIT.body[s];
+    hand.replaceChildren(
+      $('div', { style: 'width:120px' }, $('div', { class: 'label' }, 'SELECTED'), $('div', { style: 'font-size:22px;font-weight:700;color:var(--hi2)' }, INIT.sounds[s])),
+      $('div', { class: 'row grow', style: 'justify-content:space-around' },
+        [0, 1, 2, 3, 4, 5, 7].map(k => knob(sid(s, 'b' + k), 62, body[k])), knob(sid(s, 'drvamt'), 62, 'Drive'), knob(sid(s, 'cut'), 62, 'Cutoff'), knob(sid(s, 'level'), 62, 'Level')),
+      hitPad(s, 'HIT', { style: 'width:64px' }),
+      $('button', { 'data-act': 'open', style: 'height:54px', onclick: () => show(2, sel) }, 'Open sound \u25b8'));
+    inner = widgets; widgets = keep;
+    inner.forEach(w => w.update());
+  } });
+  let inner = [];
+  const master = [['mdrive', 'Drive'], ['mbits', 'Crush'], ['djf', 'Filter'], ['comp', 'Comp'], ['pump', 'Pump'], ['dlevel', 'Delay'], ['rlevel', 'Reverb'], ['swing', 'Swing'], ['out', 'Output']];
+  return [patternBar(), brushBar(), rows, hand,
+    $('div', { class: 'row panel', style: 'flex:1;min-height:0;padding:0 14px' },
+      $('h2', { style: 'margin:0;width:120px;font-size:22px;color:var(--hi2)' }, 'Master'),
+      $('div', { class: 'row grow', style: 'justify-content:space-around' }, master.map(([p, n]) => knob(p, 46, n))), meters())];
+}
+
+/* ------------------------------------------------------------ one sound --- */
+function waveScreen(w, h) {                      // the last hit, drawn
+  const c = $('canvas', { width: w * 2, height: h * 2, style: `width:${w}px;height:${h}px`, role: 'img', 'aria-label': 'The hit: its wave, and its pitch falling' });
+  const g = c.getContext('2d');
+  let last = null;
+  widgets.push({ update() {
+    if (!WAVE || WAVE.s !== sel) { if (last !== 0) { g.clearRect(0, 0, c.width, c.height); last = 0; } return; }
+    if (WAVE === last) return; last = WAVE;
+    g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, w, h);
+    const mid = h / 2, n = WAVE.lo.length;
+    g.fillStyle = '#2f4a37'; g.fillRect(0, mid, w, 1);
+    g.fillStyle = '#7dff5a';
+    for (let i = 0; i < n; i++) {
+      const top = mid - WAVE.hi[i] / 1000 * (mid - 24), bottom = mid - WAVE.lo[i] / 1000 * (mid - 24);
+      g.fillRect(i * w / n, top, Math.max(1, w / n - 0.5), Math.max(1, bottom - top));
+    }
+    g.font = '700 14px "Barlow SC", sans-serif'; g.textBaseline = 'top';
+    g.fillText('WAVE', 2, 2);
+    let caption = `${WAVE.ms} ms`;
+    const tune = V(sid(sel, 'b0')), c2 = V(sid(sel, 'b2')), d2 = V(sid(sel, 'b3')), e2 = V(sid(sel, 'b4'));
+    let f = null;
+    if (V(sid(sel, 'source')) === 0 && sel < 3) {
+      const f0 = sel === 0 ? 30 * 2 ** (tune * 1.5) : sel === 1 ? 130 * 2 ** (tune * 1.2) : 70 * 2 ** (tune * 2);
+      const depth = sel === 0 ? 0.3 * c2 + 6.7 * c2 * c2 : sel === 1 ? 1.4 * e2 : 1.8 * c2 * c2 + 0.2 * c2;
+      const tau = sel === 0 ? 0.006 * 2 ** (d2 * 4) : sel === 1 ? 0.008 : 0.02 * 2 ** (d2 * 3.6);
+      f = t => f0 * (1 + depth * Math.exp(-t / tau));
+      caption = `${Math.round(f0)} Hz, ${caption}`;
+      const top = f(0);
+      g.strokeStyle = '#ffd23f'; g.lineWidth = 2; g.setLineDash([6, 5]); g.beginPath();
+      for (let x = 0; x <= w; x += 2) { const y = h - 8 - (Math.log2(f(x / w * WAVE.ms / 1000) / f0) / Math.max(1, Math.log2(top / f0))) * (h - 34); x ? g.lineTo(x, y) : g.moveTo(x, y); }
+      g.stroke(); g.setLineDash([]);
+      g.fillStyle = '#ffd23f'; g.fillText('PITCH SWEEP', 56, 2);
+    }
+    g.fillStyle = '#8fae97'; g.textAlign = 'right'; g.fillText(caption, w - 2, 2); g.textAlign = 'left';
+  } });
+  return $('div', { style: 'background:#000;border-radius:10px;padding:10px 12px' }, c);
+}
+function module(title, picks, knobs) {
+  return $('section', { class: 'mod panel' }, $('h2', {}, title), picks.length ? $('div', { class: 'picks' }, picks) : null,
+           $('div', { class: 'g2' }, knobs));
+}
+function soundPage() {
+  const s = sel, body = INIT.body[s];
+  const tabs = $('div', { class: 'row', style: 'height:36px;gap:5px' },
+    INIT.sounds.map((n, k) => $('button', { class: k === s ? 'on' : '', 'data-sound': k, onclick: () => show(2, k) }, `${k + 1} ${n}`)),
+    $('div', { class: 'grow' }), muteSolo(s, { style: 'width:34px;padding:0' }), hitPad(s, '\u25b6 Hit', { style: 'width:110px;height:34px;font-size:16px' }));
+  const from = $('select', { 'aria-label': 'Start this sound from a kit', 'data-act': 'from', style: 'width:180px' },
+    $('option', { value: '' }, 'Starts from\u2026'), INIT.kits.map((n, k) => $('option', { value: k }, n)));
+  from.addEventListener('change', () => { if (from.value !== '') send({ t: 'soundKit', s, k: +from.value }); from.value = ''; from.blur(); });
+  const sampled = V(sid(s, 'source')) === 1;
+  widgets.push({ update() { if ((V(sid(s, 'source')) === 1) !== sampled) build(); } });
+  const sampleName = $('span', { class: 'hint', style: 'max-width:150px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis' });
+  const clear = $('button', { 'aria-label': 'Take the sample out', 'data-act': 'sampleClear', style: 'width:34px;padding:0', onclick: () => send({ t: 'sampleClear', s }) }, '\u00d7');
+  widgets.push({ update() { text(sampleName, S.samples[s] || 'no sample'); clear.disabled = !S.samples[s]; } });
+  const bodyKnobs = sampled
+    ? [knob(sid(s, 'b0'), 66, 'Tune'), knob(sid(s, 'b1'), 66, 'Decay'), knob(sid(s, 'start'), 66, 'Start'), knob(sid(s, 'b7'), 66, 'Tone'),
+       $('div', { style: 'grid-column:1/-1' }, toggle(sid(s, 'reverse'), 'Reverse'))]
+    : body.map((n, k) => knob(sid(s, 'b' + k), 66, n));
+  const top = $('div', { class: 'row', style: 'height:274px;align-items:stretch;gap:10px' }, waveScreen(496, 254),
+    $('section', { class: 'panel grow', style: 'border-top:4px solid var(--hi);padding:6px 10px;display:flex;flex-direction:column;gap:8px' },
+      $('div', { class: 'row' }, $('h2', { style: 'margin:0;font-size:20px;color:var(--hi2)' }, 'Body'), $('div', { class: 'grow' }),
+        cycle(sid(s, 'source'), 'Source: ', 140), $('button', { 'data-act': 'sample', onclick: () => send({ t: 'sample', s }) }, 'Load sample\u2026'),
+        sampleName, clear, from),
+      $('div', { style: 'display:grid;grid-template-columns:repeat(4,minmax(0,1fr));justify-items:center;row-gap:8px' }, bodyKnobs)));
+  const k = (suffix, label) => knob(sid(s, suffix), 54, label);
+  const mods = $('div', { class: 'row', style: 'flex:1;min-height:0;align-items:stretch;gap:8px' },
+    module('Filter', [cycle(sid(s, 'ftype'), 'Type: ')], [k('cut', 'Cutoff'), k('res', 'Reso'), k('fenv', 'Env'), k('fdec', 'Env time'), k('fkey', 'Key')]),
+    module('EQ', [], [k('eqlo', 'Bass'), k('eqhi', 'Treble'), k('eqmid', 'Mid'), k('eqfrq', 'Mid freq')]),
+    module('LFO', [cycle(sid(s, 'lwave'), 'Wave: '), cycle(sid(s, 'ldest'), 'To: '), cycle(sid(s, 'lsync'), 'Sync: '), toggle(sid(s, 'lretrig'), 'Restart on hit')],
+                  [k('lspeed', 'Speed'), k('ldepth', 'Depth'), k('lphase', 'Phase'), k('lfade', 'Fade in')]),
+    module('Drive', [cycle(sid(s, 'drvtype'), 'Type: ')], [k('drvamt', 'Amount'), k('drvcol', 'Colour'), k('drvmix', 'Mix'), k('drvtrim', 'Trim')]),
+    module('Crush', [cycle(sid(s, 'cpos'), 'After: ')], [k('bits', 'Bits'), k('rate', 'Rate'), k('cmix', 'Mix'), k('cjit', 'Jitter')]),
+    module('Out', [cycle(sid(s, 'outbus'), 'Output: ')], [k('pan', 'Pan'), k('width', 'Width'), k('level', 'Level'), k('dsend', 'Delay'), k('rsend', 'Reverb')]));
+  return [tabs, top, mods, stepRow(null, 'low')];
+}
+
+/* ------------------------------------------------------------ the master --- */
+function masterPage() {
+  const k = (p, label) => knob(p, 70, label);
+  const mods = $('div', { class: 'row', style: 'height:440px;align-items:stretch;gap:8px' },
+    module('BX mixer', [], [k('mdrive', 'Drive'), k('mtilt', 'Tilt')]),
+    module('Digital', [], [k('mbits', 'Bits'), k('mrate', 'Rate'), k('djf', 'DJ filter'), k('djres', 'DJ reso')]),
+    module('Dynamics', [cycle('pumpsrc', 'Pump from: ')], [k('comp', 'Compress'), k('pump', 'Pump'), k('att', 'Attack'), k('rel', 'Release'), k('pmix', 'Mix')]),
+    module('Delay', [cycle('dtime', 'Time: ')], [k('dfb', 'Feedback'), k('dlevel', 'Level'), k('dlow', 'Low cut'), k('dhigh', 'High cut'), k('dwow', 'Wow')]),
+    module('Reverb', [cycle('rsize', 'Size: ')], [k('rdecay', 'Decay'), k('rlevel', 'Level'), k('rlow', 'Low cut'), k('rhigh', 'High cut'), k('rpre', 'Pre-delay')]),
+    module('Groove', [cycle('midi', 'MIDI: ')], [k('swing', 'Swing'), k('out', 'Output')]));
+  return [mods, patternBar(),
+    $('div', { class: 'row panel', style: 'flex:1;min-height:0;padding:8px 20px;gap:24px' }, face(200), meters(),
+      $('div', { class: 'grow col', style: 'font-size:16px;font-weight:600;line-height:1.5' },
+        $('div', {}, 'MIDI by note: 36 bass drum, 38 snare, 45 tom, 39 clap, 56 cowbell, 42 closed hat, 46 open hat, 49 cymbal.'),
+        $('div', {}, 'MIDI by channel: channels 1 to 8 are sounds 1 to 8, and the note sets the pitch (60 is as tuned).'),
+        $('div', {}, 'Delay and reverb are shared: each sound\u2019s page sets how much it sends.')))];
+}
+
+/* ------------------------------------------------------------ putting it together --- */
+const app = document.getElementById('app');
+function build() {
+  if (!INIT || !S) return;
+  widgets = [];
+  app.className = view === 0 ? 'desk' : view === 2 ? 'path' : 'roll';
+  document.body.style.background = view === 0 ? '#b5b9bb' : view === 2 ? '#070908' : '#121315';
+  app.replaceChildren(header(), ...[desk, grid, soundPage, masterPage][view]());
+  redraw();
+}
+let drawing = false;
+function redraw() {
+  if (!S || drawing) return;
+  drawing = true;
+  try {
+    if (PAT && S.running && performance.now() > pageHeld && S.pos[sel] >= 0) page = Math.floor(S.pos[sel] / 16);
+    for (const w of widgets) w.update();
+  } finally { drawing = false; }
+}
+function fit() {
+  scaleFactor = Math.min(window.innerWidth / 1280, window.innerHeight / 820) || 1;
+  app.style.transform = `scale(${scaleFactor})`;
+  app.style.left = Math.max(0, (window.innerWidth - 1280 * scaleFactor) / 2) + 'px';
+}
+window.addEventListener('resize', fit);
+fit();
+window.addEventListener('contextmenu', e => e.preventDefault());
+
+if (backend) {
+  backend.addEventListener('init', m => {
+    INIT = m; P = m.params; PER = m.perSound;
+    for (const k in id) delete id[k];
+    P.forEach((d, i) => id[d.id] = i);
+    lockP = id[sid(0, 'dsend')];
+    S = null; PAT = null;
+  });
+  backend.addEventListener('pattern', m => { if (!INIT) return; PAT = m; redraw(); });
+  backend.addEventListener('wave', m => { WAVE = m; redraw(); });
+  backend.addEventListener('state', m => {
+    if (!INIT) return;
+    const now = performance.now(), first = !S;
+    if (!first) for (const [i, until] of held) { if (now < until) m.v[i] = S.v[i]; else held.delete(i); }
+    S = m;
+    if (first) { view = m.view; sel = m.selected; build(); } else redraw();
+  });
+  send({ t: 'ready' });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Builds DRUM-1 as a Windows VST3, tests it, and keeps the plugin as a download on the run's page.
+name: drum machine (Windows)
+on:
+  push:
+    branches: [drum-plugin]
+    paths: ['core/**', 'drum/**', 'assets/fonts/**', '.github/workflows/drum.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: WebView2 (the panel's browser, linked in)
+        run: nuget install Microsoft.Web.WebView2 -Version 1.0.3485.44 -OutputDirectory packages -Source https://api.nuget.org/v3/index.json
+      - name: Configure
+        run: cmake -S drum -B build -A x64 -T ClangCL "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=${{ github.workspace }}/packages"
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Tests (engine, plugin, panel)
+        run: ctest --test-dir build -C Release --output-on-failure --verbose
+      - name: pluginval
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          $plugin = (Resolve-Path build/DRUM1_artefacts/Release/VST3/DRUM-1.vst3).Path
+          $run = Start-Process pluginval/pluginval.exe -ArgumentList '--strictness-level','5','--validate',"`"$plugin`"" -PassThru -Wait -NoNewWindow
+          exit $run.ExitCode
+      - name: Put the instructions and licences beside the plugin
+        shell: bash
+        run: |
+          mkdir dist
+          cp -r build/DRUM1_artefacts/Release/VST3/DRUM-1.vst3 dist/
+          find dist \( -name '*.lib' -o -name '*.exp' -o -name '*.pdb' \) -delete
+          cp drum/release/READ-ME-FIRST.txt assets/fonts/Barlow-OFL.txt dist/
+          cp LICENSE dist/LICENSE.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DRUM-1-windows-vst3
+          path: dist/
+          if-no-files-found: error

@@ -1,0 +1,42 @@
+DRUM-1 drum machine, test build 1 (Windows, VST3)
+=================================================
+
+This is an early test build. It has passed automatic tests, but nobody has
+listened to it in Ableton, Reaper or any other music program yet.
+
+INSTALL
+1. Unzip.
+2. Copy the whole folder "DRUM-1.vst3" into
+       C:\Program Files\Common Files\VST3\
+3. Ableton Live (10.1 or newer): Settings, Plug-Ins, set "Use VST3 Plug-In
+   System Folders" to On, press Rescan. Drag DRUM-1 from the plug-ins in the
+   browser onto a MIDI track.
+   Reaper: Options, Preferences, Plug-ins, VST, Re-scan, then add DRUM-1 as a
+   virtual instrument.
+
+USE
+- Press play in the music program, or Play in DRUM-1: the pattern runs.
+- MIDI notes play it too: 36 bass drum, 38 snare, 45 tom, 39 clap, 56 cowbell,
+  42 closed hat, 46 open hat, 49 cymbal.
+- Four screens: Desk, Grid, Sound, Master (buttons at the top).
+- STEPS: click to switch one on or off. Pick a colour (Velocity, Repeats,
+  Nudge, When, Lock knob), then turn the mouse wheel on a step, or drag it up
+  and down. Right-click puts that colour's value back.
+- LOCK KNOB: touch a knob of the selected sound (or pick it from the list),
+  then wheel on a step. That step plays with its own setting of that knob.
+- SAMPLES: on the Sound screen, "Load sample". "Source" goes back to the synth.
+- Each sound can go to its own output in the music program (Sound screen,
+  "Output"): switch the plug-in's extra outputs on there first.
+- Double-click a knob to put it back.
+- "Drag pattern to a track" gives you the pattern as a MIDI clip.
+
+TELL US
+What sounds wrong, what looked wrong, what broke.
+
+SOURCE AND LICENCE
+DRUM-1 is free software under the GNU GPL version 3 (LICENSE.txt). It is built
+with JUCE 9.0.7 under the AGPLv3 (https://github.com/juce-framework/JUCE).
+The source of this build is at
+    https://github.com/seppolanden-debug/303/tree/drum-plugin
+The Barlow font is under the SIL Open Font License (Barlow-OFL.txt).
+No warranty. VST is a trademark of Steinberg Media Technologies GmbH.
