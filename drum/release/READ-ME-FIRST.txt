@@ -1,4 +1,4 @@
-DRUM-1 drum machine, test build 1 (Windows, VST3)
+DRUM-1 drum machine, test build 2 (Windows, VST3)
 =================================================
 
 This is an early test build. It has passed automatic tests, but nobody has
@@ -19,6 +19,10 @@ USE
 - MIDI notes play it too: 36 bass drum, 38 snare, 45 tom, 39 clap, 56 cowbell,
   42 closed hat, 46 open hat, 49 cymbal.
 - Four screens: Desk, Grid, Sound, Master (buttons at the top).
+- THE GREEN SCREEN on the Sound screen has five views: Wave, LFO, Filter + EQ,
+  Drive + crush, Left + right. It changes to match the knob you touch, or click
+  a view's name. It draws your sound after its settings; delay, reverb and the
+  Master screen are left out of the drawing.
 - STEPS: click to switch one on or off. Pick a colour (Velocity, Repeats,
   Nudge, When, Lock knob), then turn the mouse wheel on a step, or drag it up
   and down. Right-click puts that colour's value back.

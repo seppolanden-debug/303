@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The drum engine alone: does each sound play, is the timing right, do the step features do what they say.
 #include "Engine.h"
+#include "Preview.h"
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -277,8 +279,66 @@ static void extras()
     CHECK(notes.size() > 80, "render gave %zu notes", notes.size());
 }
 
+// the screen's picture must follow the knobs
+static void screen()
+{
+    auto e = std::make_unique<Engine>();
+    std::vector<float> k((size_t)NPARAM);
+    for (int i = 0; i < NPARAM; i++) k[(size_t)i] = e->param(i);
+    auto pv = std::make_unique<Preview>();
+    auto draw = [&](int s) { auto p = std::make_unique<Picture>(); pv->compute(k.data(), s, nullptr, 128.0, *p); return p; };
+    auto apart = [](const float* a, const float* b, int n) { float d = 0; for (int i = 0; i < n; i++) d = std::max(d, std::fabs(a[i] - b[i])); return d; };
+    constexpr int C = Picture::kColumns, B = Picture::kBands, S = Picture::kShape;
+
+    for (int s = 0; s < NSOUND; s++) {
+        const auto a = draw(s), b = draw(s);
+        float top = 0; for (int i = 0; i < C; i++) top = std::max(top, a->hi[i]);
+        CHECK(top > 0.3f && top <= 1.0f && a->hit > 0.02f && a->window >= a->hit * 0.99f, "%s picture: top %f, %f s of %f", soundName[s], top, a->hit, a->window);
+        CHECK(apart(a->lo, b->lo, C) == 0 && apart(a->hi, b->hi, C) == 0, "%s picture flickers: %f", soundName[s], apart(a->hi, b->hi, C));
+    }
+    const auto plain = draw(BD);
+    auto with = [&](std::initializer_list<std::pair<int, float>> turns) {
+        const auto was = k;
+        for (auto& t : turns) k[(size_t)sp(BD, t.first)] = t.second;
+        auto p = draw(BD);
+        k = was;
+        return p;
+    };
+    const auto lp = with({ { P_FTYPE, (float)FLT_LP }, { P_CUT, 0.3f } });
+    CHECK(apart(plain->hi, lp->hi, C) > 0.02f && lp->curve[B - 1] < -30 && std::fabs(lp->curve[0]) < 1, "filter: %f %f %f", apart(plain->hi, lp->hi, C), lp->curve[B - 1], lp->curve[0]);
+    const auto eq = with({ { P_EQHI, 1.0f } });
+    CHECK(eq->curve[B - 1] > 10 && std::fabs(eq->curve[0]) < 1, "eq curve: %f", eq->curve[B - 1]);
+    const auto lfo = with({ { P_LDEST, (float)LD_LEVEL }, { P_LDEPTH, 1.0f }, { P_LSPEED, 0.85f } });
+    float lo = 0, hi = 0; for (int i = 0; i < C; i++) { lo = std::min(lo, lfo->lfo[i]); hi = std::max(hi, lfo->lfo[i]); }
+    CHECK(hi > 0.9f && lo < -0.9f && apart(plain->hi, lfo->hi, C) > 0.1f, "lfo: %f to %f, wave moved %f", lo, hi, apart(plain->hi, lfo->hi, C));
+    const auto idle = with({ { P_LDEPTH, 1.0f }, { P_LSPEED, 0.85f } });                  // goes nowhere: drawn, not heard
+    CHECK(apart(plain->hi, idle->hi, C) == 0 && apart(plain->lfo, idle->lfo, C) > 0.5f, "idle lfo: %f", apart(plain->hi, idle->hi, C));
+    const auto slow = with({ { P_LDEST, (float)LD_PITCH }, { P_LSPEED, 0.0f } });
+    CHECK(slow->window > 3.9f && slow->window > slow->hit, "slow lfo window %f, hit %f", slow->window, slow->hit);
+    for (int mode = DRV_WARM; mode < NDRV; mode++) {
+        const auto d = with({ { P_DRVTYPE, (float)mode }, { P_DRVAMT, 0.8f }, { P_DRVMIX, 1.0f } });
+        CHECK(apart(d->shapeOut, d->shapeIn, S) > 0.05f, "drive %d does not show: %f", mode, apart(d->shapeOut, d->shapeIn, S));
+    }
+    CHECK(apart(plain->shapeOut, plain->shapeIn, S) > 0.0f, "no tone");          // (the bass drum's kit has warm drive)
+    const auto clean = with({ { P_DRVTYPE, (float)DRV_OFF } });
+    CHECK(apart(clean->shapeOut, clean->shapeIn, S) < 0.03f, "the tone is not clean with the drive off: %f", apart(clean->shapeOut, clean->shapeIn, S));
+    const auto wide = with({ { P_PAN, 0.1f } });
+    float l = 0, r = 0; for (int i = 0; i < C; i++) { l = std::max(l, wide->lhi[i]); r = std::max(r, wide->rhi[i]); }
+    CHECK(l > 3 * r, "pan does not show: %f %f", l, r);
+
+    // what a picture costs while a knob is turned
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < 10; i++) draw(i % NSOUND);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 10;
+    k[(size_t)sp(CY, P_B1)] = 1.0f; k[(size_t)sp(CY, P_LSPEED)] = 0.0f;
+    const auto t1 = std::chrono::steady_clock::now();
+    draw(CY);
+    std::printf("a picture: %.0f ms, the longest %.0f ms\n", ms, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count());
+}
+
 int main()
 {
+    screen();
     sounds();
     drives();
     polarity();

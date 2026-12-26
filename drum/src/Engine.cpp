@@ -39,6 +39,27 @@ struct Biquad {
     }
 };
 
+// where the filter stands, so many samples after a hit (the LFO's push is already in p[P_CUT])
+float cutoffHz(const float* p, double since, float sr)
+{
+    float hz = 20.0f * std::pow(1000.0f, p[P_CUT]);
+    const float amount = (p[P_FENV] - 0.5f) * 2.0f;
+    if (std::fabs(amount) > 0.01f) hz *= std::exp2(amount * 6.0f * std::exp(-(float)since / (0.005f * std::pow(300.0f, p[P_FDEC]) * sr)));
+    return hz * std::exp2(p[P_FKEY] * (p[P_B0] - 0.5f) * 2.0f);
+}
+
+float resonance(float knobAt) { return 0.6f * std::pow(25.0f, knobAt); }
+
+// the three bands; false when they are all flat
+bool designEq(Biquad* eq, const float* p, float sr)
+{
+    const float lo = (p[P_EQLO] - 0.5f) * 30.0f, mid = (p[P_EQMID] - 0.5f) * 30.0f, hi = (p[P_EQHI] - 0.5f) * 30.0f;
+    eq[0].design(0, 110.0f, lo, 0.7f, sr);
+    eq[1].design(1, 150.0f * std::pow(40.0f, p[P_EQFRQ]), mid, 0.9f, sr);
+    eq[2].design(2, 7000.0f, hi, 0.7f, sr);
+    return std::fabs(lo) > 0.1f || std::fabs(mid) > 0.1f || std::fabs(hi) > 0.1f;
+}
+
 struct Line {                                // a delay of a fixed number of samples
     std::vector<float> v;
     size_t w = 0;
@@ -90,6 +111,7 @@ struct Engine::Chain {
     float gl = 0, gr = 0, gd = 0, gv = 0, gw = 0;       // the gains as they were at the end of the last slice
     int quiet = 1 << 30;
     bool was = false;
+    bool snap = false;                                  // start at the gains asked for, without gliding to them
 
     void prepare(float sr, int sound)
     {
@@ -165,6 +187,53 @@ void Engine::prepare(double sampleRate)
 }
 
 void Engine::setParam(int i, float v) { if (i >= 0 && i < NPARAM && std::isfinite(v)) knob[(size_t)i] = v; }
+
+// ---------------------------------------------------------------- for the screen ---
+void Engine::silence()
+{
+    for (int s = 0; s < NSOUND; s++) {
+        Chain& c = *chains[(size_t)s];
+        voices[(size_t)s].prepare(sr, s);
+        c.reset();
+        c.jitter.x = 0x9E3779B9u + (uint32_t)s;
+        c.lfo = 0; c.random = 0; c.since = 1 << 30; c.quiet = 1 << 30; c.was = false; c.snap = true;
+        held[(size_t)s] = {};
+    }
+    hits.clear(); manual.clear();
+    probeTone = nullptr; probeLeft = 0;
+}
+
+void Engine::watch(int sound, std::vector<float>* lfoTrace) { watched = sound; trace = lfoTrace; }
+void Engine::probe(const float* tone, size_t n) { probeTone = tone; probeLeft = n; }
+
+void Engine::toneCurve(const float* p, float sampleRate, double since, const float* hz, int n, float* out)
+{
+    const int ft = (int)std::lround(p[P_FTYPE]);
+    float g = 0, k = 1;
+    if (ft != FLT_OFF) {
+        const float f0 = std::min(std::max(cutoffHz(p, since, sampleRate), 10.0f), 0.45f * sampleRate);
+        g = std::tan(kPi * f0 / sampleRate);
+        k = 1.0f / resonance(p[P_RES]);
+    }
+    Biquad eq[3];
+    const bool eqOn = designEq(eq, p, sampleRate);
+    for (int i = 0; i < n; i++) {
+        float gain = 1;
+        if (ft != FLT_OFF) {          // the state-variable filter's response, on the bent frequency scale it works on
+            const float w = std::tan(kPi * std::min(hz[i], 0.49f * sampleRate) / sampleRate) / g;
+            const float den = std::hypot(1.0f - w * w, k * w);
+            const float num = ft == FLT_LP ? 1.0f : ft == FLT_HP ? w * w : ft == FLT_BP ? k * w : std::fabs(1.0f - w * w);
+            gain = num / std::max(den, 1e-9f);
+        }
+        if (eqOn) {
+            const float a = 2 * kPi * hz[i] / sampleRate, c1 = std::cos(a), s1 = std::sin(a), c2 = std::cos(2 * a), s2 = std::sin(2 * a);
+            for (const Biquad& b : eq)
+                gain *= std::hypot(b.b0 + b.b1 * c1 + b.b2 * c2, b.b1 * s1 + b.b2 * s2)
+                      / std::max(std::hypot(1.0f + b.a1 * c1 + b.a2 * c2, b.a1 * s1 + b.a2 * s2), 1e-9f);
+        }
+        out[i] = 20.0f * std::log10(std::max(gain, 1e-5f));
+    }
+}
 
 // ---------------------------------------------------------------- patterns ---
 void Engine::setPatterns(const PatternSet& s)
@@ -485,7 +554,8 @@ void Engine::renderSlice(float* left, float* right, float* const* aux, int offse
         float* auxR = aux ? aux[2 * s + 1] : nullptr;
         if (auxL) std::fill(auxL + offset, auxL + offset + n, 0.0f);
         if (auxR) std::fill(auxR + offset, auxR + offset + n, 0.0f);
-        if (! v.active() && c.quiet > (int)(sr * 0.4f)) {
+        const bool seen = s == watched;
+        if (! seen && ! v.active() && c.quiet > (int)(sr * 0.4f)) {
             if (c.was) { c.reset(); c.was = false; }
             c.since = std::min(c.since + n, 1L << 30);
             continue;
@@ -515,7 +585,8 @@ void Engine::renderSlice(float* left, float* right, float* const* aux, int offse
             c.lfo += hz * n / sr;
             if (sync && running && p[P_LRETRIG] < 0.5f) c.lfo = songAt / (beats[sync] * 4.0);
             if (std::floor(c.lfo) != std::floor(was)) c.random = c.jitter.next();
-            if (dest != LD_OFF && p[P_LDEPTH] > 0.001f) {
+            const bool moves = dest != LD_OFF && p[P_LDEPTH] > 0.001f;
+            if (moves || (seen && trace != nullptr)) {
                 double x = c.lfo + p[P_LPHASE];
                 x -= std::floor(x);
                 const float t = (float)x;
@@ -529,7 +600,9 @@ void Engine::renderSlice(float* left, float* right, float* const* aux, int offse
                 }
                 const float fade = p[P_LFADE] * 2.0f * sr;
                 const float d = p[P_LDEPTH] * (fade > 1 ? std::min(1.0f, (float)c.since / fade) : 1.0f);
-                if (dest == LD_PITCH) pitchMul = std::exp2(w * d * d);
+                if (seen && trace != nullptr) trace->push_back(w * d);
+                if (! moves) {}
+                else if (dest == LD_PITCH) pitchMul = std::exp2(w * d * d);
                 else if (dest == LD_CUTOFF) p[P_CUT] = clamp01(p[P_CUT] + w * d * 0.4f);
                 else if (dest == LD_LEVEL) levelMul = 1.0f - d * (0.5f - 0.5f * w);
                 else if (dest == LD_PAN) p[P_PAN] = clamp01(p[P_PAN] + w * d * 0.5f);
@@ -539,7 +612,9 @@ void Engine::renderSlice(float* left, float* right, float* const* aux, int offse
         }
 
         float buf[kSlice], sub[kSlice], wet[kSlice];
-        v.render(buf, sub, n, p, pitchMul, samples[(size_t)s].get());
+        if (seen && probeTone != nullptr) {
+            for (int i = 0; i < n; i++) { buf[i] = probeLeft ? (probeLeft--, *probeTone++) : 0.0f; sub[i] = 0; }
+        } else v.render(buf, sub, n, p, pitchMul, samples[(size_t)s].get());
 
         // the drive: warm and fold here; the BX channel and the RAT in ACID-1's own code
         const int mode = (int)std::lround(p[P_DRVTYPE]);
@@ -602,11 +677,7 @@ void Engine::renderSlice(float* left, float* right, float* const* aux, int offse
         // filter
         const int ft = (int)std::lround(p[P_FTYPE]);
         if (ft != FLT_OFF) {
-            float hz = 20.0f * std::pow(1000.0f, p[P_CUT]);
-            const float amount = (p[P_FENV] - 0.5f) * 2.0f;
-            if (std::fabs(amount) > 0.01f) hz *= std::exp2(amount * 6.0f * std::exp(-(float)c.since / (0.005f * std::pow(300.0f, p[P_FDEC]) * sr)));
-            hz *= std::exp2(p[P_FKEY] * (p[P_B0] - 0.5f) * 2.0f);
-            c.filter.set(hz, 0.6f * std::pow(25.0f, p[P_RES]), sr);
+            c.filter.set(cutoffHz(p, (double)c.since, sr), resonance(p[P_RES]), sr);
             for (int i = 0; i < n; i++) {
                 float lp, bp, hp;
                 c.filter.tick(buf[i], lp, bp, hp);
@@ -619,11 +690,7 @@ void Engine::renderSlice(float* left, float* right, float* const* aux, int offse
         const float eqNow[4] = { p[P_EQLO], p[P_EQMID], p[P_EQFRQ], p[P_EQHI] };
         if (eqNow[0] != c.eqWas[0] || eqNow[1] != c.eqWas[1] || eqNow[2] != c.eqWas[2] || eqNow[3] != c.eqWas[3]) {
             for (int i = 0; i < 4; i++) c.eqWas[i] = eqNow[i];
-            const float lo = (eqNow[0] - 0.5f) * 30.0f, mid = (eqNow[1] - 0.5f) * 30.0f, hi = (eqNow[3] - 0.5f) * 30.0f;
-            c.eqOn = std::fabs(lo) > 0.1f || std::fabs(mid) > 0.1f || std::fabs(hi) > 0.1f;
-            c.eq[0].design(0, 110.0f, lo, 0.7f, sr);
-            c.eq[1].design(1, 150.0f * std::pow(40.0f, eqNow[2]), mid, 0.9f, sr);
-            c.eq[2].design(2, 7000.0f, hi, 0.7f, sr);
+            c.eqOn = designEq(c.eq, p, sr);
         }
         if (c.eqOn) for (int i = 0; i < n; i++) buf[i] = c.eq[2].tick(c.eq[1].tick(c.eq[0].tick(buf[i])));
 
@@ -636,6 +703,7 @@ void Engine::renderSlice(float* left, float* right, float* const* aux, int offse
         const float hpa = 1.0f - std::exp(-2 * kPi * 350.0f / sr);
         const bool own = p[P_OUTBUS] >= 0.5f && auxL != nullptr && auxR != nullptr;
         float loudest = 0;
+        if (c.snap) { c.gl = gl; c.gr = gr; c.gd = gv; c.gv = gh; c.gw = gw; c.snap = false; }
         for (int i = 0; i < n; i++) {
             const float f = (float)(i + 1) / (float)n;
             const float x = buf[i];

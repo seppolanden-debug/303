@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
+#include "Preview.h"
 #include "Processor.h"
 #include <juce_gui_extra/juce_gui_extra.h>
 
@@ -42,7 +43,9 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     bool ready = false;
     int sentRevision = -1, sentPattern = -1, noteFor = 0;
-    std::array<float, drum::NPS + 1> waveFor {};
+    std::vector<float> waveFor;                 // what the screen's picture was last made from
+    juce::uint32 waveAt = 0;
+    std::unique_ptr<drum::Preview> preview;     // an engine of its own that only draws
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DrumEditor)
 };

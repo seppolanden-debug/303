@@ -25,7 +25,7 @@ endif()
 
 # the engine: the drums, and ACID-1's own circuits from core/fx.c (taken in by src/Analog.c, which leaves core/ as it is)
 set(CORE ${CMAKE_CURRENT_SOURCE_DIR}/../core)
-add_library(drum1engine STATIC src/Analog.c src/Voice.cpp src/Engine.cpp src/Params.cpp)
+add_library(drum1engine STATIC src/Analog.c src/Voice.cpp src/Engine.cpp src/Params.cpp src/Preview.cpp)
 target_include_directories(drum1engine PUBLIC ${CORE} src)
 target_compile_definitions(drum1engine PUBLIC FX_DL_N=262144 FX_RV_PRE=8192 FX_RV_AP=3200 FX_RV_N=40000)
 if(NOT MSVC)

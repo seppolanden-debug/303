@@ -45,6 +45,7 @@ public:
     std::atomic<int> kit { 0 };
     std::atomic<int> view { 0 };                   // 0 desk, 1 grid, 2 sound, 3 master
     std::atomic<int> selected { 0 };               // the sound the panel is on
+    std::atomic<double> tempo { 128.0 };           // the host's, for the screen's synced LFO
 
     static constexpr double kMaxSampleSeconds = 10.0;
 

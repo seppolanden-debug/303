@@ -83,6 +83,13 @@ public:
     void snapshot(Snapshot&);
     std::vector<NoteEvent> render(int bars) const;      // the current pattern (or chain) as notes
 
+    // for the panel's screen (Preview.cpp), which runs an engine of its own, out of earshot
+    void silence();                                     // every tail, LFO and noise back to the start
+    void watch(int sound, std::vector<float>* lfoTrace);  // write down that sound's LFO (-1..1 by depth), even while it goes nowhere
+    void probe(const float* tone, size_t n);            // the watched sound's drive, filter and so on get this instead of its drum
+    // what the filter and the EQ do at each of n frequencies, in dB. p: the sound's knobs; since: samples after the hit
+    static void toneCurve(const float* p, float sampleRate, double since, const float* hz, int n, float* db);
+
 private:
     struct Hit { int offset; int sound; float vel; int semis; Lock lock[NLOCK]; };
     struct Chain;
@@ -115,6 +122,11 @@ private:
     int cur = 0, queued = -1, chainPos = 0;
     int lastPatternKnob = 1;
     double stepsPerSample = 0;
+
+    int watched = -1;
+    std::vector<float>* trace = nullptr;
+    const float* probeTone = nullptr;
+    size_t probeLeft = 0;
 
     std::vector<Hit> hits, manual;
 };

@@ -210,43 +210,45 @@ void DrumEditor::sendPatterns()
                                                                  { "rows", rows }, { "has", has } }));
 }
 
-// the selected sound's own oscillators, one hit, for the picture on its page (no drive or filter)
+// the selected sound's next hit, through everything it goes through, for the screen on its page
 void DrumEditor::sendWave()
 {
     const int s = processor.selected.load();
-    std::array<float, NPS + 1> now {};
-    now[0] = (float)(s + 1);
-    float p[NPS];
-    for (int i = 0; i < NPS; i++) p[i] = now[(size_t)i + 1] = processor.value(sp(s, i));
+    std::vector<float> now((size_t)NPARAM + 2);
+    for (int i = 0; i < NPARAM; i++) now[(size_t)i] = processor.value(i);
+    // only what changes the picture: this sound's knobs, and "Effects on"
+    std::vector<float> key { (float)s, now[(size_t)gp(G_FXON)], (float)processor.tempo.load() };
+    for (int i = 0; i < NPS; i++) key.push_back(now[(size_t)sp(s, i)]);
+    if (key == waveFor) return;
+    const auto time = juce::Time::getMillisecondCounter();
+    if (time - waveAt < 60u) return;            // a knob being turned: a dozen pictures a second is plenty
+    waveFor = key;
+    waveAt = time;
+
     std::shared_ptr<const Sample> sample;
     processor.withEngine([&](Engine& e) { sample = e.sample(s); });
-    if (now == waveFor) return;
-    waveFor = now;
+    if (preview == nullptr) preview = std::make_unique<Preview>();
+    auto picture = std::make_unique<Picture>();
+    preview->compute(now.data(), s, sample, processor.tempo.load(), *picture);
 
-    constexpr int rate = 24000, block = 64;
-    Voice voice;
-    voice.prepare((float)rate, s);
-    voice.trigger(100, 0);
-    std::vector<float> all;
-    float out[block], sub[block];
-    while ((int)all.size() < rate * 4 && voice.active()) {
-        voice.render(out, sub, block, p, 1.0f, sample.get());
-        for (int i = 0; i < block; i++) all.push_back(out[i] + sub[i]);
-    }
-    size_t end = all.size();
-    float top = 0.001f;
-    for (float x : all) top = juce::jmax(top, std::fabs(x));
-    while (end > 1 && std::fabs(all[end - 1]) < 0.02f * top) end--;
-    constexpr int columns = 248;
-    juce::Array<juce::var> lo, hi;
-    for (int c = 0; c < columns; c++) {
-        const size_t a = end * (size_t)c / columns, b = juce::jmax(a + 1, end * (size_t)(c + 1) / columns);
-        float mn = 0, mx = 0;
-        for (size_t i = a; i < b && i < all.size(); i++) { mn = juce::jmin(mn, all[i]); mx = juce::jmax(mx, all[i]); }
-        lo.add(juce::roundToInt(mn / top * 1000.0f));
-        hi.add(juce::roundToInt(mx / top * 1000.0f));
-    }
-    if (web) web->emitEventIfBrowserIsVisible("wave", object({ { "s", s }, { "lo", lo }, { "hi", hi }, { "ms", juce::roundToInt(end * 1000.0 / rate) } }));
+    auto list = [](const float* v, int n, float scale) {
+        juce::Array<juce::var> a;
+        a.ensureStorageAllocated(n);
+        for (int i = 0; i < n; i++) a.add(juce::roundToInt(juce::jlimit(-10000.0f, 10000.0f, v[i] * scale)));
+        return juce::var(a);
+    };
+    const auto& pic = *picture;
+    constexpr int c = Picture::kColumns, n = Picture::kBands;
+    if (web) web->emitEventIfBrowserIsVisible("wave", object({
+        { "s", s }, { "ms", juce::roundToInt(pic.hit * 1000.0f) }, { "win", juce::roundToInt(pic.window * 1000.0f) },
+        { "lo", list(pic.lo, c, 1000) }, { "hi", list(pic.hi, c, 1000) },
+        { "llo", list(pic.llo, c, 1000) }, { "lhi", list(pic.lhi, c, 1000) }, { "rlo", list(pic.rlo, c, 1000) }, { "rhi", list(pic.rhi, c, 1000) },
+        { "lfo", list(pic.lfo, c, 1000) }, { "lfoHz", pic.lfoHz },
+        { "longLo", list(pic.longLo, c, 1000) }, { "longHi", list(pic.longHi, c, 1000) }, { "longLfo", list(pic.longLfo, c, 1000) },
+        { "in", list(pic.shapeIn, Picture::kShape, 1000) }, { "out", list(pic.shapeOut, Picture::kShape, 1000) },
+        { "raw", list(pic.raw, n, 10) }, { "done", list(pic.done, n, 10) }, { "curve", list(pic.curve, n, 10) },
+        { "start", pic.hasStart ? list(pic.start, n, 10) : juce::var() },
+        { "low", pic.hasSweep ? list(pic.low, n, 10) : juce::var() }, { "high", pic.hasSweep ? list(pic.high, n, 10) : juce::var() } }));
 }
 
 void DrumEditor::chooseSample(int sound)
@@ -261,7 +263,7 @@ void DrumEditor::chooseSample(int sound)
         const bool ok = safe->processor.loadSample(sound, file);
         safe->note.setText(ok ? juce::String() : "Could not read " + file.getFileName(), juce::dontSendNotification);
         safe->noteFor = 150;
-        safe->waveFor = {};
+        safe->waveFor.clear();
     });
 }
 
@@ -271,14 +273,14 @@ void DrumEditor::message(const juce::var& m)
     const auto index = [&] { return juce::jlimit(0, NPARAM - 1, (int)m["i"]); };
     const auto sound = [&] { return juce::jlimit(0, NSOUND - 1, (int)m["s"]); };
     const auto pattern = [&] { return juce::jlimit(0, NPAT - 1, (int)m["p"]); };
-    if (type == "ready") { sendInit(); ready = true; sentRevision = -1; waveFor = {}; }
+    if (type == "ready") { sendInit(); ready = true; sentRevision = -1; waveFor.clear(); }
     else if (type == "param") processor.setValue(index(), (float)(double)m["v"]);
     else if (type == "gesture") processor.gesture(index(), (bool)m["on"]);
-    else if (type == "view") { processor.view = juce::jlimit(0, 3, (int)m["v"]); processor.selected = sound(); waveFor = {}; }
+    else if (type == "view") { processor.view = juce::jlimit(0, 3, (int)m["v"]); processor.selected = sound(); waveFor.clear(); }
     else if (type == "kit") processor.applyKit((int)m["k"]);
     else if (type == "soundKit") processor.applySoundKit(sound(), (int)m["k"]);
     else if (type == "sample") chooseSample(sound());
-    else if (type == "sampleClear") { processor.clearSample(sound()); waveFor = {}; }
+    else if (type == "sampleClear") { processor.clearSample(sound()); waveFor.clear(); }
     else if (type == "pattern") {                               // a tap on a pattern: it, and no chain
         processor.withEngine([&](Engine& e) { e.setChain(nullptr, 0); e.selectPattern(pattern()); });
         processor.setValue(gp(G_PATTERN), (float)(pattern() + 1));

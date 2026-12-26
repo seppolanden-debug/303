@@ -87,6 +87,8 @@ void DrumProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 if (auto loop = position->getLoopPoints()) { host.looping = true; host.loopStart = loop->ppqStart; host.loopEnd = loop->ppqEnd; }
         }
 
+    tempo.store(host.bpm, std::memory_order_relaxed);
+
     events.clear();
     for (const auto meta : midi) {
         if (meta.numBytes != 3) continue;

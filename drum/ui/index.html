@@ -111,6 +111,10 @@ canvas { display: block; touch-action: none; }
 .meter .tr i { display: block; width: 0; height: 100%; }
 .meter .db { text-align: right; font-variant-numeric: tabular-nums; }
 .hint { font-size: 13px; color: var(--dim); font-weight: 600; }
+.screen { background: #000; border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+.screen .tabs { display: flex; gap: 4px; }
+.screen .tabs button { flex: 1; height: 24px; padding: 0; font-size: 13px; background: #101512; border-color: #2f4a37; border-radius: 6px; color: #8fae97; }
+.screen .tabs button.on { background: #2c7a1d; border-color: #2c7a1d; color: #fff; }
 </style>
 </head>
 <body>
@@ -131,6 +135,17 @@ let view = 0, sel = 0;                  // 0 desk 1 grid 2 sound 3 master; the s
 let brush = 'vel', lockP = null;        // lockP: the knob (its place among a sound's) the Lock brush sets
 let page = 0, pageHeld = 0;
 let chainDraft = null;
+let screen = 'wave';                    // what the sound page's screen shows: it follows the knob in hand
+const SCREENS = [['wave', 'Wave'], ['lfo', 'LFO'], ['tone', 'Filter + EQ'], ['shape', 'Drive + crush'], ['stereo', 'Left + right']];
+function follow(pid) {
+  const m = /^s\d_(.+)$/.exec(pid);
+  if (!m) return;
+  const t = m[1];
+  const to = /^(ftype|cut|res|fenv|fdec|fkey|eq)/.test(t) ? 'tone' : /^(drv|cpos|bits|rate|cmix|cjit)/.test(t) ? 'shape'
+    : /^(lwave|ldest|lsync|lretrig|lspeed|ldepth|lphase|lfade)$/.test(t) ? 'lfo' : /^(pan|width)$/.test(t) ? 'stereo'
+    : /^(b\d|level|source|start|reverse)$/.test(t) ? 'wave' : null;
+  if (to && to !== screen) { screen = to; redraw(); }
+}
 let scaleFactor = 1;
 const held = new Map();                 // parameter -> until when the plugin's value is ignored
 
@@ -202,7 +217,8 @@ function knob(pid, size, label) {
     if (BIPOLAR.includes(tail)) { const x = Math.round((v - 0.5) * 100); return (x > 0 ? '+' : '') + x; }
     return d.stepped ? String(Math.round(v)) : String(Math.round(norm(v) * 100));
   };
-  const touched = () => {                       // the Lock brush follows the knob last touched
+  const touched = () => {                       // the Lock brush and the screen follow the knob last touched
+    follow(pid);
     if (/^s\d_/.test(pid) && lockables(Math.floor(i / PER)).some(x => x[0] === i % PER)) { lockP = i % PER; redraw(); }
   };
   let drag = null, last = null;
@@ -232,7 +248,7 @@ function knob(pid, size, label) {
     setParam(i, val(i) - Math.sign(e.deltaY || e.deltaX) * (e.shiftKey ? 0.002 : 0.02) * (d.max - d.min), 'once'); }, { passive: false });
   el.addEventListener('keydown', e => {
     const k = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
-    if (k) { e.preventDefault(); wake(pid); setParam(i, val(i) + k * (e.shiftKey ? 0.002 : 0.02) * (d.max - d.min), 'once'); }
+    if (k) { e.preventDefault(); follow(pid); wake(pid); setParam(i, val(i) + k * (e.shiftKey ? 0.002 : 0.02) * (d.max - d.min), 'once'); }
   });
   widgets.push({ update() {
     const v = val(i), off = gate !== null && val(gate) === 0, key = off ? -v - 1 : v; if (key === last) return; last = key;
@@ -252,7 +268,7 @@ function cycle(pid, prefix = '', width) {
   const i = id[pid], d = P[i];
   const b = $('button', { 'data-id': pid, title: `${d.name}: click for the next, right-click for the one before` });
   if (width) b.style.width = width + 'px';
-  const step = k => setParam(i, (val(i) - d.min + k + d.choices.length) % d.choices.length + d.min, 'once');
+  const step = k => { follow(pid); setParam(i, (val(i) - d.min + k + d.choices.length) % d.choices.length + d.min, 'once'); };
   b.addEventListener('click', () => step(1));
   b.addEventListener('contextmenu', e => { e.preventDefault(); step(-1); });
   widgets.push({ update() { text(b, prefix + d.choices[val(i) - d.min]); } });
@@ -261,7 +277,7 @@ function cycle(pid, prefix = '', width) {
 function toggle(pid, label, attrs = {}) {
   const i = id[pid];
   const b = $('button', Object.assign({ 'data-id': pid }, attrs), label);
-  b.addEventListener('click', () => setParam(i, val(i) > 0.5 ? 0 : 1, 'once'));
+  b.addEventListener('click', () => { follow(pid); setParam(i, val(i) > 0.5 ? 0 : 1, 'once'); });
   widgets.push({ update() { const on = val(i) > 0.5; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } });
   return b;
 }
@@ -622,41 +638,132 @@ function grid() {
 }
 
 /* ------------------------------------------------------------ one sound --- */
-function waveScreen(w, h) {                      // the last hit, drawn
-  const c = $('canvas', { width: w * 2, height: h * 2, style: `width:${w}px;height:${h}px`, role: 'img', 'aria-label': 'The hit: its wave, and its pitch falling' });
+/* the sound page's screen: the next hit of this sound as it will come out, and what the knob in hand does to it */
+function waveScreen(w, h) {
+  const c = $('canvas', { width: w * 2, height: h * 2, style: `width:${w}px;height:${h}px`, role: 'img', 'aria-label': 'The hit, drawn' });
   const g = c.getContext('2d');
+  const G = '#7dff5a', FAINT = '#2f4a37', DIM = '#8fae97', Y = '#ffd23f', O = '#ff8a3d';
+  const tabs = SCREENS.map(([key, name]) => $('button', { 'data-screen': key, onclick: () => { screen = key; redraw(); } }, name));
   let last = null;
-  widgets.push({ update() {
-    if (!WAVE || WAVE.s !== sel) { if (last !== 0) { g.clearRect(0, 0, c.width, c.height); last = 0; } return; }
-    if (WAVE === last) return; last = WAVE;
-    g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, w, h);
-    const mid = h / 2, n = WAVE.lo.length;
-    g.fillStyle = '#2f4a37'; g.fillRect(0, mid, w, 1);
-    g.fillStyle = '#7dff5a';
+
+  const words = (t, x, y, colour = DIM, align = 'left') => { g.fillStyle = colour; g.textAlign = align; g.fillText(t, x, y); g.textAlign = 'left'; };
+  const line = (n, xy, colour, width = 2, dash = []) => {
+    g.strokeStyle = colour; g.lineWidth = width; g.setLineDash(dash); g.lineJoin = 'round'; g.beginPath();
+    for (let i = 0; i < n; i++) { const [x, y] = xy(i); i ? g.lineTo(x, y) : g.moveTo(x, y); }
+    g.stroke(); g.setLineDash([]);
+  };
+  const wave = (lo, hi, mid, half, colour) => {
+    const n = lo.length;
+    g.fillStyle = FAINT; g.fillRect(0, mid, w, 1);
+    g.fillStyle = colour;
     for (let i = 0; i < n; i++) {
-      const top = mid - WAVE.hi[i] / 1000 * (mid - 24), bottom = mid - WAVE.lo[i] / 1000 * (mid - 24);
+      const top = mid - clamp(hi[i] / 1000, -1, 1) * half, bottom = mid - clamp(lo[i] / 1000, -1, 1) * half;
       g.fillRect(i * w / n, top, Math.max(1, w / n - 0.5), Math.max(1, bottom - top));
     }
-    g.font = '700 14px "Barlow SC", sans-serif'; g.textBaseline = 'top';
-    g.fillText('WAVE', 2, 2);
+  };
+  const P01 = suffix => V(sid(sel, suffix));
+  const choiceOf = suffix => P[id[sid(sel, suffix)]].choices[P01(suffix) - P[id[sid(sel, suffix)]].min];
+  /* where the drum ends, when the picture goes on past it for a slow LFO */
+  const drumEnd = () => {
+    if (WAVE.win <= WAVE.ms * 1.05) return;
+    const x = w * WAVE.ms / WAVE.win;
+    line(2, i => [x, i ? h - 2 : 18], DIM, 1, [2, 4]);
+    words('drum ends', x + 4, 20);
+  };
+  const lfoLine = (values, mid, half, width) => {
+    const n = values.length, off = P01('ldest') === 0;
+    line(n, i => [(i + 0.5) * w / n, mid - values[i] / 1000 * half], off ? '#7a6a2a' : Y, width, off ? [3, 4] : []);
+  };
+  const hzText = f => f >= 10 ? `${Math.round(f)} Hz` : `${f.toFixed(f >= 1 ? 1 : 2)} Hz`;
+
+  function drawWave() {
+    wave(WAVE.lo, WAVE.hi, h / 2, h / 2 - 20, G);
     let caption = `${WAVE.ms} ms`;
-    const tune = V(sid(sel, 'b0')), c2 = V(sid(sel, 'b2')), d2 = V(sid(sel, 'b3')), e2 = V(sid(sel, 'b4'));
-    let f = null;
-    if (V(sid(sel, 'source')) === 0 && sel < 3) {
+    const tune = P01('b0'), c2 = P01('b2'), d2 = P01('b3'), e2 = P01('b4');
+    if (P01('source') === 0 && sel < 3) {
       const f0 = sel === 0 ? 30 * 2 ** (tune * 1.5) : sel === 1 ? 130 * 2 ** (tune * 1.2) : 70 * 2 ** (tune * 2);
       const depth = sel === 0 ? 0.3 * c2 + 6.7 * c2 * c2 : sel === 1 ? 1.4 * e2 : 1.8 * c2 * c2 + 0.2 * c2;
       const tau = sel === 0 ? 0.006 * 2 ** (d2 * 4) : sel === 1 ? 0.008 : 0.02 * 2 ** (d2 * 3.6);
-      f = t => f0 * (1 + depth * Math.exp(-t / tau));
+      const n = WAVE.lfo.length, onPitch = P01('ldest') === 1;
+      const bend = t => { if (!onPitch) return 1; const v = WAVE.lfo[clamp(Math.floor(t / (WAVE.ms / 1000) * n), 0, n - 1)] / 1000;
+                          return 2 ** (Math.sign(v) * v * v); };                                // the engine bends by w times depth squared
+      const f = t => f0 * (1 + depth * Math.exp(-t / tau)) * bend(t);
       caption = `${Math.round(f0)} Hz, ${caption}`;
-      const top = f(0);
-      g.strokeStyle = '#ffd23f'; g.lineWidth = 2; g.setLineDash([6, 5]); g.beginPath();
-      for (let x = 0; x <= w; x += 2) { const y = h - 8 - (Math.log2(f(x / w * WAVE.ms / 1000) / f0) / Math.max(1, Math.log2(top / f0))) * (h - 34); x ? g.lineTo(x, y) : g.moveTo(x, y); }
-      g.stroke(); g.setLineDash([]);
-      g.fillStyle = '#ffd23f'; g.fillText('PITCH SWEEP', 56, 2);
+      const top = Math.max(1, Math.log2(f(0) / f0));
+      line(Math.floor(w / 2) + 1, i => { const x = i * 2; return [x, h - 12 - Math.log2(f(x / w * WAVE.ms / 1000) / f0) / top * (h - 44)]; }, Y, 2, [6, 5]);
+      words('pitch', 0, h - 16, Y);
     }
-    g.fillStyle = '#8fae97'; g.textAlign = 'right'; g.fillText(caption, w - 2, 2); g.textAlign = 'left';
+    if (P01('ldest') !== 0 && P01('ldepth') > 0) { lfoLine(WAVE.lfo, h / 2, h / 2 - 26, 1.5); words(`LFO \u2192 ${choiceOf('ldest')}`, 56, h - 16, Y); }
+    words(P01('mute') > 0.5 ? 'muted' : 'THE HIT, AS IT COMES OUT', 0, 0, G);
+    words(caption, w, 0, DIM, 'right');
+  }
+  function drawLfo() {
+    const mid = h / 2, half = h / 2 - 34;
+    wave(WAVE.longLo, WAVE.longHi, mid, half, '#2f7a24');
+    lfoLine(WAVE.longLfo, mid, half + 8, 3);
+    drumEnd();
+    const dest = choiceOf('ldest'), turns = WAVE.lfoHz * WAVE.ms / 1000;
+    words(P01('ldest') === 0 ? 'LFO IS OFF: PICK WHAT IT MOVES WITH "TO"' : `LFO \u2192 ${dest.toUpperCase()}`, 0, 0, Y);
+    words(`${choiceOf('lwave')}, ${hzText(WAVE.lfoHz)}`, w, 0, DIM, 'right');
+    const note = P01('ldepth') <= 0 ? 'Depth is 0, so it does nothing.'
+      : turns < 0.25 ? `The drum is over in ${turns.toFixed(2)} of a turn: raise Speed to hear it move.`
+      : `${turns < 10 ? turns.toFixed(1) : Math.round(turns)} turns while the drum sounds.`;
+    words(note, 0, h - 16, DIM);
+    if (P01('lretrig') < 0.5) words('starts anywhere: restart is off', w, h - 16, DIM, 'right');
+  }
+  function drawTone() {
+    const n = WAVE.done.length, X = i => i * w / (n - 1);
+    const Yp = v => h - 18 - clamp((v / 10 + 60) / 72, 0, 1) * (h - 40);                 // the spectrum: +12 to -60 dB
+    const Yc = v => (h - 2) / 2 - clamp(v / 10, -30, 24) / 30 * (h / 2 - 24);            // the curve: 0 in the middle
+    const area = (data, colour) => { g.fillStyle = colour; g.beginPath(); g.moveTo(0, h - 18);
+      data.forEach((v, i) => g.lineTo(X(i), Yp(v))); g.lineTo(w, h - 18); g.closePath(); g.fill(); };
+    area(WAVE.done, '#1f5c18');
+    line(n, i => [X(i), Yp(WAVE.raw[i])], '#5f7a66', 1.5);
+    line(2, i => [i * w, Yc(0)], FAINT, 1, [2, 4]);
+    for (const [hz, name] of [[100, '100'], [1000, '1k'], [10000, '10k']]) {
+      const x = w * Math.log(hz / 30) / Math.log(600);
+      line(2, i => [x, i ? h - 18 : 18], FAINT, 1, [2, 4]); words(name, x, h - 16, DIM, 'center');
+    }
+    if (WAVE.low) { line(n, i => [X(i), Yc(WAVE.low[i])], '#9a8a3a', 1.5); line(n, i => [X(i), Yc(WAVE.high[i])], '#9a8a3a', 1.5); }
+    if (WAVE.start) line(n, i => [X(i), Yc(WAVE.start[i])], O, 2, [6, 4]);
+    line(n, i => [X(i), Yc(WAVE.curve[i])], Y, 3);
+    words('FILTER AND EQ', 0, 0, Y);
+    words(`Type: ${choiceOf('ftype')}`, w, 0, DIM, 'right');
+    words('grey: bare drum. green: now.', 0, 16, DIM);
+    if (WAVE.start) words('orange: as the hit starts', w, 16, O, 'right');
+    if (WAVE.low) words('faint: LFO sweep', w, WAVE.start ? 32 : 16, '#c9b650', 'right');
+  }
+  function drawShape() {
+    const n = WAVE.out.length, mid = h / 2, half = h / 2 - 26;
+    line(2, i => [i * w, mid], FAINT, 1);
+    line(n, i => [i * w / (n - 1), mid - WAVE.in[i] / 1000 * half], '#5f7a66', 2, [5, 4]);
+    line(n, i => [i * w / (n - 1), mid - clamp(WAVE.out[i] / 1000, -1.15, 1.15) * half], G, 2.5);
+    const off = V('fxon') < 0.5;
+    words(off ? 'EFFECTS ARE OFF' : 'DRIVE AND CRUSH, ON A PLAIN TONE', 0, 0, G);
+    words(`Drive: ${choiceOf('drvtype')}`, w, 0, DIM, 'right');
+    words('dashed: what goes in. green: what comes out.', 0, h - 16, DIM);
+  }
+  function drawStereo() {
+    const quarter = (h - 36) / 4;
+    wave(WAVE.llo, WAVE.lhi, 18 + quarter, quarter, G);
+    wave(WAVE.rlo, WAVE.rhi, 18 + quarter * 3, quarter, '#4fd9ff');
+    words('L', 0, 18, G); words('R', 0, 18 + quarter * 2, '#4fd9ff');
+    words('LEFT AND RIGHT', 0, 0, G);
+    words(`${WAVE.ms} ms`, w, 0, DIM, 'right');
+    words('Delay and reverb are not drawn.', 0, h - 16, DIM);
+  }
+
+  widgets.push({ update() {
+    tabs.forEach(b => b.classList.toggle('on', b.dataset.screen === screen));
+    if (!WAVE || WAVE.s !== sel) { if (last !== 0) { g.clearRect(0, 0, c.width, c.height); last = 0; } return; }
+    const key = `${screen}|${V(sid(sel, 'ldest'))}|${V(sid(sel, 'lwave'))}|${V('fxon')}|${V(sid(sel, 'mute'))}`;
+    if (last && last[0] === WAVE && last[1] === key) return; last = [WAVE, key];
+    g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, w, h);
+    g.font = '700 13px "Barlow SC", sans-serif'; g.textBaseline = 'top';
+    ({ wave: drawWave, lfo: drawLfo, tone: drawTone, shape: drawShape, stereo: drawStereo })[screen]();
+    c.dataset.drawn = screen;
   } });
-  return $('div', { style: 'background:#000;border-radius:10px;padding:10px 12px' }, c);
+  return $('div', { class: 'screen' }, $('div', { class: 'tabs', role: 'group', 'aria-label': 'What the screen shows' }, tabs), c);
 }
 function module(title, picks, knobs) {
   return $('section', { class: 'mod panel' }, $('h2', {}, title), picks.length ? $('div', { class: 'picks' }, picks) : null,
@@ -679,7 +786,7 @@ function soundPage() {
     ? [knob(sid(s, 'b0'), 66, 'Tune'), knob(sid(s, 'b1'), 66, 'Decay'), knob(sid(s, 'start'), 66, 'Start'), knob(sid(s, 'b7'), 66, 'Tone'),
        $('div', { style: 'grid-column:1/-1' }, toggle(sid(s, 'reverse'), 'Reverse'))]
     : body.map((n, k) => knob(sid(s, 'b' + k), 66, n));
-  const top = $('div', { class: 'row', style: 'height:274px;align-items:stretch;gap:10px' }, waveScreen(496, 254),
+  const top = $('div', { class: 'row', style: 'height:274px;align-items:stretch;gap:10px' }, waveScreen(496, 228),
     $('section', { class: 'panel grow', style: 'border-top:4px solid var(--hi);padding:6px 10px;display:flex;flex-direction:column;gap:8px' },
       $('div', { class: 'row' }, $('h2', { style: 'margin:0;font-size:20px;color:var(--hi2)' }, 'Body'), $('div', { class: 'grow' }),
         cycle(sid(s, 'source'), 'Source: ', 140), $('button', { 'data-act': 'sample', onclick: () => send({ t: 'sample', s }) }, 'Load sample\u2026'),
