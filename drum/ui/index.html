@@ -115,10 +115,43 @@ canvas { display: block; touch-action: none; }
 .screen .tabs { display: flex; gap: 4px; }
 .screen .tabs button { flex: 1; height: 24px; padding: 0; font-size: 13px; background: #101512; border-color: #2f4a37; border-radius: 6px; color: #8fae97; }
 .screen .tabs button.on { background: #2c7a1d; border-color: #2c7a1d; color: #fff; }
+
+/* pictures behind the panel: they lie under everything, and the panels let them show through */
+#wall { position: absolute; inset: 0; overflow: hidden; background: #000; pointer-events: none; }
+#wall img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .6s; }
+#wall img.show { opacity: 1; }
+#wall.whole img { object-fit: contain; }
+#app > :not(#wall) { position: relative; z-index: 1; }
+.roll, .path { --halo: #000; }
+.desk { --halo: #fff; }
+#app.walled .panel, #app.walled .strip { background: color-mix(in srgb, var(--panel) var(--solid), transparent); }
+#app.walled button:not(.on):not(.hitpad), #app.walled select { background-color: color-mix(in srgb, var(--btn) var(--firm), transparent);
+                                                            text-shadow: 0 0 3px var(--halo), 0 0 3px var(--halo), 0 0 6px var(--halo); }
+#app.walled .cell { background: color-mix(in srgb, var(--cell) var(--solid), transparent); }
+#app.walled .screen { background: color-mix(in srgb, #000 82%, transparent); }
+#app.walled .gridrow .lab.sel { background: #2c1512; }
+#app.walled .nm, #app.walled .vl, #app.walled .mod h2, #app.walled .panel h2, #app.walled .hint, #app.walled .label,
+#app.walled .meter, #app.walled .cell .num { text-shadow: 0 0 3px var(--halo), 0 0 3px var(--halo), 0 0 6px var(--halo); }
+#app.walled .vl, #app.walled .hint, #app.walled .label, #app.walled .cell .num { color: var(--ink); }
+#app.walled .title { text-shadow: 0 0 4px var(--halo), 0 0 4px var(--halo); }
+#app > #picmenu { position: absolute; z-index: 5; top: 54px; width: 340px; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px;
+                  background: var(--panel); border: 1px solid var(--edge); box-shadow: 0 10px 30px #0009; }
+#picmenu .line { display: flex; align-items: center; gap: 8px; }
+#picmenu .line > button { flex: 1; }
+#picmenu .line > span { width: 96px; font-size: 14px; font-weight: 700; }
+#picmenu .line > select, #picmenu .line > input { flex: 1; min-width: 0; }
+#picmenu input[type=range] { accent-color: var(--hi); }
+#picmenu p { margin: 0; font-size: 14px; font-weight: 600; color: var(--dim); line-height: 1.35; }
+#dropnote { position: fixed; inset: 8px; z-index: 9; display: none; align-items: center; justify-content: center; border: 3px dashed #fff;
+            border-radius: 14px; background: #000b; color: #fff; font-size: 24px; font-weight: 700; pointer-events: none; }
+#dropnote.show { display: flex; }
 </style>
 </head>
 <body>
 <div id="app" class="desk"></div>
+<div id="dropnote">Drop pictures or a folder</div>
+<input id="picfiles" type="file" accept="image/*" multiple hidden>
+<input id="picfolder" type="file" webkitdirectory multiple hidden>
 
 <script>
 'use strict';
@@ -519,7 +552,9 @@ function header() {
     toggle('run', 'Pattern on', { title: 'The pattern plays with the song' }),
     momentary('fill', 'Fill', 'Hold: the steps marked "fill" play'),
     toggle('fxon', 'Effects on', { title: 'Off: the drums alone, to compare' }),
-    $('div', { class: 'grow' }), tabs);
+    $('div', { class: 'grow' }),
+    $('button', { 'data-act': 'pictures', class: menuOpen ? 'on' : '', title: 'Pictures behind the panel', onclick: () => { menuOpen = !menuOpen; build(); } }, 'Pictures'),
+    tabs);
 }
 
 function meters() {
@@ -822,6 +857,169 @@ function masterPage() {
         $('div', {}, 'Delay and reverb are shared: each sound\u2019s page sets how much it sends.')))];
 }
 
+/* ------------------------------------------------------------ pictures behind the panel --- */
+let PICS = [], MOST = 300;
+const LOOK = { on: true, every: 's10', fit: 'fill', show: 60 };          // every: 'off', 's' and seconds, or 'b' and bars
+const EVERY = [['off', 'Stay on one'], ['s2', '2 seconds'], ['s5', '5 seconds'], ['s10', '10 seconds'], ['s30', '30 seconds'], ['s60', '1 minute'],
+               ['s300', '5 minutes'], ['b1', '1 bar'], ['b2', '2 bars'], ['b4', '4 bars'], ['b8', '8 bars'], ['b16', '16 bars']];
+let menuOpen = false, picNote = '', picBusy = false, shown = -1, changedAt = 0, barGroup = null, loading = 0, wanted = -1;
+const wall = $('div', { id: 'wall' });
+const layers = [$('img', { alt: '' }), $('img', { alt: '' })];
+wall.append(...layers);
+let front = 0;
+const walled = () => LOOK.on && PICS.length > 0;
+
+function showPicture(n) {                               // fades from the one on to number n
+  if (!PICS.length) return;
+  shown = ((n % PICS.length) + PICS.length) % PICS.length;
+  changedAt = performance.now();
+  const next = layers[1 - front], ticket = ++loading;
+  const url = 'pic/' + PICS[shown];
+  const swap = () => {
+    if (ticket !== loading) return;
+    next.classList.add('show'); layers[front].classList.remove('show'); front = 1 - front;
+  };
+  if (next.getAttribute('src') === url && next.complete) { swap(); return; }
+  next.onload = swap;
+  next.src = url;
+}
+function dress() {
+  app.classList.toggle('walled', walled());
+  const solid = 100 - Math.round(LOOK.show * 0.82);
+  app.style.setProperty('--solid', `${solid}%`);
+  app.style.setProperty('--firm', `${Math.max(solid, 45)}%`);         // buttons stay firmer: their words must be readable
+  wall.style.display = walled() ? '' : 'none';
+  wall.classList.toggle('whole', LOOK.fit === 'fit');
+}
+/* seconds run on their own clock; bars follow the song or Play, and change on the downbeat */
+setInterval(() => {
+  if (!walled() || PICS.length < 2 || LOOK.every[0] !== 's') return;
+  if (performance.now() - changedAt >= +LOOK.every.slice(1) * 1000 - 50) showPicture(shown + 1);
+}, 100);
+function followBars() {
+  if (!walled() || LOOK.every[0] !== 'b' || S.step < 0) { barGroup = null; return; }
+  const group = Math.floor(S.step / (16 * +LOOK.every.slice(1)));
+  if (barGroup !== null && group !== barGroup) showPicture(shown + 1);
+  barGroup = group;
+}
+function setLook(key, value) {
+  LOOK[key] = value;
+  send({ t: 'look', look: { ...LOOK } });
+  if (key === 'every') { changedAt = performance.now(); barGroup = null; }
+  if (key === 'on') { build(); return; }
+  dress();
+}
+const picLine = () => picNote || (PICS.length ? `${PICS.length} ${PICS.length === 1 ? 'picture' : 'pictures'}. Drop more anywhere on this window.`
+                                               : 'Drop pictures or a folder anywhere on this window, or add them here. They are copied and scaled to fit, never stretched.');
+function note(t) { picNote = t; const p = document.querySelector('#picmenu p'); if (p) p.textContent = picLine(); }
+
+function picMenu() {
+  const line = (...kids) => $('div', { class: 'line' }, kids);
+  const select = (key, options) => {
+    const e = $('select', { 'aria-label': key === 'every' ? 'Change every' : 'Picture fit', 'data-pic': key }, options.map(([v, n]) => $('option', { value: v }, n)));
+    e.value = LOOK[key];
+    e.addEventListener('change', () => { setLook(key, e.value); e.blur(); });
+    return e;
+  };
+  const range = $('input', { type: 'range', min: 0, max: 100, step: 1, 'aria-label': 'How much the pictures show through', 'data-pic': 'show' });
+  range.value = LOOK.show;
+  range.addEventListener('input', () => setLook('show', +range.value));
+  let sure = 0;
+  const remove = $('button', { 'data-pic': 'clear', onclick: () => {
+    if (performance.now() > sure) { sure = performance.now() + 3000; remove.textContent = 'Sure?'; setTimeout(() => remove.textContent = 'Remove all', 3000); return; }
+    sure = 0; remove.textContent = 'Remove all'; send({ t: 'picClear' });
+  } }, 'Remove all');
+  remove.disabled = !PICS.length;
+  return $('div', { id: 'picmenu', class: 'panel', role: 'group', 'aria-label': 'Pictures' },
+    line($('button', { 'data-pic': 'files', onclick: () => document.getElementById('picfiles').click() }, 'Add pictures\u2026'),
+         $('button', { 'data-pic': 'folder', onclick: () => document.getElementById('picfolder').click() }, 'Add folder\u2026')),
+    line($('span', {}, 'Change every'), select('every', EVERY)),
+    line($('span', {}, 'Fit'), select('fit', [['fill', 'Fill the window'], ['fit', 'Show the whole picture']])),
+    line($('span', {}, 'Show through'), range),
+    line($('button', { 'data-pic': 'on', class: LOOK.on ? 'on' : '', onclick: () => setLook('on', !LOOK.on) }, LOOK.on ? 'Pictures on' : 'Pictures off'),
+         $('button', { 'data-pic': 'next', onclick: () => showPicture(shown + 1) }, 'Next'), remove),
+    $('p', {}, picLine()));
+}
+
+/* taking pictures in: each is read here, scaled to just cover the window at 1.5 times its size, and handed to the plugin */
+const isPicture = f => /^image\//.test(f.type) || /\.(jpe?g|png|gif|bmp|webp|avif)$/i.test(f.name);
+async function scaled(file) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, Math.max(1920 / bmp.width, 1230 / bmp.height), 2560 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+  const g = c.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
+  return c.toDataURL('image/jpeg', 0.84).split(',')[1];
+}
+async function addPictures(files) {                     // [[file, its path]]
+  if (picBusy) return;
+  const all = files.filter(([f]) => isPicture(f)).sort((a, b) => a[1].localeCompare(b[1], undefined, { numeric: true }));
+  menuOpen = true;
+  if (!all.length) { picNote = 'No pictures there. JPEG, PNG, GIF, WebP and BMP work.'; build(); return; }
+  picBusy = true;
+  const room = Math.max(0, MOST - PICS.length);
+  const take = all.slice(0, room);
+  let bad = 0;
+  wanted = PICS.length;                                 // the first new one is shown when the list comes back
+  build();
+  for (let i = 0; i < take.length; i++) {
+    note(`Adding ${i + 1} of ${take.length}\u2026`);
+    try { send({ t: 'picAdd', data: await scaled(take[i][0]) }); } catch (e) { bad++; }
+    await new Promise(r => setTimeout(r, 0));            // the panel stays alive between them
+  }
+  picBusy = false;
+  picNote = bad ? `${bad} could not be read.` : all.length > room ? `The limit is ${MOST} pictures.` : '';
+  if (!LOOK.on) setLook('on', true);
+  send({ t: 'picEnd' });
+}
+/* a dropped folder is walked through, folders inside it too */
+async function walk(entry, out) {
+  if (out.length > 2000) return;
+  if (entry.isFile) {
+    const f = await new Promise(r => entry.file(r, () => r(null)));
+    if (f) out.push([f, entry.fullPath]);
+  } else if (entry.isDirectory) {
+    const reader = entry.createReader();
+    for (;;) {
+      const some = await new Promise(r => reader.readEntries(r, () => r([])));
+      if (!some.length) break;
+      for (const e of some) await walk(e, out);
+    }
+  }
+}
+const dropNote = document.getElementById('dropnote');
+const carriesFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+let leaving = 0;
+window.addEventListener('dragover', e => {
+  if (!carriesFiles(e)) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+  dropNote.classList.add('show');
+  clearTimeout(leaving); leaving = setTimeout(() => dropNote.classList.remove('show'), 200);     // dragover repeats while it hovers
+});
+window.addEventListener('drop', e => {
+  if (!carriesFiles(e)) return;
+  e.preventDefault();                                   // or the window would open the file in place of the panel
+  dropNote.classList.remove('show');
+  // both lists are only there while the drop is being handled
+  const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  const plain = [...e.dataTransfer.files].map(f => [f, f.name]);
+  (async () => {
+    const out = [];
+    for (const entry of entries) await walk(entry, out);
+    await addPictures(out.length ? out : plain);
+  })();
+});
+for (const [which, input] of [['files', document.getElementById('picfiles')], ['folder', document.getElementById('picfolder')]])
+  input.addEventListener('change', () => { const list = [...input.files].map(f => [f, f.webkitRelativePath || f.name]); input.value = ''; addPictures(list); });
+window.addEventListener('pointerdown', e => {           // a click elsewhere closes the menu
+  if (menuOpen && !picBusy && !e.target.closest('#picmenu, [data-act=pictures]')) { menuOpen = false; document.getElementById('picmenu')?.remove();
+    document.querySelector('[data-act=pictures]')?.classList.remove('on'); }
+}, true);
+
 /* ------------------------------------------------------------ putting it together --- */
 const app = document.getElementById('app');
 function build() {
@@ -829,7 +1027,12 @@ function build() {
   widgets = [];
   app.className = view === 0 ? 'desk' : view === 2 ? 'path' : 'roll';
   document.body.style.background = view === 0 ? '#b5b9bb' : view === 2 ? '#070908' : '#121315';
-  app.replaceChildren(header(), ...[desk, grid, soundPage, masterPage][view]());
+  app.replaceChildren(wall, header(), ...[desk, grid, soundPage, masterPage][view](), ...(menuOpen ? [picMenu()] : []));
+  if (menuOpen) {                                       // under its button
+    const b = app.querySelector('[data-act=pictures]'), m = document.getElementById('picmenu');
+    m.style.left = Math.min(b.offsetLeft, 1280 - 356) + 'px';
+  }
+  dress();
   redraw();
 }
 let drawing = false;
@@ -860,12 +1063,26 @@ if (backend) {
   });
   backend.addEventListener('pattern', m => { if (!INIT) return; PAT = m; redraw(); });
   backend.addEventListener('wave', m => { WAVE = m; redraw(); });
+  backend.addEventListener('pics', m => {
+    PICS = m.list || []; MOST = m.most || MOST;
+    if (m.look && typeof m.look === 'object') {
+      if (typeof m.look.on === 'boolean') LOOK.on = m.look.on;
+      if (EVERY.some(e => e[0] === m.look.every)) LOOK.every = m.look.every;
+      if (m.look.fit === 'fill' || m.look.fit === 'fit') LOOK.fit = m.look.fit;
+      if (Number.isFinite(m.look.show)) LOOK.show = clamp(m.look.show, 0, 100);
+    }
+    if (!PICS.length) { layers.forEach(l => { l.classList.remove('show'); l.removeAttribute('src'); }); shown = -1; }
+    else if (wanted >= 0 && wanted < PICS.length) showPicture(wanted);
+    else showPicture(Math.max(0, Math.min(shown, PICS.length - 1)));
+    wanted = -1;
+    if (S) build();
+  });
   backend.addEventListener('state', m => {
     if (!INIT) return;
     const now = performance.now(), first = !S;
     if (!first) for (const [i, until] of held) { if (now < until) m.v[i] = S.v[i]; else held.delete(i); }
     S = m;
-    if (first) { view = m.view; sel = m.selected; build(); } else redraw();
+    if (first) { view = m.view; sel = m.selected; build(); } else { redraw(); followBars(); }
   });
   send({ t: 'ready' });
 }

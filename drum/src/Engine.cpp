@@ -394,6 +394,7 @@ void Engine::sequence(int n, const HostInfo& host)
     const double bpm = host.bpm > 0 ? host.bpm : 128.0;
     stepsPerSample = bpm / 60.0 * 4.0 / sr;
     hostPlaying = host.playing;
+    songStep = host.playing && host.hasPosition ? host.ppq * 4.0 : -1;
     const bool onSong = host.playing && knob[(size_t)gp(G_RUN)] >= 0.5f;
     const bool own = ! host.playing && audition;
     if (! onSong && ! own) {
@@ -852,6 +853,7 @@ void Engine::snapshot(Snapshot& s)
     s.hostPlaying = hostPlaying;
     s.audition = audition;
     s.running = running;
+    s.step = running ? (long)std::floor(lastEnd) : hostPlaying && songStep >= 0 ? (long)std::floor(songStep) : -1;
     s.next = queued;
     s.cur = cur;
     long start = patternStart;

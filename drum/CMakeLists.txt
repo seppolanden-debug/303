@@ -53,7 +53,7 @@ set(FONTS ${CMAKE_CURRENT_SOURCE_DIR}/../assets/fonts)
 juce_add_binary_data(DRUM1Panel SOURCES ui/index.html
   ${FONTS}/BarlowSemiCondensed-Medium.ttf ${FONTS}/BarlowSemiCondensed-SemiBold.ttf ${FONTS}/BarlowSemiCondensed-Bold.ttf)
 
-target_sources(DRUM1 PRIVATE src/Processor.cpp src/Editor.cpp)
+target_sources(DRUM1 PRIVATE src/Processor.cpp src/Editor.cpp src/Pictures.cpp)
 target_compile_definitions(DRUM1 PUBLIC
   JUCE_WEB_BROWSER=1
   JUCE_USE_CURL=0

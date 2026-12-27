@@ -123,7 +123,14 @@ DrumEditor::DrumEditor(DrumProcessor& p) : AudioProcessorEditor(&p), processor(p
         .withWinWebView2Options(juce::WebBrowserComponent::Options::WinWebView2 {}
             .withUserDataFolder(juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("DRUM-1")))
         .withNativeIntegrationEnabled()
-        .withResourceProvider([](const juce::String& path) { return resource(path); })
+        .withResourceProvider([this](const juce::String& path) -> std::optional<juce::WebBrowserComponent::Resource> {
+            if (! path.startsWith("/pic/")) return resource(path);
+            const auto file = pictures.file(path.substring(5));
+            juce::MemoryBlock block;
+            if (file == juce::File {} || ! file.loadFileAsData(block)) return std::nullopt;
+            const auto* data = static_cast<const std::byte*>(block.getData());
+            return juce::WebBrowserComponent::Resource { std::vector<std::byte>(data, data + block.getSize()), "image/jpeg" };
+        })
         .withEventListener("ui", [this](const juce::var& v) { message(v); });
 
     if (juce::WebBrowserComponent::areOptionsSupported(options)) {
@@ -210,6 +217,13 @@ void DrumEditor::sendPatterns()
                                                                  { "rows", rows }, { "has", has } }));
 }
 
+void DrumEditor::sendPictures()
+{
+    juce::Array<juce::var> names;
+    for (const auto& n : pictures.list()) names.add(n);
+    if (web) web->emitEventIfBrowserIsVisible("pics", object({ { "list", names }, { "look", pictures.look() }, { "most", Pictures::kMost } }));
+}
+
 // the selected sound's next hit, through everything it goes through, for the screen on its page
 void DrumEditor::sendWave()
 {
@@ -273,7 +287,11 @@ void DrumEditor::message(const juce::var& m)
     const auto index = [&] { return juce::jlimit(0, NPARAM - 1, (int)m["i"]); };
     const auto sound = [&] { return juce::jlimit(0, NSOUND - 1, (int)m["s"]); };
     const auto pattern = [&] { return juce::jlimit(0, NPAT - 1, (int)m["p"]); };
-    if (type == "ready") { sendInit(); ready = true; sentRevision = -1; waveFor.clear(); }
+    if (type == "ready") { sendInit(); sendPictures(); ready = true; sentRevision = -1; waveFor.clear(); }
+    else if (type == "picAdd") pictures.add(m["data"].toString());      // one at a time, then "picEnd"
+    else if (type == "picEnd") sendPictures();
+    else if (type == "picClear") { pictures.clear(); sendPictures(); }
+    else if (type == "look") pictures.setLook(m["look"]);
     else if (type == "param") processor.setValue(index(), (float)(double)m["v"]);
     else if (type == "gesture") processor.gesture(index(), (bool)m["on"]);
     else if (type == "view") { processor.view = juce::jlimit(0, 3, (int)m["v"]); processor.selected = sound(); waveFor.clear(); }
@@ -351,7 +369,7 @@ void DrumEditor::timerCallback()
         samples.add(processor.sampleName(i));
     }
     web->emitEventIfBrowserIsVisible("state", object({ { "v", values }, { "playing", s.hostPlaying }, { "audition", s.audition },
-        { "running", s.running }, { "pos", pos }, { "cur", s.cur }, { "next", s.next }, { "chain", chain }, { "level", level },
+        { "running", s.running }, { "step", (int)s.step }, { "pos", pos }, { "cur", s.cur }, { "next", s.next }, { "chain", chain }, { "level", level },
         { "samples", samples }, { "gc", s.compDb }, { "gp", s.pumpDb }, { "out", s.out }, { "canUndo", canUndo },
         { "kit", processor.kit.load() }, { "view", processor.view.load() }, { "selected", processor.selected.load() } }));
 }

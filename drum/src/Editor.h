@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
+#include "Pictures.h"
 #include "Preview.h"
 #include "Processor.h"
 #include <juce_gui_extra/juce_gui_extra.h>
@@ -28,6 +29,7 @@ public:
     void resized() override;
     bool pageReady() const { return ready; }       // the panel has loaded and spoken
     void message(const juce::var&);                // what the panel says (the tests say it too)
+    Pictures pictures;                             // behind the panel
 
 private:
     void timerCallback() override;
@@ -35,6 +37,7 @@ private:
     void sendPatterns();
     void sendWave();
     void chooseSample(int sound);
+    void sendPictures();
 
     DrumProcessor& processor;
     juce::Label missing, note;

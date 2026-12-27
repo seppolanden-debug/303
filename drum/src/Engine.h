@@ -44,6 +44,7 @@ struct Snapshot {
     bool hostPlaying = false, audition = false, running = false;
     int cur = 0, next = -1;
     int pos[NSOUND] = {};                       // the step each row is on, -1 stopped
+    long step = -1;                             // where the song, or Play, is in 16ths; -1 stopped
     float level[NSOUND] = {};
     float compDb = 0, pumpDb = 0, out = 0;
 };
@@ -116,6 +117,7 @@ private:
 
     // the transport
     bool audition = false, hostPlaying = false, running = false;
+    double songStep = -1;                       // the host's place in 16ths, pattern on or off
     double auditionStep = 0, lastEnd = 0, blockStart = 0;
     long wrap = 0, runStart = 0, patternStart = 0, switchAt = 0;
     long loopLo = 0, loopHi = 0;

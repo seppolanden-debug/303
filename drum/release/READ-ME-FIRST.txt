@@ -1,4 +1,4 @@
-DRUM-1 drum machine, test build 2 (Windows, VST3)
+DRUM-1 drum machine, test build 3 (Windows, VST3)
 =================================================
 
 This is an early test build. It has passed automatic tests, but nobody has
@@ -23,6 +23,13 @@ USE
   Drive + crush, Left + right. It changes to match the knob you touch, or click
   a view's name. It draws your sound after its settings; delay, reverb and the
   Master screen are left out of the drawing.
+- PICTURES behind the panel: drop pictures or a folder onto the window, or press
+  "Pictures" at the top. They change every so many seconds or bars (bars follow
+  the song or Play). "Fill the window" trims the edges, "Show the whole picture"
+  leaves black bars; neither stretches. "Show through" sets how much you see.
+  JPEG, PNG, GIF (still), WebP and BMP work; iPhone HEIC photos do not.
+  DRUM-1 keeps smaller copies in %APPDATA%\DRUM-1\Pictures, the same ones for
+  every project. Your own files are not changed. "Remove all" deletes the copies.
 - STEPS: click to switch one on or off. Pick a colour (Velocity, Repeats,
   Nudge, When, Lock knob), then turn the mouse wheel on a step, or drag it up
   and down. Right-click puts that colour's value back.

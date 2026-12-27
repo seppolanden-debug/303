@@ -203,6 +203,50 @@ int main()
     }
    #endif
 
+    // the pictures behind the panel: only JPEGs, only our own files, and how they are shown is kept
+    {
+        const auto folder = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("drum1-test-pictures");
+        folder.deleteRecursively();
+        std::unique_ptr<juce::AudioProcessorEditor> editor(a.createEditor());
+        auto* panel = dynamic_cast<DrumEditor*>(editor.get());
+        panel->pictures.folder = folder;
+        juce::Image image(juce::Image::RGB, 64, 48, true);
+        juce::MemoryOutputStream jpeg;
+        CHECK(juce::JPEGImageFormat().writeImageToStream(image, jpeg), "cannot write a test picture");
+        const auto data = juce::Base64::toBase64(jpeg.getData(), jpeg.getDataSize());
+        panel->message(msg({ { "t", "picAdd" }, { "data", data } }));
+        panel->message(msg({ { "t", "picAdd" }, { "data", data } }));
+        panel->message(msg({ { "t", "picAdd" }, { "data", juce::Base64::toBase64("not a picture", 13) } }));
+        panel->message(msg({ { "t", "picEnd" } }));
+        const auto names = panel->pictures.list();
+        CHECK(names.size() == 2 && names[0] < names[1], "%d pictures kept", names.size());
+        CHECK(panel->pictures.file(names[0]).getSize() == (juce::int64)jpeg.getDataSize(), "the picture changed on the way");
+        CHECK(panel->pictures.file("../" + names[0]) == juce::File() && panel->pictures.file("look.json") == juce::File(), "a name got out of the folder");
+        panel->message(msg({ { "t", "look" }, { "look", msg({ { "on", true }, { "every", "b4" }, { "fit", "fit" }, { "show", 35 } }) } }));
+        CHECK(panel->pictures.look()["every"].toString() == "b4" && (int)panel->pictures.look()["show"] == 35, "the look was not kept");
+        panel->message(msg({ { "t", "picClear" } }));
+        CHECK(panel->pictures.list().isEmpty(), "pictures left after Remove all");
+        folder.deleteRecursively();
+    }
+
+    // the song position the panel counts bars from, with the pattern on and off
+    for (float on : { 1.0f, 0.0f }) {
+        DrumProcessor c;
+        Transport song;
+        c.setPlayHead(&song);
+        c.prepareToPlay(48000.0, 512);
+        c.setValue(gp(G_RUN), on);
+        song.playing = true; song.ppq = 9.0;
+        run(c, song, 0.05);
+        Snapshot s;
+        c.withEngine([&](Engine& e) { e.snapshot(s); });
+        CHECK(s.step >= 36 && s.step <= 38, "pattern %g: at beat 9 the panel is told step %ld", on, s.step);
+        song.playing = false;
+        run(c, song, 0.05);
+        c.withEngine([&](Engine& e) { e.snapshot(s); });
+        CHECK(s.step == -1, "stopped, yet step %ld", s.step);
+    }
+
     const char junk[] = "this is not a project";
     b.setStateInformation(junk, (int)sizeof junk);
     run(b, t, 0.1);
