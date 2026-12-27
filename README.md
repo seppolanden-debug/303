@@ -7,6 +7,7 @@ hardware layer by way of [X0X](https://github.com/charlesvestal/fm1-x0x). The sa
 computer, where every build is tested, and in a browser.
 
 - **Install it** (Chrome or Edge, with the FM-1 plugged in by USB): <https://seppolanden-debug.github.io/303/>
+- **Watch how it works** (7 minutes, made with AI): <https://www.youtube.com/watch?v=V5XT6xOaCX0>
 - **Bugs and ideas**: [open an issue](https://github.com/seppolanden-debug/303/issues). Say what you did, what
   happened, and whether your FM-1 has the M-VAVE logo under the screen.
 
