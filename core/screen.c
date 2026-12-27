@@ -9,13 +9,20 @@ const int SCR_ZONE_Y[SCR_NZ + 1] = { 0, 40, 164, 240 };
 #define RGB(r, g, b) ((uint16_t)((((r) >> 3) << 11) | (((g) >> 2) << 5) | ((b) >> 3)))
 #define C_BG    RGB(0, 0, 0)
 #define C_N1    RGB(34, 34, 40)        /* rules, empty meters */
-#define C_N2    RGB(74, 74, 82)        /* notes outside the layer being edited, minor ticks */
+#define C_N2    RGB(74, 74, 82)        /* parts that are off */
 #define C_N3    RGB(150, 150, 158)     /* labels */
 #define C_WHITE RGB(255, 255, 255)     /* what is being touched, where we are */
 #define C_NOTE  RGB(232, 76, 60)       /* a note: the red of the step lights */
 #define C_ACC   RGB(255, 190, 70)      /* an accent */
 #define C_SLIDE RGB(60, 180, 235)      /* a slide */
 #define C_PLAY  RGB(46, 46, 56)        /* the playing step's column */
+#define C_WROW  RGB(40, 40, 48)        /* the roll: a white key's row (a black key's stays black) */
+#define C_WPLAY RGB(82, 82, 96)        /* ... where the playing step's column crosses it */
+#define C_DIM   RGB(116, 116, 126)     /* ... a note outside the layer being edited or past the end, a tick */
+#define C_KEY   RGB(205, 205, 210)     /* the little keyboard: a white key */
+#define C_KGAP  RGB(90, 90, 98)        /* ... the line between two */
+#define C_CKEY  RGB(60, 210, 120)      /* every C, on the keyboard */
+#define C_CLINE RGB(24, 104, 58)       /* ... and its line across the roll */
 
 /* ------------------------------------------------------------ drawing on a strip --- */
 typedef struct { uint16_t *px; int y0, y1; } cv_t;
@@ -485,9 +492,65 @@ static void draw_face(cv_t *c, const acid1_t *a, uint32_t now) { (void)now; draw
 static int face_bright(const acid1_t *a) { (void)a; return 0; }
 #endif
 
+/* the keys behind the roll: a row for each semitone, lighter for a white key, and a little keyboard on the left, so
+ * that a note can be read without its name. Every C is green, with a line across; the key of the step that sounds (or
+ * of the held step) lights in its note's colour */
+#define KEYS_W 16
+#define ROLL_Y0 41
+#define ROLL_Y1 163
+static int white_pc(int p) { return (0xAB5 >> (p % 12)) & 1; }                           /* C D E F G A B */
+/* the first row of pitch p: ppx rows each, sum / 2 (the lowest and highest note) in the middle */
+static int row_top(int sum, int ppx, int p) { return 100 + (((sum - 2 * p - 1) * ppx + 1024) >> 1) - 512; }
+/* the pitches that rows y0 .. y1 - 1 show, one more at each end for the white keys' overlap */
+static void rows_in(int sum, int ppx, int y0, int y1, int *pl, int *ph)
+{
+    int half = sum / 2;
+    *pl = half - (y1 - 100) / ppx - 3; *ph = half + (100 - y0) / ppx + 3;
+    if (*pl < 1) *pl = 1;
+}
+static void key_rows(cv_t *c, int sum, int ppx, int px, int pw)                          /* px, pw: the playing column */
+{
+    int ya = c->y0 > ROLL_Y0 ? c->y0 : ROLL_Y0, yb = c->y1 < ROLL_Y1 ? c->y1 : ROLL_Y1, pl, ph;
+    if (ya >= yb) return;
+    rows_in(sum, ppx, ya, yb, &pl, &ph);
+    for (int p = pl; p <= ph; p++) {
+        int t = row_top(sum, ppx, p), b = row_top(sum, ppx, p - 1), last = b - 1;
+        if (t < ya) t = ya;
+        if (b > yb) b = yb;
+        if (b <= t) continue;
+        if (white_pc(p)) rect(c, KEYS_W, t, SCR_W - KEYS_W, b - t, C_WROW);
+        if (pw) rect(c, px, t, pw, b - t, white_pc(p) ? C_WPLAY : C_PLAY);
+        if (p % 12 == 0 && last < yb) rect(c, KEYS_W, last, SCR_W - KEYS_W, 1, C_CLINE);
+    }
+}
+static void keyboard(cv_t *c, int sum, int ppx, int lit, uint16_t lcol)
+{
+    const int BW = 9;                                             /* a black key's length */
+    int ya = c->y0 > ROLL_Y0 ? c->y0 : ROLL_Y0, yb = c->y1 < ROLL_Y1 ? c->y1 : ROLL_Y1, pl, ph;
+    if (ya >= yb) return;
+    rows_in(sum, ppx, ya, yb, &pl, &ph);
+    rect(c, KEYS_W - 1, ya, 1, yb - ya, C_BG);
+    for (int black = 0; black < 2; black++)                       /* the white keys, then the black ones over them */
+        for (int p = pl; p <= ph; p++) {
+            if (white_pc(p) == black) continue;
+            int t = row_top(sum, ppx, p), b = row_top(sum, ppx, p - 1), last;
+            if (!black) {                                         /* a white key reaches half way behind its black ones */
+                if (!white_pc(p + 1)) t -= ppx / 2;
+                if (!white_pc(p + 11)) b += ppx - ppx / 2;
+            }
+            last = b - 1;
+            if (t < ya) t = ya;
+            if (b > yb) b = yb;
+            if (b <= t) continue;
+            uint16_t col = p == lit ? lcol : black ? C_BG : p % 12 == 0 ? C_CKEY : C_KEY;
+            rect(c, 0, t, black ? BW : KEYS_W - 1, b - t, col);
+            if (!black && last < yb) rect(c, 0, last, KEYS_W - 1, 1, C_KGAP);
+        }
+}
+
 static void draw_roll(cv_t *c, const acid1_t *a, uint32_t now)
 {
-    const int CW = 15, TOP = 48, BOT = 152, MID = (TOP + BOT) / 2;
+    const int CW = (SCR_W - KEYS_W) / SEQ_STEPS, TOP = 48, BOT = 152, MID = (TOP + BOT) / 2;
     int lo = 127, hi = 0;
     for (int s = 0; s < SEQ_STEPS; s++)
         if (a->step[s].flags & ST_NOTE) { int p = a->step[s].pitch; if (p < lo) lo = p; if (p > hi) hi = p; }
@@ -495,38 +558,41 @@ static void draw_roll(cv_t *c, const acid1_t *a, uint32_t now)
     if (hi - lo < 12) { lo -= (12 - (hi - lo)) / 2; hi = lo + 12; }
     int span = hi - lo, ppx = (BOT - TOP) / span;
     if (ppx > 8) ppx = 8;
-#define YP(p) (MID + ((lo + hi) - 2 * (p)) * ppx / 2)
-    int layer = layer_on(a), len = a->pat[a->cur].len;
+#define YP(p) (MID + (((lo + hi - 2 * (p)) * ppx + 1024) >> 1) - 512)                  /* a pitch's middle */
+#define XS(s) (KEYS_W + (s) * CW)                             /* a step's left edge */
+    int layer = layer_on(a), len = a->pat[a->cur].len, on = a->running && a->pos >= 0;
     uint8_t m = (uint8_t)((a->acc_down ? ST_ACC : 0) | (a->slide_down ? ST_SLIDE : 0));
-    if (a->running && a->pos >= 0) rect(c, a->pos * CW, 41, CW, 122, C_PLAY);
+    int ls = held_on(a) ? a->held_step : on ? a->pos : -1;        /* the step whose key lights */
+    int lit = ls >= 0 && ls < len && (a->step[ls].flags & ST_NOTE) ? a->step[ls].pitch : -1;
+    key_rows(c, lo + hi, ppx, on ? XS(a->pos) : 0, on ? CW : 0);
     draw_face(c, a, now);                                         /* behind everything else in the roll */
     if (face_bright(a) && a->pos >= 0)                            /* the playing column over the live face */
         for (int y = 41 < c->y0 ? c->y0 : 41; y < 163 && y < c->y1; y++)
-            for (int x = a->pos * CW; x < a->pos * CW + CW; x++) blend(c, x, y, C_PLAY, 10);
-    if (len < SEQ_STEPS) rect(c, len * CW - 1, 41, 2, 122, C_N3);                     /* the pattern's end */
-    for (int p = lo; p <= hi; p++) if (p % 12 == 0) rect(c, 0, YP(p), SCR_W, 1, C_N1);      /* each C */
+            for (int x = XS(a->pos); x < XS(a->pos) + CW; x++) blend(c, x, y, C_PLAY, 10);
+    keyboard(c, lo + hi, ppx, lit, lit >= 0 && (a->step[ls].flags & ST_ACC) ? C_ACC : C_NOTE);
+    if (len < SEQ_STEPS) rect(c, XS(len) - 1, 41, 2, 122, C_N3);                     /* the pattern's end */
     if (held_on(a)) {                                                                     /* the held step */
-        int x = a->held_step * CW;
+        int x = XS(a->held_step);
         rect(c, x, 41, CW, 1, C_WHITE); rect(c, x, 162, CW, 1, C_WHITE);
         rect(c, x, 41, 1, 122, C_WHITE); rect(c, x + CW - 1, 41, 1, 122, C_WHITE);
     }
     for (int s = 0; s < SEQ_STEPS; s++) {
         const step_t *st = &a->step[s], *nx = &a->step[(s + 1) % SEQ_STEPS];
-        int x = s * CW + 2;
-        rect(c, s * CW + 6, 156, 3, (s % 4) ? 2 : 4, (s % 4) ? C_N2 : C_N3);           /* beat ticks */
+        int x = XS(s) + 1;
+        rect(c, XS(s) + 5, 156, 3, (s % 4) ? 2 : 4, (s % 4) ? C_DIM : C_N3);           /* beat ticks */
         if (!(st->flags & ST_NOTE)) continue;
         int acc = st->flags & ST_ACC, sl = st->flags & ST_SLIDE, h = acc ? 6 : 4, y = YP(st->pitch);
         uint16_t col = acc ? C_ACC : C_NOTE;
-        if (layer) col = (st->flags & m) == m ? (a->acc_down ? C_ACC : C_SLIDE) : C_N2;
-        if (s >= len) col = C_N2;                                 /* past the end: kept, not played */
+        if (layer) col = (st->flags & m) == m ? (a->acc_down ? C_ACC : C_SLIDE) : C_DIM;
+        if (s >= len) col = C_DIM;                                 /* past the end: kept, not played */
         int w = sl ? CW : 11;                                    /* a slid note reaches the next one */
         if (face_bright(a)) frame(c, x - 1, y - h / 2 - 1, w + 2, h + 2, C_BG);   /* (the face bright behind it) */
-        if (acc && s < len && slid_into(a, s) && col != C_N2) {   /* an accent with no hit: hollow */
+        if (acc && s < len && slid_into(a, s) && col != C_DIM) {   /* an accent with no hit: hollow */
             frame(c, x, y - h / 2 - 1, w, h + 2, col);
         } else rect(c, x, y - h / 2, w, h, col);
         if (sl) {
-            uint16_t sc = (layer && !(st->flags & m & ST_SLIDE)) || s >= len - 1 ? C_N2 : C_SLIDE;
-            int xj = (s + 1) * CW + 1;
+            uint16_t sc = (layer && !(st->flags & m & ST_SLIDE)) || s >= len - 1 ? C_DIM : C_SLIDE;
+            int xj = XS(s + 1);
             if ((nx->flags & ST_NOTE) && s < len - 1) {           /* the glide: a join to the next note's pitch */
                 int y2 = YP(nx->pitch), ya = y < y2 ? y : y2, yb = y < y2 ? y2 : y;
                 rect(c, xj - 1, ya - 1, 2, yb - ya + 2, sc);
@@ -534,10 +600,11 @@ static void draw_roll(cv_t *c, const acid1_t *a, uint32_t now)
         }
     }
     if (a->playin) {
-        if (a->playin == 1 && blink_on(now)) rect(c, a->write_pos * CW + 2, 155, 11, 5, C_WHITE);
+        if (a->playin == 1 && blink_on(now)) rect(c, XS(a->write_pos) + 1, 155, 11, 5, C_WHITE);
         if (a->entry_oct) { char b[12]; put_i(put_s(b, a->entry_oct > 0 ? "OCT +" : "OCT "), a->entry_oct); text_r(c, 236, 42, &FONT_XS, b, C_N3); }
     }
 #undef YP
+#undef XS
 }
 
 /* the strip page's middle: the output as a scope (left), the pedal, mixer and limiter meters (right) */

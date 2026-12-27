@@ -3,7 +3,8 @@
  * has changed (a full frame takes ~21 ms over the FM-1's SPI and the panel has no tearing signal):
  *   top    tempo (EXT on a MIDI clock), play state, pattern (and the one queued), wave and mode; a held step's
  *          note; the Accent / Slide layer being edited; with SEQ held, the pattern to pick or copy
- *   roll   the 16 steps as a piano roll: pitch, accent, slide, the playing step, the play-in cursor, the
+ *   roll   the 16 steps as a piano roll over the keys (light rows for the white ones, a little keyboard on the
+ *          left, every C green, the key of the step that sounds or is held lit): pitch, accent, slide, the playing step, the play-in cursor, the
  *          pattern's end (steps past it grey);
  *          an accent on a note reached by a slide is hollow: the slide keeps the envelopes, so it has no hit
  *   knobs  the six sound knobs as meters; the one just turned (or the tempo) as a big number
