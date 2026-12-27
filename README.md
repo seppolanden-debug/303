@@ -2,9 +2,15 @@
 
 A TB-303 for the M-VAVE FM-1: one bass voice, one 16-step sequencer, and every knob live at once.
 
-ACID-1 is meant to become firmware for the FM-1, built on [Felucca](https://github.com/hugelton/Felucca)'s
-hardware layer. Today the instrument runs on a desktop computer: the same code the firmware will run,
-driven by simulated key presses and knob turns.
+ACID-1 is beta firmware for the M-VAVE FM-1, built on [Felucca](https://github.com/hugelton/Felucca)'s
+hardware layer by way of [X0X](https://github.com/charlesvestal/fm1-x0x). The same core also runs on a desktop
+computer, where every build is tested, and in a browser.
+
+- **Install it** (Chrome or Edge, with the FM-1 plugged in by USB): <https://seppolanden-debug.github.io/303/>
+- **Bugs and ideas**: [open an issue](https://github.com/seppolanden-debug/303/issues). Say what you did, what
+  happened, and whether your FM-1 has the M-VAVE logo under the screen.
+
+Custom firmware, no warranty: you install it at your own risk.
 
 ## The sound
 
