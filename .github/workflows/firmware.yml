@@ -54,6 +54,12 @@ jobs:
         with:
           name: packages
           path: dl
+      # the browser version (web/), at play/ on the same site: clang is on the runner, the wasm linker is not
+      - name: The browser version
+        run: |
+          sudo apt-get update && sudo apt-get install -y lld
+          sh web/build.sh
+          node web/test.mjs
       - name: The installer page
         run: |
           set -euo pipefail

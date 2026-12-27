@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ACID-1 browser test</title>
+<title>ACID-1 in your browser</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
@@ -24,6 +24,8 @@ body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-s
 .head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 24px;padding-bottom:0}
 h1{font:700 clamp(34px,4.4vw,48px)/1.05 "Barlow Semi Condensed",sans-serif;letter-spacing:-.01em;margin:0}
 .sub{margin:6px 0 0;color:var(--mute);max-width:62ch}
+.links{display:flex;flex-wrap:wrap;gap:4px 20px}
+.links a{color:var(--ink);padding:6px 0}
 #state{font:600 15px/1.3 "Barlow Semi Condensed",sans-serif;color:var(--mute);display:flex;align-items:center;gap:8px}
 #state i{width:10px;height:10px;border-radius:50%;background:#3a1512;display:inline-block}
 #state.on i{background:var(--led);box-shadow:0 0 8px var(--led)}
@@ -114,7 +116,8 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
 <header class="band head wrap">
   <div>
     <h1>ACID-1</h1>
-    <p class="sub">The 303 firmware for the FM-1, running in your browser on the same C code the device will run.</p>
+    <p class="sub">The 303-style firmware for the M-VAVE FM-1, running in your browser. It is the same C code the FM-1 runs, plus a few extras that are only here. No FM-1 needed: press the screen to hear it.</p>
+    <p class="sub links"><a href="https://seppolanden-debug.github.io/303/">Install it on an FM-1</a> <a href="https://www.youtube.com/watch?v=V5XT6xOaCX0">How-to video</a> <a href="https://github.com/seppolanden-debug/303/issues">Bugs and ideas</a></p>
   </div>
   <div id="state"><i></i><span id="stateTxt">Sound off</span></div>
 </header>
@@ -155,11 +158,11 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
     <div class="cols">
       <div>
         <h3>The screen</h3>
-        <p>Drawn by the same code the FM-1 will run, at its size: 240 by 240. The top line has play state, tempo, wave and mode. The middle is the pattern as a piano roll: red notes, amber accents, blue joins for slides, the playing step lit. A hollow amber bar is an accent on a note reached by a slide: the slide keeps the envelopes going, so that accent gives only a small push, no hit. The bottom shows the six sound knobs; the one you turn shows its number big for a moment.</p>
+        <p>Drawn by the same code the FM-1 runs, at its size: 240 by 240. The top line has play state, tempo, wave and mode. The middle is the pattern as a piano roll: red notes, amber accents, blue joins for slides, the playing step lit. A hollow amber bar is an accent on a note reached by a slide: the slide keeps the envelopes going, so that accent gives only a small push, no hit. The bottom shows the six sound knobs; the one you turn shows its number big for a moment.</p>
         <h3>Start</h3>
-        <p>Press the screen to start the sound, then Play or the space bar. A demo pattern is loaded the first time, so it plays straight away.</p>
+        <p>The first time, pressing the screen plays a demo pattern straight away. After that it starts the sound, and Play or the space bar runs and stops the pattern.</p>
         <h3>Step mode writes with taps</h3>
-        <p>The 16 white keys are the steps. Each tap moves a step on: rest, note, accent, accent and slide, slide, back to rest. So every tap adds something until the fourth, which takes the accent away. A dim light is a note, a bright light an accent, a blinking light a slide.</p>
+        <p>The 16 white keys are the steps. Each tap moves a step on: rest, note, slide, accent, accent and slide, back to rest. A dim light is a note, a bright light an accent, a blinking light a slide.</p>
         <h3>Accent and slide, directly</h3>
         <p>Hold Accent and press steps to put an accent on them or take it off; Slide works the same, and holding both sets both. While you hold either one, the step lights show only that layer: lit has it, dim is a note without it. On the computer, hold A or S and click the steps.</p>
         <h3>Pitch of a step</h3>
@@ -340,7 +343,9 @@ const now = () => Math.round(performance.now()) >>> 0;
 let S = { k: [.5, .85, .5, .477, .97, .52, .7463], bpm: 138, sq: 0, sup: 0, osc: 0, vol: .7, os: 4, pats: firstPats(), cur: 0, next: -1, ext: 0,
           fk: FX_DEF.slice(), fsel: [0, 0, 0, 0, 0], chain: [], page: 0, sr: 48000, character: 0, sets: SET_DEF.slice(), mchan: 0,
           leds: new Array(41).fill(1), pos: -1, run: 0, pin: 0, mute: 0, gate: 0, held: -1, wp: 0, eo: 0 };
+let firstVisit = true;                          /* nothing saved in this browser: one press of the screen plays the demo */
 try {
+  firstVisit = !localStorage.getItem('acid1.v2') && !localStorage.getItem('acid1.v1');
   const s2 = JSON.parse(localStorage.getItem('acid1.v2') || 'null'), s1 = JSON.parse(localStorage.getItem('acid1.v1') || 'null');
   const keep = s => {
     for (const n of ['k', 'bpm', 'sq', 'vol', 'os']) if (s[n] !== undefined) S[n] = s[n];
@@ -469,6 +474,7 @@ function ensureStart() {
   try { ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }); }
   catch (e) { $('stateTxt').textContent = 'This browser has no Web Audio'; return; }
   ctx.resume().catch(() => {});
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}   /* iPhone: sound with the silent switch on */
   out = ctx.createGain(); out.gain.value = volGain(S.vol);
   out.channelCount = 2; out.channelCountMode = 'explicit';   /* the mono 303 as plain stereo, the same on both sides */
   const sh = ctx.createWaveShaper(); sh.curve = softClip(); sh.oversample = '2x';
@@ -628,7 +634,13 @@ for (const el of keyEls) {
     wheelKeyT = setTimeout(() => { send({ t: 'key', k, d: 0, ms: now() }); wheelKey = -1; }, 450);
   }, { passive: false });
 }
-$('power').addEventListener('click', ensureStart);
+if (firstVisit) $('power').textContent = 'Press to hear it';
+/* the panel's own pointerdown (below) starts the sound first and hides this button, so a click only comes from the keyboard */
+const pressScreen = () => { ensureStart(); if (firstVisit && !S.run) { firstVisit = false; btn(B_PLAY, 1); btn(B_PLAY, 0); } };
+$('power').addEventListener('pointerdown', pressScreen);
+$('power').addEventListener('click', pressScreen);
+/* a phone may not count the finger going down as permission to play sound, only the finger coming up */
+for (const ev of ['pointerup', 'touchend', 'click', 'keyup']) addEventListener(ev, () => { if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {}); }, true);
 $('panel').addEventListener('pointerdown', ensureStart, true);
 $('panel').addEventListener('contextmenu', e => e.preventDefault());
 const keyMap = Object.fromEntries(BTNS.map(b => [b.k, b.l]));
@@ -769,7 +781,7 @@ function fillMidi() {
 $('midi').addEventListener('click', async () => {
   if (!navigator.requestMIDIAccess) { $('midiNote').textContent = 'This browser has no Web MIDI: try Chrome or Edge.'; return; }
   try { midiAcc = await navigator.requestMIDIAccess(); }
-  catch (e) { $('midiNote').textContent = 'MIDI is not allowed on this page. The copy in the GitHub repo, run on your computer, can use it.'; return; }
+  catch (e) { $('midiNote').textContent = 'MIDI is blocked for this page. Allow it in the browser\'s site settings and press again.'; return; }
   fillMidi(); midiAcc.onstatechange = fillMidi;
   $('midi').hidden = true; $('midiBox').hidden = false;
   $('midiNote').textContent = 'Clock in: ACID-1 follows it (EXT on the screen). Clock out: its own clock.';

@@ -7,6 +7,7 @@ hardware layer by way of [X0X](https://github.com/charlesvestal/fm1-x0x). The sa
 computer, where every build is tested, and in a browser.
 
 - **Install it** (Chrome or Edge, with the FM-1 plugged in by USB): <https://seppolanden-debug.github.io/303/>
+- **Try it in your browser**, on a computer or a phone, no FM-1 needed: <https://seppolanden-debug.github.io/303/play/>
 - **Watch how it works** (7 minutes, made with AI): <https://www.youtube.com/watch?v=V5XT6xOaCX0>
 - **Bugs and ideas**: [open an issue](https://github.com/seppolanden-debug/303/issues). Say what you did, what
   happened, and whether your FM-1 has the M-VAVE logo under the screen.
@@ -348,7 +349,8 @@ bands differ by under 0.02 dB below 2 kHz and at most 0.4 dB at 8-16 kHz, for ab
 
 ## In the browser
 
-`web/` runs the same core as WebAssembly in a browser, with a panel laid out like the FM-1: the
+`web/` runs the same core as WebAssembly in a browser (every push to `main` puts it at
+<https://seppolanden-debug.github.io/303/play/>), with a panel laid out like the FM-1: the
 seven encoders, volume, the buttons ACID-1 uses and the 27 keys with their step lights. The
 core runs in an AudioWorklet, with a main-thread fallback.
 

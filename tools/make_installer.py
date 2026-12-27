@@ -7,6 +7,7 @@
   firmware/acid1-VERSION.fwsc the package it writes; also a plain download
   load.html                   the load meter: the FM-1's load and profile over USB (web/install/load.html with
                               fm1load.js inlined)
+  play/                       the browser version (web/index.html and web/acid1-engine.js; run web/build.sh first)
 
   tools/make_installer.py PACKAGE.fwsc VERSION OUT_DIR
 
@@ -57,6 +58,12 @@ def main(pkg, version, out):
         raise SystemExit("load.html must contain /*LIB*/ once")
     (out / "load.html").write_text(load.replace("/*LIB*/", strip_module((WEB / "fm1load.js").read_text(encoding="utf-8"))),
                                    encoding="utf-8")
+    engine = SRC / "web" / "acid1-engine.js"
+    if not engine.exists():
+        raise SystemExit("web/acid1-engine.js is missing: run web/build.sh first")
+    (out / "play").mkdir()
+    shutil.copyfile(SRC / "web" / "index.html", out / "play" / "index.html")
+    shutil.copyfile(engine, out / "play" / "acid1-engine.js")
     (out / ".nojekyll").write_text("")
     print(f"installer: {out / 'index.html'} for {name} ({len(raw)} B, identity {product})")
     return 0
