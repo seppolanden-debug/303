@@ -198,7 +198,7 @@ static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
             text(c, x + 10, 6, &FONT_M, b, a->transpose ? C_NOTE : C_N3);
         } else if (a->tool == TOOL_NEW) text_r(c, 230, 13, &FONT_S, acid1_scale_name[a->gen_scale], C_N3);
         else if (a->tool == TOOL_CHAIN) { put_s(put_i(b, a->chain_n), " patterns in turn"); text_r(c, 230, 13, &FONT_S, b, C_N3); }
-        else if (a->tool != TOOL_NOUNDO) text_r(c, 230, 13, &FONT_S, "undo: SEQ + 2nd black key", C_N3);
+        else if (a->tool != TOOL_NOUNDO) text_r(c, 230, 13, &FONT_S, "2nd key: undo", C_N3);
         return;
     }
     if (a->mdown) {                                       /* BTN_MIDI held: the channel, and what arrives */
