@@ -1,0 +1,13 @@
+{
+  "what": "A TB-303 style bass line machine. The 16 white keys are the 16 steps: each tap makes a note, a slide or an accent. Turn cutoff, resonance, env mod, decay and accent live, add a RAT style distortion, dub delay and hall, chain 16 patterns, or let one key combination write you a new line.",
+  "author": "Seppo L",
+  "kinds": [
+    "synth"
+  ],
+  "play": "https://seppolanden-debug.github.io/303/play/",
+  "cheat": "https://github.com/seppolanden-debug/303#the-instrument",
+  "video": "https://www.youtube.com/watch?v=rd2ffzBCHPE",
+  "image": "assets/card.png",
+  "color": "#FFD628",
+  "sounds": "own: the power-on greeting, a synthetic voice (espeak-ng) vocoded with ACID-1's own saw"
+}

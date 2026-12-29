@@ -49,13 +49,13 @@ static inline int32_t clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ?
 #include "app/plat.h"
 
 #ifndef ACID1_VERSION
-#define ACID1_VERSION "0.1-dev"
+#define ACID1_VERSION "0.2-dev"
 #endif
 #define FELUCCA_OTA 1             /* M-UPGRADE update entry: keeps the web installer working */
 #define FELUCCA_CDC 0             /* no USB serial console: one plain MIDI interface */
 #define FELUCCA_UAC 0             /* no USB audio input (yet) */
 #ifndef FELUCCA_ID
-#define FELUCCA_ID "FM-1_900"     /* package identity (tools/build.py) */
+#define FELUCCA_ID "FM-1_1394000000"     /* package identity (tools/build.py) */
 #endif
 #include "usb.c"
 #define ACID1_TRS 1               /* MIDI IN on the TRS jack: a clock from DIN gear */

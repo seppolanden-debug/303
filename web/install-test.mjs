@@ -3,7 +3,7 @@
 // device answers the handshake only on its own output, as the FM-1 does. node install-test.mjs
 import { readFileSync } from "node:fs";
 const src = readFileSync(new URL("./install/fm1ota.js", import.meta.url), "utf8");
-const { Updater, pack7, FM1_PORT } = await import("data:text/javascript," + encodeURIComponent(src));
+const { Updater, pack7, FM1_PORT, HS_FULL } = await import("data:text/javascript," + encodeURIComponent(src));
 let fails = 0;
 const check = (ok, what) => { console.log((ok ? "ok   " : "FAIL ") + what); if (!ok) fails++; };
 function identity(text) {                         // the answer: 00 59 11, 3 bytes, the text, zero-padded to 34
@@ -12,7 +12,7 @@ function identity(text) {                         // the answer: 00 59 11, 3 byt
   return [0xF0, ...pack7(d), 0xF7];
 }
 function port(name, extra = {}) { return { name, state: "connected", async open() {}, ...extra }; }
-function access(inNames, outNames, devIn, devOut, devText) {
+function access(inNames, outNames, devIn, devOut, devText, devFull = null) {   // devFull: its answer to HS_FULL
   const inputs = new Map(), outputs = new Map();
   const ins = inNames.map((n) => port(n));
   const sent = [];
@@ -22,7 +22,8 @@ function access(inNames, outNames, devIn, devOut, devText) {
       sent.push(n);
       if (n === devOut && bytes[0] === 0xF0) {
         const target = ins.find((i) => i.name === devIn);
-        setTimeout(() => target.onmidimessage && target.onmidimessage({ data: Uint8Array.from(identity(devText)) }), 5);
+        const text = devFull && Array.from(bytes).join() === HS_FULL.join() ? devFull : devText;
+        setTimeout(() => target.onmidimessage && target.onmidimessage({ data: Uint8Array.from(identity(text)) }), 5);
       }
     } });
     outputs.set(n + Math.random(), o);
@@ -39,6 +40,11 @@ const RUN = (id) => !/^ota-/i.test(id.model), OTA = (id) => /^ota-/i.test(id.mod
   const { a } = access(["ACID-1 FM-1"], ["Microsoft GS Wavetable Synth", "MIDIOUT2 (ACID-1 FM-1)"], "ACID-1 FM-1", "MIDIOUT2 (ACID-1 FM-1)", "FM-1_901");
   const d = await new Updater(a).find(RUN);
   check(d && d.id.text === "FM-1_901", "the output named MIDIOUT2 (ACID-1 FM-1): found");
+}
+{   // ACID-1's own number: three digits to the plain query (M-UPGRADE's limit), the whole of it to the full one
+  const { a } = access(["ACID-1 FM-1"], ["ACID-1 FM-1"], "ACID-1 FM-1", "ACID-1 FM-1", "FM-1_139", "FM-1_1394000200");
+  const d = await new Updater(a).find(RUN);
+  check(d && d.id.text === "FM-1_1394000200" && d.id.version === 1394000200, "ACID-1 0.2's whole number read: FM-1_1394000200");
 }
 {   // the loader under a generic name: only the deep search finds it, and the named one never does
   const { a } = access(["USB Audio Device", "Other synth"], ["Microsoft GS Wavetable Synth", "USB Audio Device", "Other synth"], "USB Audio Device", "USB Audio Device", "ota-FM-1_901");

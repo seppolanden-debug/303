@@ -14,6 +14,10 @@ computer, where every build is tested, and in a browser.
 
 Custom firmware, no warranty: you install it at your own risk.
 
+**Back up your work first**, with the firmware you are on now. ACID-1 keeps its patterns and settings in the part of the
+FM-1's memory where other firmwares keep theirs, in a format of its own. It can't read their projects and writes over
+some of them, and another firmware may write over ACID-1's.
+
 ## The sound
 
 The voice (`core/v303.c`) is a circuit model of the 303, in single-precision float for the FM-1's
@@ -226,7 +230,10 @@ make build/vnull   # the voice's null test: did a change to the 303's code chang
 
 `firmware/` builds ACID-1 for the FM-1 on X0X's hardware layer (see `firmware/BUILDING.md`). Every push
 to main builds the package on GitHub and puts it on the web installer:
-https://seppolanden-debug.github.io/303/ (Chrome or Edge, the FM-1 on USB). The page can also put
+https://seppolanden-debug.github.io/303/ (Chrome or Edge, the FM-1 on USB). A branch `release/X.Y` builds that version as
+its tag will, to try on an FM-1 first; the tag `vX.Y` publishes it. The FM-1 answers over USB with ACID-1's own number,
+FM-1_1394 and the version (0.2 is FM-1_1394000200), and `fmhub.json` is ACID-1's card on
+[The Firmware Hub](https://thefirmwarehub.com/). The page can also put
 M-VAVE's stock firmware back. An Android phone with Chrome and a charged battery is a good place to flash
 from: it rides through a power cut that would stop a desktop half way, and it has flashed every build since
 the first. It runs on a real FM-1 (3 Dec 2026: CPU 54 %, PEAK 57 % with the 303 alone).

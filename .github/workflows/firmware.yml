@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # ACID-1 for the FM-1: builds the firmware package (build/fw/acid1.fwsc) with the shared FM-1 builder, which
 # installs JieLi's toolchain and SDK, runs this repository's own build command and tests, and attests the package.
-# Every push to main builds it; a tag vX.Y publishes it as that release.
+# Every push to main builds it; a tag vX.Y publishes it as that release. A branch release/X.Y builds the candidate for
+# it with the tag's own command, so the same bytes can be tried on an FM-1 before anything is published.
 name: firmware
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
     tags: ['v[0-9]*']
   workflow_dispatch:
 
@@ -26,6 +27,12 @@ jobs:
         set -euo pipefail
         if [[ "$GITHUB_REF" == refs/tags/* ]]; then
           python3 tools/build.py --release "${GITHUB_REF_NAME#v}"
+        elif [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+          python3 tools/build.py --release "${GITHUB_REF_NAME#release/}"
+          # the package as text in the log too, for a tool that can read the log but not the artifact store
+          echo "PACKAGE-BEGIN $(cd build/fw && sha256sum acid1-*.fwsc)"
+          cat build/fw/acid1-*.fwsc | gzip -9n | base64 -w 200
+          echo "PACKAGE-END"
         else
           python3 tools/build.py
         fi
@@ -64,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           pkg=$(find dl -name '*.fwsc' | head -1)
-          python3 tools/make_installer.py "$pkg" "0.1-dev ${GITHUB_SHA::7}" site
+          python3 tools/make_installer.py "$pkg" "0.2-dev ${GITHUB_SHA::7}" site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
