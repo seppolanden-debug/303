@@ -982,33 +982,31 @@ static const char *char_note(float v)
     return v < 0.005f ? "off: the approved sound" : v < 0.45f ? "a little" : v < 0.55f ? "the listening test's B"
          : v < 0.95f ? "more than B" : "4 times B";
 }
-/* the settings page: one row a setting, the knob that sets it in grey */
+/* the settings page: one row a setting, the knob or button that sets it in grey, by the name printed on the FM-1 */
 static void set_row(cv_t *c, int y, const char *name, const char *val, float bar, const char *knob, int on)
 {
     (void)bar;                                            /* the knob zone below shows each as a bar */
     text(c, 10, y, &FONT_XS, name, C_WHITE);
-    text_r(c, 186, y, &FONT_XS, val, on ? C_NOTE : C_N3);
-    text_r(c, 232, y, &FONT_XS, knob, C_N2);
+    text_r(c, 158, y, &FONT_XS, val, on ? C_NOTE : C_N3);
+    text_r(c, 232, y, &FONT_XS, knob, C_N3);
 }
 static void draw_settings(cv_t *c, const acid1_t *a)
 {
     char b[24];
     put_pct(b, a->character);
-    set_row(c, 43, "CHARACTER", b, a->character, "K1", a->character > 0.005f);
+    set_row(c, 43, "CHARACTER", b, a->character, "KNOB1", a->character > 0.005f);
     put_i(b, a->mchan + 1);
-    set_row(c, 56, "MIDI CHANNEL", b, -1.f, "ACC", 1);
+    set_row(c, 55, "MIDI CHANNEL", b, -1.f, "ALGORITHM", 1);
     if (a->vary > 0.005f) put_pct(b, 0.3f * a->vary); else put_s(b, "off");
-    set_row(c, 69, "VARY EACH LOOP", b, a->vary, "K4", a->vary > 0.005f);
-    set_row(c, 82, "OSC START", a->p.osc_reset ? "RESET" : "FREE", -1.f, "WAVE", a->p.osc_reset);
-    set_row(c, 95, "FACE", a->face_off ? "OFF" : "ON", -1.f, "SLIDE", !a->face_off);
-    rect(c, 10, 110, 222, 1, C_N1);
-    text(c, 10, 112, &FONT_XS, "NEW LINES: SEQ + 1st black key", C_N3);
-    set_row(c, 125, "SCALE", acid1_scale_name[a->gen_scale], -1.f, "SEL", 1);
-    put_pct(b, a->gen_notes);   set_row(c, 138, "NOTES", b, a->gen_notes, "TUNE", 1);
-    text(c, 10, 151, &FONT_XS, "SLIDES", C_WHITE);        /* two on the last row: K2 and K3 */
-    put_pct(b, a->gen_slides);  text_r(c, 86, 151, &FONT_XS, b, C_NOTE); text_r(c, 104, 151, &FONT_XS, "K2", C_N2);
-    text(c, 116, 151, &FONT_XS, "ACCENTS", C_WHITE);
-    put_pct(b, a->gen_accents); text_r(c, 205, 151, &FONT_XS, b, C_NOTE); text_r(c, 232, 151, &FONT_XS, "K3", C_N2);
+    set_row(c, 67, "VARY EACH LOOP", b, a->vary, "KNOB4", a->vary > 0.005f);
+    set_row(c, 79, "OSC START", a->p.osc_reset ? "RESET" : "FREE", -1.f, "LFO", a->p.osc_reset);
+    set_row(c, 91, "FACE", a->face_off ? "OFF" : "ON", -1.f, "SEL", !a->face_off);
+    rect(c, 192, 109, 40, 1, C_N1);
+    text(c, 10, 103, &FONT_XS, "NEW LINES: SEQ + 1st black key", C_N3);
+    set_row(c, 115, "SCALE", acid1_scale_name[a->gen_scale], -1.f, "SELECT", 1);
+    put_pct(b, a->gen_notes);   set_row(c, 127, "NOTES", b, a->gen_notes, "PRESETS", 1);
+    put_pct(b, a->gen_slides);  set_row(c, 139, "SLIDES", b, a->gen_slides, "KNOB2", 1);
+    put_pct(b, a->gen_accents); set_row(c, 151, "ACCENTS", b, a->gen_accents, "KNOB3", 1);
 }
 static void draw_settings_knobs(cv_t *c, const acid1_t *a, uint32_t now)
 {

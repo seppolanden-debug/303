@@ -111,7 +111,7 @@ the listening test's B (December 2026: a touch more presence, about +0.7 dB at 1
 above 5 kHz), fully up four times that. It costs nothing measurable. Accent there steps the MIDI channel.
 The other knobs are free for settings to come. Both save with the project.
 
-A tap on Slide (SCL) there turns the acid face behind the piano roll off or on (FACE): off, nothing behind the
+A tap on Slide (SEL) there turns the acid face behind the piano roll off or on (FACE): off, nothing behind the
 notes glows, turns or flashes. It is on at first; in the browser it starts off where the computer asks for
 reduced motion.
 
