@@ -9,6 +9,8 @@
 extern uint32_t _data_start[], _data_end[], _data_load[], _bss_start[], _bss_end[];
 extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[], _c1_start[], _c1_end[], _c1_load[];
 
+#include "app/acid1_proj.h"                       /* what a save holds, and its way over USB */
+
 /* ------------------------------------------------------------ the instrument --- */
 static acid1_t A X0X_POOL;
 static fx_t FX X0X_POOL;                            /* the channel strip: the effect pages (FX) */
@@ -19,7 +21,8 @@ static screen_t scr;
 
 /* events from the main loop to the audio interrupt: one writer, one reader */
 typedef struct { uint8_t t, a; int16_t b; uint32_t ms; } ev_t;
-enum { EV_BTN = 1, EV_KEY, EV_ENC, EV_STOP };
+enum { EV_BTN = 1, EV_KEY, EV_ENC, EV_STOP, EV_PROJ };
+static void proj_from_usb(void);
 #define EVQ 64u
 static ev_t evq[EVQ];
 static volatile uint32_t ev_w, ev_r;
@@ -44,6 +47,8 @@ static void ev_drain(void)                          /* the audio interrupt, befo
             acid1_key(&A, e->a, e->b, e->ms);
         else if (e->t == EV_ENC)
             acid1_encoder(&A, e->a, e->b, e->ms);
+        else if (e->t == EV_PROJ)
+            proj_from_usb();
         else if (e->t == EV_STOP && A.running) {
             acid1_button(&A, B_PLAY, 1, e->ms);
             acid1_button(&A, B_PLAY, 0, e->ms);
@@ -514,6 +519,7 @@ static void prof_frame(int first)
  *   cmd 1: version and cores; CPU, PK (the worst block since the last ask), FX, XR, G; then the profile since the
  *          last ask (each ask keeps the profiler on for 2.5 s; the first only starts it)
  *   cmd 2: what the FPU's operations cost, in ns (for the voice's next round; 5 Dec 2026)
+ *   cmd 4, 5: the project, out to the installer page and back in (acid1_proj.h)
  *   (cmd 3, the chip test, timed the caches and memories on 5-6 Dec 2026 and went once it had answered: 48 KB of
  *   test code moved the rest; what it found is in the README)
  * Frames that are not ours are left for ota_service (the installer's handshake). */
@@ -679,19 +685,65 @@ static void diag_bench(void)
     *p = 0;
     diag_reply(0x12, t);
 }
+/* the project over USB (acid1_proj.h). A new one goes into the core in the audio interrupt, as a key press does, and only
+ * while the pattern is stopped; project_service then saves it like any other change */
+static proj_t proj_in;
+static volatile uint8_t proj_in_req;
+static void proj_from_usb(void)                     /* the audio interrupt (ev_drain) */
+{
+    if (!A.running) {
+        A.undo_n = 0;                               /* the old patterns' undo is not the new ones' */
+        A.var_on = 0;
+        A.transpose = 0;
+        proj_apply(&A, &proj_in, (int)sizeof proj_in);
+    }
+    proj_in_req = A.running ? 2u : 0u;
+}
+static void proj_usb(uint8_t cmd, const uint8_t *arg, uint32_t n)
+{
+    static px_t x;
+    static uint8_t m[320];
+    uint32_t k = 0, t0;
+    int st;
+    if (cmd == 4u) {
+        k = n == 1u ? px_out(&x, &A, arg[0], m) : 0u;
+        if (k)
+            ota_wire_send(m, k);
+        return;
+    }
+    st = A.running ? PX_PLAYING : px_in(&x, arg, n, &proj_in);
+    if (st == PX_DONE) {
+        proj_in_req = 1;
+        ev_put(EV_PROJ, 0, 0, fm1_ms);
+        for (t0 = fm1_ms; proj_in_req == 1u && fm1_ms - t0 < 200u;)
+            fm1_delay_ms(1);
+        if (proj_in_req)
+            st = proj_in_req == 2u ? PX_PLAYING : PX_BAD;
+    }
+    m[k++] = 0xF0; m[k++] = 0x7D; m[k++] = 0x41; m[k++] = 0x31; m[k++] = 0x15;
+    m[k++] = n ? arg[0] & 0x7Fu : 0u;
+    m[k++] = (uint8_t)st;
+    m[k++] = 0xF7;
+    ota_wire_send(m, k);
+}
 static void diag_service(void)
 {
     const uint8_t *f;
     uint32_t n;
     uint8_t cmd;
+    static uint8_t arg[300];
     if (!ota_frame_get(&f, &n) || n < 4u || f[0] != 0x7Du || f[1] != 0x41u || f[2] != 0x31u)
         return;                                     /* nothing, or not ours: ota_service's */
     cmd = f[3];
+    n = n - 4u < sizeof arg ? n - 4u : 0u;
+    memcpy(arg, f + 4, n);
     ota_frame_done();
     if (cmd == 1u)
         diag_status();
     else if (cmd == 2u)
         diag_bench();
+    else if (cmd == 4u || cmd == 5u)
+        proj_usb(cmd, arg, n);
 }
 
 /* ------------------------------------------------------------ the project --- */
@@ -701,80 +753,10 @@ static void diag_service(void)
  * hall the same way), as one storage object (CRC'd, A/B copies: storage.c).
  * Saved when it has changed and the sequencer is stopped (a flash erase stops the audio for a moment), or at once
  * on SAVE when stopped. The SAVE button lights while there are changes not yet saved. */
-#define PROJ_MAGIC 0x4A525031u                      /* "1PRJ" */
-#define PROJ_VERSION 5u                             /* 2: the settings page (Character, MIDI channel, new lines, vary);
-                                                     * 3: the effects; 4: the delay and the chain; 5: the hall */
-typedef struct {
-    uint32_t magic;
-    uint16_t version, size;
-    float kv[NE], bpm;
-    uint8_t square, cur, mchan, character;        /* character: 0..255 for 0..1 */
-    uint8_t gen_scale, gen_notes, gen_slides, gen_accents, vary;   /* the settings page, 0..255 for 0..1 */
-    uint8_t cal;                                  /* DECAY's law when saved: 2 the 303's circuit; 1 the Bassline's, 0 the first (moved on load) */
-    uint8_t osc_reset;                            /* the settings page's OSC START: 0 free (the 303), 1 reset */
-    uint8_t face_off;                             /* the settings page's FACE: 0 on (and in older saves), 1 off */
-    uint8_t res[8];                               /* room for settings to come (0: their default) */
-    pattern_t pat[NPAT];
-    /* version 3: the effects' three pages (their knobs, the pedal, the mod and the pump choices) */
-    float fx_k[FX_V3_N];
-    uint8_t fx_pedal, fx_mod, fx_pump, fx_res;
-    /* version 4: the delay (its knobs, its time) and the chain */
-    float fx_k4[FX_V4_N - FX_V3_N];
-    uint8_t fx_dtime, chain_n, res4[2];
-    uint8_t chain[16];
-    /* version 5: the hall (its knobs, its size); the mute's gate (in what was a spare byte: 0, the plain mute, in
-     * an early version 5 save) */
-    float fx_k5[NFX - FX_V4_N];
-    uint8_t fx_rsize, gate, res5[2];
-} proj_t;
-#define PROJ_V2_SIZE ((uint32_t)__builtin_offsetof(proj_t, fx_k))     /* a version 2 save: all before the effects */
-#define PROJ_V3_SIZE ((uint32_t)__builtin_offsetof(proj_t, fx_k4))    /* a version 3 save: all before the delay */
-#define PROJ_V4_SIZE ((uint32_t)__builtin_offsetof(proj_t, fx_k5))    /* a version 4 save: all before the hall */
-_Static_assert(__builtin_offsetof(proj_t, fx_k) == 588u, "proj_t: a version 2 save is the first 588 bytes");
-_Static_assert(__builtin_offsetof(proj_t, fx_k4) == 664u, "proj_t: a version 3 save is the first 664 bytes");
-_Static_assert(__builtin_offsetof(proj_t, fx_k5) == 708u, "proj_t: a version 4 save is the first 708 bytes");
+/* (what it holds, and its way over USB: acid1_proj.h) */
 static proj_t proj_saved, proj_now, proj_prev;
 static uint32_t proj_changed_ms;
 static uint8_t save_req;
-
-static void proj_take(proj_t *p)                    /* main loop: a snapshot of the core (it reads only) */
-{
-    uint32_t r;
-    memset(p, 0, sizeof *p);
-    p->magic = PROJ_MAGIC;
-    p->version = (uint16_t)PROJ_VERSION;
-    p->size = (uint16_t)sizeof *p;
-    for (r = 0; r < NE; r++)
-        p->kv[r] = A.kv[r];
-    p->bpm = A.bpm;
-    p->square = (uint8_t)(A.p.square != 0);
-    p->cur = (uint8_t)A.cur;
-    p->mchan = (uint8_t)A.mchan;
-    p->character = (uint8_t)(A.character * 255.f + 0.5f);
-    p->gen_scale = (uint8_t)A.gen_scale;
-    p->gen_notes = (uint8_t)(A.gen_notes * 255.f + 0.5f);
-    p->gen_slides = (uint8_t)(A.gen_slides * 255.f + 0.5f);
-    p->gen_accents = (uint8_t)(A.gen_accents * 255.f + 0.5f);
-    p->vary = (uint8_t)(A.vary * 255.f + 0.5f);
-    p->osc_reset = (uint8_t)(A.p.osc_reset != 0);
-    p->face_off = (uint8_t)(A.face_off != 0);
-    p->cal = 2u;
-    memcpy(p->pat, A.pat, sizeof A.pat);
-    for (r = 0; r < FX_V3_N; r++)
-        p->fx_k[r] = A.fx.k[r];
-    for (r = FX_V3_N; r < FX_V4_N; r++)
-        p->fx_k4[r - FX_V3_N] = A.fx.k[r];
-    for (r = FX_V4_N; r < NFX; r++)
-        p->fx_k5[r - FX_V4_N] = A.fx.k[r];
-    p->fx_pedal = (uint8_t)A.fx.pedal;
-    p->fx_mod = (uint8_t)A.fx.sel[FXS_MOD];
-    p->fx_pump = (uint8_t)A.fx.sel[FXS_PUMP];
-    p->fx_dtime = (uint8_t)A.fx.sel[FXS_DTIME];
-    p->fx_rsize = (uint8_t)A.fx.sel[FXS_RSIZE];
-    p->gate = (uint8_t)A.gate;
-    p->chain_n = (uint8_t)A.chain_n;
-    memcpy(p->chain, A.chain, sizeof p->chain);
-}
 
 /* the browser version's two starting patterns (web/index.html), for a unit with nothing saved */
 static const uint8_t DEMO_P[2][16] = { {33, 33, 33, 45, 36, 36, 40, 33, 33, 45, 43, 36, 40, 36, 33, 33},
@@ -786,51 +768,9 @@ static void project_load(void)                      /* before the audio starts *
 {
     int n = plat_store_load(OBJ_PAT0, &proj_now, sizeof proj_now);
     uint32_t p, s, r;
-    int v5 = n == (int)sizeof proj_now && proj_now.version == PROJ_VERSION && proj_now.size == sizeof proj_now;
-    int v4 = v5 || (n == (int)PROJ_V4_SIZE && proj_now.version == 4u && proj_now.size == PROJ_V4_SIZE);
-    int v3 = n == (int)PROJ_V3_SIZE && proj_now.version == 3u && proj_now.size == PROJ_V3_SIZE;
-    int v2 = n == (int)PROJ_V2_SIZE && proj_now.version == 2u && proj_now.size == PROJ_V2_SIZE;
-    if (proj_now.magic == PROJ_MAGIC && (v4 || v3 || v2)) {   /* (v4: a version 4 or 5 save) */
-        for (r = 0; r < NE; r++)
-            acid1_set_knob(&A, (int)r, (r == KN_DECAY && proj_now.cal < 2u) ? v303_decay_from_law(proj_now.kv[r], proj_now.cal) : proj_now.kv[r]);
-        acid1_set_tempo(&A, proj_now.bpm);
-        A.p.square = proj_now.square;
-        A.mchan = proj_now.mchan & 15u;
-        A.character = (float)proj_now.character * (1.f / 255.f);
-        A.gen_scale = proj_now.gen_scale < NGEN ? proj_now.gen_scale : 0;
-        A.gen_notes = (float)proj_now.gen_notes * (1.f / 255.f);
-        A.gen_slides = (float)proj_now.gen_slides * (1.f / 255.f);
-        A.gen_accents = (float)proj_now.gen_accents * (1.f / 255.f);
-        A.vary = (float)proj_now.vary * (1.f / 255.f);
-        A.p.osc_reset = proj_now.osc_reset == 1u;
-        A.face_off = proj_now.face_off == 1u;
-        memcpy(A.pat, proj_now.pat, sizeof A.pat);
-        for (p = 0; p < NPAT; p++)
-            if (A.pat[p].len < 1u || A.pat[p].len > SEQ_STEPS)
-                A.pat[p].len = SEQ_STEPS;
-        acid1_select(&A, proj_now.cur < NPAT ? proj_now.cur : 0);
-        if (v3 || v4) {                             /* the effects as they were (a version 2 save: their defaults) */
-            for (r = 0; r < NFX; r++) {             /* (an older save: the newer pages at their defaults) */
-                float k = r < FX_V3_N ? proj_now.fx_k[r] : r < FX_V4_N ? (v4 ? proj_now.fx_k4[r - FX_V3_N] : -1.f)
-                        : v5 ? proj_now.fx_k5[r - FX_V4_N] : -1.f;
-                if (k >= 0.f && k <= 1.f)           /* (and a NaN fails both) */
-                    A.fx.k[r] = k;
-            }
-            A.fx.pedal = proj_now.fx_pedal < NPEDAL ? proj_now.fx_pedal : PEDAL_OFF;
-            A.fx.sel[FXS_MOD] = proj_now.fx_mod < NMOD ? proj_now.fx_mod : MOD_OFF;
-            A.fx.sel[FXS_PUMP] = proj_now.fx_pump < NPUMP ? proj_now.fx_pump : PUMP_OFF;
-            if (v4) A.fx.sel[FXS_DTIME] = proj_now.fx_dtime < NDTIME ? proj_now.fx_dtime : DLY_OFF;
-            if (v5) A.fx.sel[FXS_RSIZE] = proj_now.fx_rsize < NREV ? proj_now.fx_rsize : REV_OFF;
-            if (v5) A.gate = proj_now.gate < NGATE ? proj_now.gate : 0;
-            for (r = 0; r < NFX; r++)
-                FX.ks[r] = A.fx.k[r];               /* the strip starts on them, not gliding up from 0 */
-        }
-        if (v4 && proj_now.chain_n >= 2u && proj_now.chain_n <= 16u) {   /* the chain, from its first pattern */
-            for (r = 0; r < proj_now.chain_n; r++)
-                A.chain[r] = proj_now.chain[r] < NPAT ? proj_now.chain[r] : 0u;
-            A.chain_n = proj_now.chain_n;
-            A.chain_i = 0;
-        }
+    if (proj_apply(&A, &proj_now, n)) {
+        for (r = 0; r < NFX; r++)
+            FX.ks[r] = A.fx.k[r];                   /* the strip starts on them, not gliding up from 0 */
     } else {
         for (p = 0; p < 2u; p++)
             for (s = 0; s < SEQ_STEPS; s++) {
@@ -838,13 +778,13 @@ static void project_load(void)                      /* before the audio starts *
                 A.pat[p].step[s].pitch = DEMO_P[p][s];
             }
     }
-    proj_take(&proj_saved);
+    proj_take(&proj_saved, &A);
     proj_prev = proj_saved;
 }
 
 static void project_service(void)                   /* main loop, each frame */
 {
-    proj_take(&proj_now);
+    proj_take(&proj_now, &A);
     if (memcmp(&proj_now, &proj_prev, sizeof proj_now)) {
         proj_prev = proj_now;
         proj_changed_ms = fm1_ms;

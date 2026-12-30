@@ -31,8 +31,10 @@
   ol { margin: 0 0 16px; padding-left: 20px; }
   input[type=file] { font: inherit; font-size: 15px; color: var(--dim); max-width: 100%; }
   :focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
-  #alert { font-weight: 600; color: var(--led); }
-  #alert:empty { display: none; }
+  #alert, .alert { font-weight: 600; color: var(--led); }
+  #alert:empty, .alert:empty, #pstatus:empty { display: none; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; }
+  .row [hidden] { display: none; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
   a { color: inherit; }
 </style>
@@ -60,6 +62,13 @@
   <p id="status" role="status"></p>
   <p id="alert" role="alert"></p>
   <pre id="log"></pre>
+  <h2 data-t="path"></h2>
+  <p data-t="pawhy"></p>
+  <p class="row"><button id="psave" data-t="psave"></button> <button id="pload" data-t="pload"></button> <button id="pundo" hidden data-t="pundo"></button></p>
+  <input type="file" id="pfile" accept=".json,application/json" hidden>
+  <p id="pstatus" role="status"></p>
+  <p id="palert" class="alert" role="alert"></p>
+  <p class="small"><span data-t="paplay"></span> <a href="play/" data-t="playlink"></a></p>
   <h2 data-t="stockh"></h2>
   <p class="small" data-t="stockwhy"></p>
   <ol class="small">
@@ -95,8 +104,22 @@ const TEXT = {
     bricklink: "recovering an FM-1 that won't start (X0X's manual)",
     beta: "No warranty: if your FM-1 is damaged or misbehaves because of this firmware, the authors are not responsible. Use it at your own risk.",
     back: "To go back to the official firmware, use \"Back to the stock firmware\" below, or M-VAVE's own updater, M-UPGRADE (Downloads → PC Software → M-UPGRADE).",
+    path: "Your patterns",
+    pawhy: "Another firmware can write over what you made in ACID-1. Save it to this computer first: all 16 patterns, the knobs, the effects and the settings go into one small file. Load puts it back. Stop the pattern before you press.",
+    psave: "Save my patterns", pload: "Load my patterns", pundo: "Put the old ones back",
+    paplay: "The browser version reads and writes the same files:",
+    preading: "Reading the FM-1", pwriting: "Sending to the FM-1",
+    psaved: "Saved as ", pkeep: ". It is in your downloads.",
+    ploaded: "Loaded. Leave the FM-1 on and stopped for 5 seconds, so it can save them.",
+    pundone: "The old patterns are back. Leave the FM-1 on and stopped for 5 seconds, so it can save them.",
+    pnotfound: "No ACID-1 found. Check the USB cable (a data cable), and close other pages and apps that use MIDI.",
+    pold: "This ACID-1 is too old for this. Press Install first: your patterns stay on the FM-1. Then try again.",
+    plost: "The connection broke. Check the cable and try again.",
+    pplaying: "The FM-1 is playing. Press PLAY to stop it, then try again.",
+    prefused: "The FM-1 did not take the file. Nothing was changed.",
+    pbad: "That is not an ACID-1 pattern file. Nothing was changed.",
     stockh: "Back to the stock firmware",
-    stockwhy: "This writes M-VAVE's own FM-1 firmware (V15 or V16) back, from ACID-1 (or its safe mode) over the same USB cable. ACID-1's saved patterns are lost.",
+    stockwhy: "This writes M-VAVE's own FM-1 firmware (V15 or V16) back, from ACID-1 (or its safe mode) over the same USB cable. ACID-1's saved patterns are lost, so save them above first.",
     stock1: "Download M-VAVE's FM-1 firmware:",
     stock1b: "If the FM-1 doesn't take it, V15 (Internet Archive):",
     stock2: "Choose the file you downloaded:",
@@ -232,6 +255,54 @@ async function run(img, product, isStock) {
   $("go").disabled = !image;
   $("stockgo").disabled = !stock;
 }
+
+/* the patterns, out to a file and back in (acid1file.js, fm1proj.js). Before a load the FM-1's own are read and kept
+   here, so one press puts them back */
+let before = null;
+const psay = (k, arg = "", fail = false) => { $("pstatus").textContent = fail ? "" : t(k) + arg; $("palert").textContent = fail ? t(k) + arg : ""; };
+async function patterns(fn) {
+  if (writing) return;
+  if (!navigator.requestMIDIAccess) { psay("nomidi", "", true); return; }
+  const all = ["go", "stockgo", "psave", "pload", "pundo"].map($);
+  let midi, dev;
+  try { midi = await navigator.requestMIDIAccess({ sysex: true }); } catch (e) { psay("denied", "", true); return; }
+  writing = true; all.forEach((b) => { b.disabled = true; });
+  try { dev = await pxFind(midi); await fn(dev); }
+  catch (e) { log(String(e && e.stack || e)); if (e && TEXT[lang][e.code]) psay(e.code, "", true); else psay("error", e && e.message, true); }
+  if (dev) dev.close();
+  writing = false; all.forEach((b) => { b.disabled = false; });
+  $("go").disabled = !image; $("stockgo").disabled = !stock;
+}
+$("psave").addEventListener("click", () => patterns(async (dev) => {
+  psay("preading");
+  const p = ACID1_FILE.decode(await pxRead(dev));
+  if (!p) throw pxFail("plost");
+  const a = document.createElement("a"), n = ACID1_FILE.name();
+  a.href = URL.createObjectURL(new Blob([ACID1_FILE.text(p, "FM-1")], { type: "application/json" })); a.download = n;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  psay("psaved", n + t("pkeep"));
+}));
+$("pload").addEventListener("click", () => $("pfile").click());
+$("pfile").addEventListener("change", async (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const p = f.size < 100000 ? ACID1_FILE.parse(await f.text()) : null;
+  e.target.value = "";
+  if (!p) { psay("pbad", "", true); return; }
+  patterns(async (dev) => {
+    psay("pwriting");
+    const was = await pxRead(dev);
+    await pxWrite(dev, ACID1_FILE.encode(p));
+    before = was; $("pundo").hidden = false;
+    psay("ploaded");
+  });
+});
+$("pundo").addEventListener("click", () => patterns(async (dev) => {
+  psay("pwriting");
+  await pxWrite(dev, before);
+  before = null; $("pundo").hidden = true;
+  psay("pundone");
+}));
 
 $("go").addEventListener("click", () => run(image, meta.product, false));
 $("stockgo").addEventListener("click", () => { if (stock) run(stock.image, stock.product, true); });

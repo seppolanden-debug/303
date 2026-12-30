@@ -14,8 +14,10 @@ computer, where every build is tested, and in a browser.
 
 Custom firmware, no warranty: you install it at your own risk.
 
-**Back up your work first**, with the firmware you are on now. ACID-1 keeps its patterns and settings in the part of the
-FM-1's memory where other firmwares keep theirs, in a format of its own. It can't read their projects and writes over
+**Back up your work first**, with the firmware you are on now. From ACID-1, *Save my patterns* on the
+[install page](https://seppolanden-debug.github.io/303/) puts all 16 patterns, the knobs, the effects and the settings
+in a file, and *Load my patterns* puts them back; the browser version reads and writes the same files. ACID-1 keeps
+its patterns and settings in the part of the FM-1's memory where other firmwares keep theirs, in a format of its own. It can't read their projects and writes over
 some of them, and another firmware may write over ACID-1's.
 
 ## The sound

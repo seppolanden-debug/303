@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Make ACID-1's installer site (GitHub Pages: https://seppolanden-debug.github.io/303/):
 
-  index.html                  the web installer (web/install/installer.html with fm1pkg.js, fm1ota.js and the
+  index.html                  the web installer (web/install/installer.html with fm1pkg.js, fm1ota.js,
+                              acid1file.js, fm1proj.js (the patterns to a file and back) and the
                               package's metadata inlined; Chrome or Edge, Web MIDI)
   firmware/acid1-VERSION.fwsc the package it writes; also a plain download
   load.html                   the load meter: the FM-1's load and profile over USB (web/install/load.html with
@@ -46,7 +47,9 @@ def main(pkg, version, out):
     (out / "firmware").mkdir(parents=True)
     shutil.copyfile(pkg, out / "firmware" / name)
     lib = strip_module((WEB / "fm1pkg.js").read_text(encoding="utf-8")) + "\n" + \
-        strip_module((WEB / "fm1ota.js").read_text(encoding="utf-8"))
+        strip_module((WEB / "fm1ota.js").read_text(encoding="utf-8")) + "\n" + \
+        (WEB.parent / "acid1file.js").read_text(encoding="utf-8") + "\n" + \
+        strip_module((WEB / "fm1proj.js").read_text(encoding="utf-8"))
     page = (WEB / "installer.html").read_text(encoding="utf-8")
     meta = json.dumps({"version": version, "product": product, "pkg": "firmware/" + name})
     for mark in ("/*LIB*/", "/*META*/"):

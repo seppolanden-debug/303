@@ -139,11 +139,16 @@ kbd{font:600 14px/1 Inter,sans-serif;border:1px solid #4a4d51;border-bottom-widt
     <button id="demo" type="button">Demo into this pattern</button>
     <button id="clear" type="button">Clear this pattern</button>
     <span class="seg" role="group" aria-label="Oversampling"><button id="os4" type="button" aria-pressed="true">4x quality</button><button id="os2" type="button" aria-pressed="false">2x, lighter</button><button id="os1" type="button" aria-pressed="false">1x, lightest</button></span>
+    <button id="fsave" type="button">Save to a file</button>
+    <button id="fload" type="button">Load a file</button>
+    <button id="fundo" type="button" hidden>Undo the load</button>
+    <input id="ffile" type="file" accept=".json,application/json" hidden>
     <button id="ptext" type="button" aria-expanded="false">Patterns as text</button>
     <button id="midi" type="button">MIDI clock</button>
     <span id="midiBox" hidden><label>In <select id="midiIn"></select></label> <label>Out <select id="midiOut"></select></label></span>
     <span class="note" id="midiNote"></span>
   </div>
+  <p class="tools note" id="fileNote" role="status">A saved file goes into an FM-1 too, and one saved from an FM-1 opens here: use Save and Load on <a href="https://seppolanden-debug.github.io/303/" style="color:inherit">the install page</a>.</p>
   <div id="ptextBox" class="ptext" hidden>
     <p class="note">One line a pattern: notes like A1 or C#2, ! an accent, / a slide into the next, . a rest. Copy it to keep or share; paste lines (P1: ... or just the notes) and press Load to write them into those patterns.</p>
     <textarea id="ptextArea" rows="8" spellcheck="false" aria-label="The 16 patterns as text"></textarea>
@@ -745,6 +750,33 @@ function parsePatterns(txt) {
   });
   return { out, errs };
 }
+/* the patterns, knobs, effects and settings as a file (acid1file.js), the same the install page saves from an FM-1 */
+const F = globalThis.ACID1_FILE;
+let undoFile = null;
+$('fsave').addEventListener('click', () => {
+  saved();                                       /* (the pattern playing goes into S.pats) */
+  const a = document.createElement('a'), n = F.name();
+  a.href = URL.createObjectURL(new Blob([F.text(S, 'browser')], { type: 'application/json' })); a.download = n;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  $('fileNote').textContent = 'Saved as ' + n + '. It is in your downloads.';
+});
+function loadProject(p) {
+  const c = structuredClone(p), q = c.pats[c.cur];
+  if (S.run) { btn(B_PLAY, 1); btn(B_PLAY, 0); }
+  Object.assign(S, c, { sup: c.sup || 0, f: q.f.slice(), p: q.p.slice(), len: q.len, next: -1 });
+  stateMsgs().forEach(send);
+}
+$('fload').addEventListener('click', () => $('ffile').click());
+$('fundo').addEventListener('click', () => { loadProject(undoFile); $('fundo').hidden = true; $('fileNote').textContent = 'What you had before is back.'; });
+$('ffile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const p = f.size < 100000 ? F.parse(await f.text()) : null; e.target.value = '';
+  if (!p) { $('fileNote').textContent = 'That is not an ACID-1 pattern file. Nothing was changed.'; return; }
+  saved(); undoFile = F.parse(F.text(S, 'browser'));
+  loadProject(p);
+  $('fundo').hidden = false; $('fileNote').textContent = 'Loaded ' + f.name + '. Press Play. Undo the load puts back what you had.';
+});
+
 $('ptext').addEventListener('click', () => {
   const box = $('ptextBox'), open = box.hidden;
   box.hidden = !open; $('ptext').setAttribute('aria-expanded', open);

@@ -98,7 +98,12 @@ fuzz-san:
 screens: build/screenshot
 	./build/screenshot build/screens.ppm
 
-test: build/sim build/seqtest build/fxtest build/fxtest2x build/fuzztest build/fxfuzz build/usbdesc build/usbdesc-loader
+build/projtest: host/projtest.c firmware/src/app/acid1_proj.h $(CORE) core/*.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Icore -o $@ host/projtest.c $(CORE) -lm
+
+test: build/projtest build/sim build/seqtest build/fxtest build/fxtest2x build/fuzztest build/fxfuzz build/usbdesc build/usbdesc-loader
+	./build/projtest
 	./build/usbdesc
 	./build/usbdesc-loader
 	./build/sim verify
@@ -112,11 +117,12 @@ test: build/sim build/seqtest build/fxtest build/fxtest2x build/fuzztest build/f
 demo: build/sim
 	./build/sim demo build/acid1_demo.wav
 
-web:
+web: build/projtest
 	sh web/build.sh
 	node web/test.mjs
 	node web/install-test.mjs
 	node web/load-test.mjs
+	node web/proj-test.mjs
 
 clean:
 	rm -rf build web/acid1.wasm web/acid1-engine.js
