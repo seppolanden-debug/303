@@ -277,11 +277,15 @@ static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
         e = put_i(e, a->cur + 1);
         if (a->next >= 0) put_i(put_s(e, ">"), a->next + 1);
         else if (a->chain_n >= 2) put_i(put_s(e, ">"), a->chain[(a->chain_i + 1) % a->chain_n] + 1);
-        if (a->page == PAGE_SETTINGS && a->version) {    /* which build: its last word (a dev build's commit) */
+        if (a->page == PAGE_SETTINGS && a->version) {    /* which build: "0.3 BETA 2C" */
             const char *v = a->version;
-            for (const char *q = a->version; *q; q++) if (*q == ' ') v = q + 1;
-            char cv[24], *e = put_s(cv, v);
+            char cv[40], *e = put_s(cv, v);
             if (a->cores) { e = put_s(e, " "); e = put_i(e, a->cores); put_s(e, "C"); }    /* "2C": both cores */
+            if (text_w(&FONT_XS, cv) > 68) {             /* no room beside the battery: its last word (a dev build's commit) */
+                for (const char *q = a->version; *q; q++) if (*q == ' ') v = q + 1;
+                e = put_s(cv, v);
+                if (a->cores) { e = put_s(e, " "); e = put_i(e, a->cores); put_s(e, "C"); }
+            }
             text_r(c, 230, 15, &FONT_XS, cv, C_N3);          /* small: room for the battery beside it */
             int bx = 30 + text_w(&FONT_M, "SETTINGS") + 7;   /* the battery, just after the title */
             if (a->battery == 4) text(c, bx, 15, &FONT_XS, "USB", C_NOTE);          /* on a USB host's power */

@@ -238,7 +238,7 @@ make build/vnull   # the voice's null test: did a change to the 303's code chang
 to main builds the package on GitHub and puts it on the web installer:
 https://seppolanden-debug.github.io/303/ (Chrome or Edge, the FM-1 on USB). A branch `release/X.Y` builds that version as
 its tag will, to try on an FM-1 first; the tag `vX.Y` publishes it. The FM-1 answers over USB with ACID-1's own number,
-FM-1_1394 and the version (0.2 is FM-1_1394000200), and `fmhub.json` is ACID-1's card on
+FM-1_1394 and the version (0.3 is FM-1_1394000300), and `fmhub.json` is ACID-1's card on
 [The Firmware Hub](https://thefirmwarehub.com/). The page can also put
 M-VAVE's stock firmware back. An Android phone with Chrome and a charged battery is a good place to flash
 from: it rides through a power cut that would stop a desktop half way, and it has flashed every build since
