@@ -200,7 +200,7 @@ again goes back to step mode; a key still held then is let go of.
 
 SEQ held, the black keys after new line, undo and vary: the 4th and 5th rotate the pattern a step left or
 right within its length (the same notes, the accents and slides on other beats), the 6th clears it to
-rests (pitches and length kept, for the next taps), the 7th starts a chain: press the patterns in the
+rests, every note back to C2 (the length kept; undo brings the old line back), the 7th starts a chain: press the patterns in the
 order they should play (the same one twice is fine), then let go of SEQ. Two or more play in turn,
 each after the last step of the one before, round and round; the top line shows the next one (P2>3),
 PLAY or a MIDI START begins from the chain's first, and picking a single pattern (SEQ + its key, or a

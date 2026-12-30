@@ -861,7 +861,10 @@ static uint16_t sbuf[2][SCR_W * STRIP] X0X_POOL;
 static void screen_frame(unsigned skip)            /* skip: zones another screen has (bits) */
 {
     unsigned m = screen_changed(&scr, &A, fm1_ms) & ~skip;
-    int z, y, h, b = 0;
+    static int b;                              /* goes on where the last frame ended: its last strip may still be going
+                                                  out, and starting at buffer 0 again drew over it (an odd number of strips:
+                                                  a slice of the roll under the knobs' readout, x0x, 30 Dec 2026) */
+    int z, y, h;
     uint32_t i;
     for (z = 0; z < SCR_NZ; z++) {
         if (!(m & (1u << z)))

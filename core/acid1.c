@@ -483,9 +483,9 @@ void acid1_key(acid1_t *a, int key, int down, uint32_t now)
                 undo_push(a, a->cur, 0, now);
                 rotate(a, bi == BK_ROTL ? 1 : -1);
                 tool(a, bi == BK_ROTL ? TOOL_ROTL : TOOL_ROTR, now);
-            } else if (bi == BK_CLEAR) {                  /* every step a rest; the pitches kept for the next taps */
+            } else if (bi == BK_CLEAR) {                  /* every step a rest at a new pattern's note; undo has the old line */
                 undo_push(a, a->cur, 0, now);
-                for (int i = 0; i < SEQ_STEPS; i++) a->step[i].flags = 0;
+                for (int i = 0; i < SEQ_STEPS; i++) { a->step[i].flags = 0; a->step[i].pitch = DEFAULT_PITCH; }
                 tool(a, TOOL_CLEAR, now);
             } else if (bi == BK_CHAIN) {                  /* a new chain: the patterns pressed next, in order (the
                                                              one playing plays on until SEQ is let go) */

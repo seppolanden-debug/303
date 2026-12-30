@@ -103,9 +103,9 @@ static char *put_note(char *p, int midi)
     return put_i(put_s(p, N[midi % 12]), midi / 12 - 1);
 }
 
-/* the six meters, in the order the knobs sit: Accent and Tuning on the left, the filter on the right */
+/* the six meters, in the order the knobs sit: PRESETS (Tuning) and ALGORITHM (Accent) on the left, the filter on the right */
 static const struct { int role; const char *label, *name; } METER[6] = {
-    { KN_ACCENT, "ACC", "ACCENT" }, { KN_TUNING, "TUNE", "TUNING" }, { KN_CUTOFF, "CUT", "CUTOFF" },
+    { KN_TUNING, "TUNE", "TUNING" }, { KN_ACCENT, "ACC", "ACCENT" }, { KN_CUTOFF, "CUT", "CUTOFF" },
     { KN_RESO, "RES", "RESONANCE" }, { KN_ENVMOD, "ENV", "ENV MOD" }, { KN_DECAY, "DEC", "DECAY" } };
 
 static int focus_on(const acid1_t *a, uint32_t now) { return a->focus >= 0 && now - a->focus_ms < SCR_FOCUS_MS; }
@@ -842,15 +842,15 @@ static const char *cc_label(char *b, const acid1_t *a, int role, int fx, const c
 /* the strip's knobs, a page at a time, in the order they sit: Accent and Tuning on the left, K1-K4 on the right */
 typedef struct { int role, fx; const char *label, *name; } fxm_t;
 static const fxm_t FXM[FX_PAGES][6] = {
-    { { EN_ALGO, FX_GAIN, "GAIN", "BX GAIN" }, { EN_PRESET, FX_TILT, "TILT", "EQ TILT" }, { EN_K1, FX_DRIVE, "DRIVE", "DRIVE" },
+    { { EN_PRESET, FX_TILT, "TILT", "EQ TILT" }, { EN_ALGO, FX_GAIN, "GAIN", "BX GAIN" }, { EN_K1, FX_DRIVE, "DRIVE", "DRIVE" },
       { EN_K2, FX_FILTER, "FILT", "FILTER" }, { EN_K3, FX_BLEND, "BLEND", "BLEND" }, { EN_K4, FX_LEVEL, "LEVEL", "LEVEL" } },
-    { { EN_ALGO, FX_BITS, "BITS", "CRUSH BITS" }, { EN_PRESET, FX_RATE, "RATE", "CRUSH RATE" }, { EN_K1, FX_DJF, "DJ", "DJ FILTER" },
+    { { EN_PRESET, FX_RATE, "RATE", "CRUSH RATE" }, { EN_ALGO, FX_BITS, "BITS", "CRUSH BITS" }, { EN_K1, FX_DJF, "DJ", "DJ FILTER" },
       { EN_K2, FX_DJRES, "RES", "FILTER RES" }, { EN_K3, FX_MRATE, "SPEED", "MOD SPEED" }, { EN_K4, FX_MDEPTH, "DEPTH", "MOD DEPTH" } },
-    { { EN_ALGO, FX_COMP, "COMP", "COMPRESSION" }, { EN_PRESET, FX_PUMPAMT, "PUMP", "PUMP" }, { EN_K1, FX_ATT, "ATT", "ATTACK" },
+    { { EN_PRESET, FX_PUMPAMT, "PUMP", "PUMP" }, { EN_ALGO, FX_COMP, "COMP", "COMPRESSION" }, { EN_K1, FX_ATT, "ATT", "ATTACK" },
       { EN_K2, FX_REL, "REL", "RELEASE" }, { EN_K3, FX_PMIX, "MIX", "PARALLEL MIX" }, { EN_K4, FX_OUT, "OUT", "OUTPUT" } },
-    { { EN_ALGO, FX_DSEND, "SEND", "DELAY SEND" }, { EN_PRESET, FX_DFB, "FDBK", "FEEDBACK" }, { EN_K1, FX_DLOW, "LOW", "LOW CUT" },
+    { { EN_PRESET, FX_DFB, "FDBK", "FEEDBACK" }, { EN_ALGO, FX_DSEND, "SEND", "DELAY SEND" }, { EN_K1, FX_DLOW, "LOW", "LOW CUT" },
       { EN_K2, FX_DHIGH, "HIGH", "HIGH CUT" }, { EN_K3, FX_DWOW, "WOW", "TAPE WOW" }, { EN_K4, FX_DLEVEL, "LEVEL", "ECHO LEVEL" } },
-    { { EN_ALGO, FX_RSEND, "SEND", "HALL SEND" }, { EN_PRESET, FX_RDECAY, "DECAY", "DECAY" }, { EN_K1, FX_RLOW, "LOW", "LOW CUT" },
+    { { EN_PRESET, FX_RDECAY, "DECAY", "DECAY" }, { EN_ALGO, FX_RSEND, "SEND", "HALL SEND" }, { EN_K1, FX_RLOW, "LOW", "LOW CUT" },
       { EN_K2, FX_RHIGH, "HIGH", "HIGH CUT" }, { EN_K3, FX_RPRE, "PRE", "PRE-DELAY" }, { EN_K4, FX_RLEVEL, "LEVEL", "HALL LEVEL" } } };
 
 /* the formant renames knobs 3 and 4 */

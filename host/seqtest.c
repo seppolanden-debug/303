@@ -481,8 +481,8 @@ int main(void)
         acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk[BK_ROTR], &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
         check(!memcmp(&A.pat[0], &base, sizeof base), "SEQ + 5th: rotated right, back where it was");
         acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk[BK_CLEAR], &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
-        int rests = 1; for (int s2 = 0; s2 < SEQ_STEPS; s2++) rests &= A.step[s2].flags == 0 && A.step[s2].pitch == base.step[s2].pitch;
-        check(rests && A.pat[0].len == 8, "SEQ + 6th: cleared to rests, pitches and length kept");
+        int rests = 1; for (int s2 = 0; s2 < SEQ_STEPS; s2++) rests &= A.step[s2].flags == 0 && A.step[s2].pitch == 36;
+        check(rests && A.pat[0].len == 8, "SEQ + 6th: cleared to rests, every note back to C2, the length kept");
         acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk[BK_UNDO], &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
         check(!memcmp(&A.pat[0], &base, sizeof base), "  undone");
 
