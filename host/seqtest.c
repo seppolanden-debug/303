@@ -228,8 +228,17 @@ int main(void)
         check(A.character >= 0.5f && fabsf(A.voice.asym[0] - 0.015f * c) < 1e-6f && fabsf(A.voice.thump - 0.5f * c * (float)Q.os / 4.f) < 1e-6f,
               "knob 1 to half way: the listening test's B");
         check(A.kv[KN_CUTOFF] == cut0, "the 303's cutoff untouched by knob 1 on this page");
+        check(!A.face_off, "the acid face is on at first");
+        press(&A, BTN_SLIDE, &ms);
+        check(A.face_off, "Slide tapped on the settings page: the face off");
+        acid1_button(&A, BTN_SLIDE, 1, ms); tap(&A, acid1_white_key(2), &ms); acid1_button(&A, BTN_SLIDE, 0, ms); ms += 50;
+        check(A.face_off, "Slide held with a step there marks the step, the face stays off");
+        press(&A, BTN_SLIDE, &ms);
+        check(!A.face_off, "and a tap again: on");
         press(&A, BTN_MIDI, &ms);
         check(A.page == 0, "GLO tapped again: back to the 303");
+        press(&A, BTN_SLIDE, &ms);
+        check(!A.face_off, "Slide on the 303's page leaves the face alone");
     }
 
     /* --- pattern tools: transpose, new line, undo, vary --- */

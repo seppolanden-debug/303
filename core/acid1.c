@@ -696,7 +696,8 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
             }
         } else {
             /* play-in mode, pressed on its own (no key while held): the mark on the note just entered */
-            if (*held && !*used && a->playin == 1 && a->last_written >= 0)
+            if (!acc && *held && !*used && a->page == PAGE_SETTINGS) a->face_off = !a->face_off;   /* the settings page's FACE */
+            else if (*held && !*used && a->playin == 1 && a->last_written >= 0)
                 a->step[a->last_written].flags ^= (uint8_t)(acc ? ST_ACC : ST_SLIDE);
             *held = 0;
         }

@@ -712,7 +712,8 @@ typedef struct {
     uint8_t gen_scale, gen_notes, gen_slides, gen_accents, vary;   /* the settings page, 0..255 for 0..1 */
     uint8_t cal;                                  /* DECAY's law when saved: 2 the 303's circuit; 1 the Bassline's, 0 the first (moved on load) */
     uint8_t osc_reset;                            /* the settings page's OSC START: 0 free (the 303), 1 reset */
-    uint8_t res[9];                               /* room for settings to come (0: their default) */
+    uint8_t face_off;                             /* the settings page's FACE: 0 on (and in older saves), 1 off */
+    uint8_t res[8];                               /* room for settings to come (0: their default) */
     pattern_t pat[NPAT];
     /* version 3: the effects' three pages (their knobs, the pedal, the mod and the pump choices) */
     float fx_k[FX_V3_N];
@@ -756,6 +757,7 @@ static void proj_take(proj_t *p)                    /* main loop: a snapshot of 
     p->gen_accents = (uint8_t)(A.gen_accents * 255.f + 0.5f);
     p->vary = (uint8_t)(A.vary * 255.f + 0.5f);
     p->osc_reset = (uint8_t)(A.p.osc_reset != 0);
+    p->face_off = (uint8_t)(A.face_off != 0);
     p->cal = 2u;
     memcpy(p->pat, A.pat, sizeof A.pat);
     for (r = 0; r < FX_V3_N; r++)
@@ -801,6 +803,7 @@ static void project_load(void)                      /* before the audio starts *
         A.gen_accents = (float)proj_now.gen_accents * (1.f / 255.f);
         A.vary = (float)proj_now.vary * (1.f / 255.f);
         A.p.osc_reset = proj_now.osc_reset == 1u;
+        A.face_off = proj_now.face_off == 1u;
         memcpy(A.pat, proj_now.pat, sizeof A.pat);
         for (p = 0; p < NPAT; p++)
             if (A.pat[p].len < 1u || A.pat[p].len > SEQ_STEPS)

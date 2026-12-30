@@ -364,7 +364,7 @@ static void face_make(void)
 static int face_level(const acid1_t *a)                              /* 0 .. 15 */
 {
     float r = a->kv[KN_RESO];
-    if (r < 0.5f) return 0;
+    if (a->face_off || r < 0.5f) return 0;
     if (r > 0.85f && a->running && a->pos >= 0 && (a->step[a->pos].flags & (ST_NOTE | ST_ACC)) == (ST_NOTE | ST_ACC))
         return 10;
     return 1 + (int)((r - 0.5f) * 6.f + 0.5f);                       /* 1 at half, 4 at full */
@@ -397,7 +397,7 @@ static void draw_face_still(cv_t *c, const acid1_t *a)
  * roll redraws a frame each FACE_FRAME_MS while it plays. While
  * a step is held or Accent or Slide is down it stays dim, so the notes read */
 static struct { uint32_t now; float phi, glow; int lv, sx, sy, last_pos; uint32_t kick_at; signed char my[63]; } fl;
-static int face_live(const acid1_t *a) { return a->running && !a->playin; }
+static int face_live(const acid1_t *a) { return a->running && !a->playin && !a->face_off; }
 static void face_live_frame(const acid1_t *a, uint32_t now)
 {
     if (fl.now == now) return;
@@ -1000,12 +1000,15 @@ static void draw_settings(cv_t *c, const acid1_t *a)
     if (a->vary > 0.005f) put_pct(b, 0.3f * a->vary); else put_s(b, "off");
     set_row(c, 69, "VARY EACH LOOP", b, a->vary, "K4", a->vary > 0.005f);
     set_row(c, 82, "OSC START", a->p.osc_reset ? "RESET" : "FREE", -1.f, "WAVE", a->p.osc_reset);
-    rect(c, 10, 97, 222, 1, C_N1);
-    text(c, 10, 99, &FONT_XS, "NEW LINES: SEQ + 1st black key", C_N3);
-    set_row(c, 112, "SCALE", acid1_scale_name[a->gen_scale], -1.f, "SEL", 1);
-    put_pct(b, a->gen_notes);   set_row(c, 125, "NOTES", b, a->gen_notes, "TUNE", 1);
-    put_pct(b, a->gen_slides);  set_row(c, 138, "SLIDES", b, a->gen_slides, "K2", 1);
-    put_pct(b, a->gen_accents); set_row(c, 151, "ACCENTS", b, a->gen_accents, "K3", 1);
+    set_row(c, 95, "FACE", a->face_off ? "OFF" : "ON", -1.f, "SLIDE", !a->face_off);
+    rect(c, 10, 110, 222, 1, C_N1);
+    text(c, 10, 112, &FONT_XS, "NEW LINES: SEQ + 1st black key", C_N3);
+    set_row(c, 125, "SCALE", acid1_scale_name[a->gen_scale], -1.f, "SEL", 1);
+    put_pct(b, a->gen_notes);   set_row(c, 138, "NOTES", b, a->gen_notes, "TUNE", 1);
+    text(c, 10, 151, &FONT_XS, "SLIDES", C_WHITE);        /* two on the last row: K2 and K3 */
+    put_pct(b, a->gen_slides);  text_r(c, 86, 151, &FONT_XS, b, C_NOTE); text_r(c, 104, 151, &FONT_XS, "K2", C_N2);
+    text(c, 116, 151, &FONT_XS, "ACCENTS", C_WHITE);
+    put_pct(b, a->gen_accents); text_r(c, 205, 151, &FONT_XS, b, C_NOTE); text_r(c, 232, 151, &FONT_XS, "K3", C_N2);
 }
 static void draw_settings_knobs(cv_t *c, const acid1_t *a, uint32_t now)
 {
@@ -1128,7 +1131,7 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
         uint32_t st = (uint32_t)(a->character * 1000.f) * 16u + (uint32_t)a->mchan;
         st = mix32(st, (uint32_t)(a->gen_notes * 1000.f)); st = mix32(st, (uint32_t)(a->gen_slides * 1000.f));
         st = mix32(st, (uint32_t)(a->gen_accents * 1000.f)); st = mix32(st, (uint32_t)(a->vary * 1000.f));
-        st = mix32(st, (uint32_t)a->gen_scale); st = mix32(st, (uint32_t)a->p.osc_reset);
+        st = mix32(st, (uint32_t)a->gen_scale); st = mix32(st, (uint32_t)(a->p.osc_reset + 2 * a->face_off));
         r = mix32(r, st); n = mix32(n, st);
     }
     t = mix32(t, tool_on(a, now) ? 0x7700u + (uint32_t)a->tool : 0u); t = mix32(t, (uint32_t)(a->transpose + 64));

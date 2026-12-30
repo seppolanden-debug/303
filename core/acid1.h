@@ -42,7 +42,7 @@ enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
 #define BTN_ACC    B_ENV          /* held: steps pressed get an accent (step mode) or are played in with one;
                                      pressed on its own in play-in mode: accent on the note just entered (beside
                                      SLIDE: the pair together) */
-#define BTN_SLIDE  B_SCL          /* the same for slide */
+#define BTN_SLIDE  B_SCL          /* the same for slide; tapped on the settings page: the acid face on or off */
 #define BTN_MODE   B_REC          /* step mode -> play-in mode -> free play -> step mode */
 #define BTN_MIDI   B_GLO          /* tapped: the settings page and back; held: the white keys set the MIDI channel
                                       (1-16) and the screen shows what arrives */
@@ -194,6 +194,8 @@ typedef struct {
 #if ACID1_FACE
     int16_t scope[2048]; uint32_t scope_w, scope_ph;   /* every 2nd voice sample (85 ms at 48 kHz), for the face's mouth */
 #endif
+    uint8_t face_off;                  /* 1: no acid face behind the roll (a tap on BTN_SLIDE on the settings page), for
+                                          whoever a moving, flashing picture bothers; 0: on */
 } acid1_t;
 
 enum { GEN_MINOR, GEN_PHRYGIAN, GEN_DORIAN, GEN_PENTA, GEN_BLUES, NGEN };
