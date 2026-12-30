@@ -9,5 +9,6 @@
   "video": "https://www.youtube.com/watch?v=rd2ffzBCHPE",
   "image": "assets/card.png",
   "color": "#FFD628",
-  "sounds": "own: the power-on greeting, a synthetic voice (espeak-ng) vocoded with ACID-1's own saw"
+  "sounds": "own: the power-on greeting, a synthetic voice (espeak-ng) vocoded with ACID-1's own saw",
+  "verify": "hub-7f426aec"
 }
