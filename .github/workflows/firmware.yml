@@ -71,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           pkg=$(find dl -name '*.fwsc' | head -1)
-          python3 tools/make_installer.py "$pkg" "0.2-dev ${GITHUB_SHA::7}" site
+          python3 tools/make_installer.py "$pkg" "0.3-dev ${GITHUB_SHA::7}" site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
