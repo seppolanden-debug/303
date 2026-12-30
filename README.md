@@ -6,6 +6,9 @@ ACID-1 is beta firmware for the M-VAVE FM-1, built on [Felucca](https://github.c
 hardware layer by way of [X0X](https://github.com/charlesvestal/fm1-x0x). The same core also runs on a desktop
 computer, where every build is tested, and in a browser.
 
+Idea, sound and testing by Seppo L. Code written with [Claude](https://claude.com), by Anthropic (Opus 5.6, Opus 5.5 and
+Sonnet 5.6).
+
 - **Install it** (Chrome or Edge, with the FM-1 plugged in by USB): <https://seppolanden-debug.github.io/303/>
 - **Try it in your browser**, on a computer or a phone, no FM-1 needed: <https://seppolanden-debug.github.io/303/play/>
 - **Watch how it works** (7 minutes, made with AI): <https://www.youtube.com/watch?v=V5XT6xOaCX0>
