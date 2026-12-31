@@ -895,7 +895,7 @@ static const char *fx_value(char *b, const acid1_t *a, int fx, float v)
     case FX_RATE:   put_i(b, (int)(fx_rate_hz(v, a->sr) + 0.5f)); return v > 0.002f ? "Hz held" : "Hz: off";
     case FX_DJF: { float d = v - 0.5f;
                    if (d < 0.004f && d > -0.004f) { put_s(b, "-"); return "off: the middle"; }
-                   put_i(b, (int)(fx_djf_hz(v) + 0.5f)); return d < 0.f ? "Hz low-pass" : "Hz high-pass"; }
+                   put_i(b, (int)(fx_djf_hz(v) + 0.5f)); return d < 0.f ? "Hz LP" : "Hz HP"; }
     case FX_DJRES:  put_fixed(b, fx_djq(v), 1, 0); return "Q";
 #if FX_FORMANT
     case FX_MRATE:  if (a->fx.sel[FXS_MOD] == MOD_FORMANT) {
@@ -929,6 +929,40 @@ static const char *fx_value(char *b, const acid1_t *a, int fx, float v)
     }
 }
 
+/* a knob being turned: its name and number on top, and all six knobs below in the order they sit, the turned one lit.
+ * sel -1: the knob or button is not one of the six (SELECT, the tempo), so a thin line shows where it is: frac 0..1,
+ * or choice k of n */
+typedef struct { float v; int bip, dim; const char *label; } knob6_t;
+static void draw_turned(cv_t *c, const char *name, const char *val, const char *unit, uint16_t vcol, const knob6_t k[6], int sel,
+                        float frac, int k_of, int n, uint16_t lcol)
+{
+    char u[32]; int i = 0;
+    int x = text(c, 10, 164, &FONT_M, name, C_WHITE), room = 232 - x - 8 - text_w(&FONT_M, val) - 4;
+    while (unit[i] && i < 31) { u[i] = unit[i]; i++; }
+    u[i] = 0;
+    if (text_w(&FONT_XS, u) > room) { for (i = 0; u[i] && u[i] != ' ' && u[i] != ':'; i++) {} u[i] = 0; }    /* no room: "Hz" */
+    if (text_w(&FONT_XS, u) > room) u[0] = 0;
+    int xr = 232;
+    if (u[0]) { text_r(c, xr, 173, &FONT_XS, u, C_N3); xr -= text_w(&FONT_XS, u) + 4; }
+    text_r(c, xr, 164, &FONT_M, val, vcol);
+    if (sel < 0) {
+        if (n > 0) { int w = (220 - 4 * (n - 1)) / n; for (int j = 0; j < n; j++) rect(c, 10 + j * (w + 4), 192, w, 3, j == k_of ? C_NOTE : C_N1); }
+        else { rect(c, 10, 192, 220, 3, C_N1); rect(c, 10, 192, (int)((frac < 0.f ? 0.f : frac > 1.f ? 1.f : frac) * 220.f + 0.5f), 3, C_NOTE); }
+    }
+    rect(c, 80, 198, 1, 36, C_N1);
+    for (int j = 0; j < 6; j++) {
+        int bx = j * 40 + 13;
+        uint16_t col = j == sel ? C_NOTE : k[j].dim ? C_N2 : C_N3;
+        rect(c, bx, 197, 14, 21, C_N1);
+        if (k[j].bip) {
+            int h = (int)((k[j].v - 0.5f) * 20.f);
+            if (h >= 0) rect(c, bx, 207 - h, 14, h + 1, col); else rect(c, bx, 207, 14, 1 - h, col);
+            rect(c, bx - 3, 207, 20, 1, C_N3);
+        } else { int h = (int)(k[j].v * 21.f + 0.5f); rect(c, bx, 218 - h, 14, h, col); }
+        text_c(c, j * 40 + 20, 219, &FONT_XS, k[j].label, j == sel ? C_WHITE : lcol);
+    }
+}
+
 static void draw_fx_knobs(cv_t *c, const acid1_t *a, uint32_t now)
 {
     char b[24];
@@ -937,28 +971,21 @@ static void draw_fx_knobs(cv_t *c, const acid1_t *a, uint32_t now)
     const fxm_t *M = FXM[fp];
     if (focus_on(a, now) && a->focus != FOCUS_TEMPO) {
         int r = a->focus, i = -1;
-        for (int j = 0; j < 6; j++) if (M[j].role == r) i = j;
+        knob6_t k[6]; char lb[6][8];
+        for (int j = 0; j < 6; j++) {
+            if (M[j].role == r) i = j;
+            k[j] = (knob6_t){ p->k[M[j].fx], fx_bipolar(M[j].fx), fx_dim(p, M[j].fx), cc_label(lb[j], a, -1, M[j].fx, fxm_name(p, &M[j], 0)) };
+        }
         if (i < 0) {                                          /* Select: the page's choice */
-            static const char *const T[FX_PAGES] = { "PEDAL", "MODULATION", "PUMP", "DELAY TIME", "HALL SIZE" };
+            static const char *const T[FX_PAGES] = { "PEDAL", "MOD", "PUMP", "DELAY TIME", "HALL SIZE" };
             int sel = fs == FXS_PEDAL ? p->pedal : p->sel[fs], n = fx_nsel(fs);
             const char *nm = fs == FXS_PEDAL ? fx_pedal_name(sel) : fs == FXS_MOD ? fx_mod_name(sel) : fs == FXS_PUMP ? fx_pump_name(sel)
                            : fs == FXS_RSIZE ? fx_rsize_name(sel) : fx_dtime_name(sel);
-            text(c, 10, 174, &FONT_S, T[fp], C_WHITE);
-            text(c, 10, 196, &FONT_XS, fs == FXS_PUMP ? "ducks on the beat" : fs == FXS_DTIME ? "locked to the tempo"
-                                         : fs == FXS_RSIZE ? "ROOM: half the size" : "a click a choice", C_N3);
-            text_r(c, 232, 176, &FONT_M, nm, sel ? C_NOTE : C_N3);
-            int w = (220 - 4 * (n - 1)) / n;
-            for (int k = 0; k < n; k++) rect(c, 10 + k * (w + 4), 222, w, 8, k == sel ? C_NOTE : C_N1);
+            draw_turned(c, T[fp], nm, "", sel ? C_NOTE : C_N3, k, -1, 0.f, sel, n, a->mdown ? C_WHITE : C_N3);
             return;
         }
-        float v = p->k[M[i].fx];
-        const char *unit = fx_value(b, a, M[i].fx, v);
-        text(c, 10, 174, &FONT_S, fxm_name(p, &M[i], 1), C_WHITE);
-        text(c, 10, 196, &FONT_XS, unit, C_N3);
-        text_r(c, 232, 166, &FONT_L, b, C_WHITE);
-        rect(c, 10, 222, 220, 8, C_N1);
-        if (fx_bipolar(M[i].fx)) { int w = (int)((v - 0.5f) * 220.f); if (w >= 0) rect(c, 120, 222, w + 1, 8, C_NOTE); else rect(c, 120 + w, 222, -w, 8, C_NOTE); rect(c, 119, 219, 2, 14, C_N3); }
-        else rect(c, 10, 222, (int)(v * 220.f + 0.5f), 8, C_NOTE);
+        const char *unit = fx_value(b, a, M[i].fx, p->k[M[i].fx]);
+        draw_turned(c, fxm_name(p, &M[i], 1), b, unit, C_NOTE, k, i, 0.f, 0, 0, a->mdown ? C_WHITE : C_N3);
         return;
     }
     rect(c, 80, 172, 1, 62, C_N1);
@@ -1068,14 +1095,12 @@ static void draw_knobs(cv_t *c, const acid1_t *a, uint32_t now)
             for (int i = 0; i < 6; i++) if (METER[i].role == r) name = METER[i].name;
             put_fixed(b, v * 100.f, 1, 0); bar = v;
         }
-        text(c, 10, 174, &FONT_S, name, C_WHITE);
-        text(c, 10, 196, &FONT_XS, unit, C_N3);
-        text_r(c, 232, 166, &FONT_L, b, C_WHITE);
-        rect(c, 10, 222, 220, 8, C_N1);
-        if (bar < 0.f) bar = 0.f;
-        if (bar > 1.f) bar = 1.f;
-        if (r == KN_TUNING) { int w = (int)((bar - 0.5f) * 220.f); if (w >= 0) rect(c, 120, 222, w + 1, 8, C_NOTE); else rect(c, 120 + w, 222, -w, 8, C_NOTE); rect(c, 119, 219, 2, 14, C_N3); }
-        else rect(c, 10, 222, (int)(bar * 220.f + 0.5f), 8, C_NOTE);
+        knob6_t k[6]; char lb[6][8]; int sel = -1;
+        for (int i = 0; i < 6; i++) {
+            if (METER[i].role == r) sel = i;
+            k[i] = (knob6_t){ a->kv[METER[i].role], METER[i].role == KN_TUNING, 0, cc_label(lb[i], a, METER[i].role, -1, METER[i].label) };
+        }
+        draw_turned(c, name, b, unit, C_NOTE, k, sel, bar, 0, 0, a->mdown ? C_WHITE : C_N3);
         return;
     }
     rect(c, 80, 172, 1, 62, C_N1);                                                         /* left knobs | filter */
@@ -1156,7 +1181,7 @@ static void keys(const acid1_t *a, uint32_t now, uint32_t k[SCR_NZ])
         n = mix32(n, a->focus == FOCUS_TEMPO ? (uint32_t)(a->bpm * 10.f) : a->page ? 0u : (uint32_t)(a->kv[a->focus] * 10000.f));
     }
     if (a->page) for (int i = 0; i < NFX; i++) n = mix32(n, (uint32_t)(a->fx.k[i] * 10000.f));
-    else if (!focus_on(a, now)) for (int i = 0; i < 6; i++) n = mix32(n, (uint32_t)(a->kv[METER[i].role] * 1000.f));
+    else for (int i = 0; i < 6; i++) n = mix32(n, (uint32_t)(a->kv[METER[i].role] * 1000.f));
 #if ACID1_FACE
     if (face_live(a)) r = mix32(r, now / FACE_FRAME_MS);          /* the live face: a frame each FACE_FRAME_MS */
 #endif

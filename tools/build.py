@@ -210,7 +210,7 @@ def build_app():
             except OSError:
                 sha = ""
         if sha:
-            flags.append(f'-DACID1_VERSION="0.3-dev {sha}"')
+            flags.append(f'-DACID1_VERSION="0.4-dev {sha}"')
     o2 = [f if f != "-Os" else "-O2" for f in flags]
     units = [("cc", "-c", FW / "crt0.S", "-o", OUT / "crt0.o"),
              ("cc", "-c", FW / "hal" / "fm1_vec.S", "-o", OUT / "fm1_vec.o"),
