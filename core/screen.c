@@ -197,7 +197,9 @@ static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
     if (tool_on(a, now)) {                                /* a pattern tool or a transpose just used */
         const char *t = a->tool == TOOL_NEW ? "NEW LINE" : a->tool == TOOL_UNDO ? "UNDONE" : a->tool == TOOL_NOUNDO ? "NOTHING TO UNDO"
                       : a->tool == TOOL_VARY ? "VARIED" : a->tool == TOOL_ROTL ? "ROTATED <" : a->tool == TOOL_ROTR ? "ROTATED >"
-                      : a->tool == TOOL_CLEAR ? "CLEARED" : a->tool == TOOL_CHAIN ? "CHAIN" : "TRANSPOSE";
+                      : a->tool == TOOL_CLEAR ? "CLEARED" : a->tool == TOOL_CHAIN ? "CHAIN"
+                      : a->tool == TOOL_OCTUP ? "OCTAVE +" : a->tool == TOOL_OCTDN ? "OCTAVE -" : a->tool == TOOL_OCTHI ? "HIGHEST OCTAVE"
+                      : a->tool == TOOL_OCTLO ? "LOWEST OCTAVE" : "TRANSPOSE";
         int x = text(c, 10, 6, &FONT_M, t, a->tool == TOOL_NOUNDO ? C_N3 : C_WHITE);
         if (a->tool == TOOL_TRANSPOSE) {
             if (a->transpose) put_i(b, a->transpose); else put_s(b, "off");
@@ -205,7 +207,7 @@ static void draw_top(cv_t *c, const acid1_t *a, uint32_t now)
             text(c, x + 10, 6, &FONT_M, b, a->transpose ? C_NOTE : C_N3);
         } else if (a->tool == TOOL_NEW) text_r(c, 230, 13, &FONT_S, acid1_scale_name[a->gen_scale], C_N3);
         else if (a->tool == TOOL_CHAIN) { put_s(put_i(b, a->chain_n), " patterns in turn"); text_r(c, 230, 13, &FONT_S, b, C_N3); }
-        else if (a->tool != TOOL_NOUNDO) text_r(c, 230, 13, &FONT_S, "2nd key: undo", C_N3);
+        else if (a->tool != TOOL_NOUNDO && a->tool != TOOL_OCTHI && a->tool != TOOL_OCTLO) text_r(c, 230, 13, &FONT_S, "2nd key: undo", C_N3);
         return;
     }
     if (a->mdown) {                                       /* BTN_MIDI held: the channel, and what arrives */

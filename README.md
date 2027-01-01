@@ -84,7 +84,7 @@ rate), so the same code can be full-weight on a computer and lean on the FM-1.
 | SELECT | knob speed: how far the other knobs move a click |
 | MASTER | volume (analog, never reaches the firmware) |
 | 16 white keys | the 16 steps; a tap cycles rest, note, slide, accent, accent + slide |
-| OCT- / OCT+ | the 303's down / up for a held step, or the octave the keys play in (play-in, free play) |
+| OCT- / OCT+ | the 303's down / up for a held step; with nothing held, the whole pattern an octave; or the octave the keys play in (play-in, free play) |
 | PLAY | run / stop; held while turning a knob: tempo |
 | REC | step mode, then play-in mode (lit), then free play (a slow blink), then step mode again |
 | ENV / SEL | accent / slide: held, the steps pressed get that mark (see below) |
@@ -130,7 +130,8 @@ of the steps changed: another scale tone, a slide or accent turned over, a note 
 Vary on the settings page (K4) plays each loop as a fresh variation of up to 30 % of the steps, the
 pattern itself untouched; the top line shows a ~ by the pattern number. In step mode the black keys
 transpose live from the next step, left to right -12, -7, -5, -3, -2, 0, +2, +3, +5, +7, +12; the lit
-key is the one in use. OSC START on the settings page (the WAVE button there) chooses how a new note
+key is the one in use. OCT- and OCT+ with nothing held move the pattern's own notes an octave: that is kept
+and saved with it, undo brings it back, and where a note would leave the range (C1 to C5) nothing moves. OSC START on the settings page (the WAVE button there) chooses how a new note
 starts the wave: FREE, the default, lets the oscillator run on as the 303's does, so each attack lands
 somewhere else on the cycle; RESET starts every note from the wave's edge, the same punch each time, a
 digital-synth habit. The browser can also show all 16 patterns as text (`P1: A1! A1 . C2/ ...`: !

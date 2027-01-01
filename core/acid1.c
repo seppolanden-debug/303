@@ -662,8 +662,10 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
             a->write_pos = 0; a->last_written = -1; a->held_step = -1; a->acc_used = a->slide_used = 1;
         }
         return;
-    case B_OCTDN: case B_OCTUP:
-        if (!down) return;
+    case B_OCTDN: case B_OCTUP: {
+        int bit = label == B_OCTUP ? 2 : 1, other = a->oct_down & ~bit;
+        if (!down) { a->oct_down &= ~bit; return; }
+        a->oct_down |= bit;
         if (a->pat_down) {                                /* SEQ held: the pattern a step shorter / longer */
             int len = a->pat[a->cur].len + (label == B_OCTUP ? 1 : -1);
             if (len >= 1 && len <= SEQ_STEPS) { edited(a, now); a->pat[a->cur].len = (uint8_t)len; }
@@ -682,8 +684,28 @@ void acid1_button(acid1_t *a, int label, int down, uint32_t now)
             a->entry_oct += label == B_OCTUP ? 1 : -1;
             if (a->entry_oct < -1) a->entry_oct = -1;
             if (a->entry_oct > 2) a->entry_oct = 2;
+        } else if (other) {                               /* both (held: the FM-1's update mode): the first one taken back */
+            if (a->oct_moved) undo_pop(a);
+            a->oct_moved = 0;
+        } else {                                          /* step mode, nothing held: the whole pattern, an octave */
+            int d = label == B_OCTUP ? 12 : -12, room = 1;
+            for (int i = 0; i < SEQ_STEPS; i++) {
+                int pch = (int)a->step[i].pitch + d;
+                if ((a->step[i].flags & ST_NOTE) && (pch < 24 || pch > 72)) room = 0;
+            }
+            a->oct_moved = room;
+            if (room) {
+                undo_push(a, a->cur, 0, now);
+                for (int i = 0; i < SEQ_STEPS; i++) {     /* the rests too, so the next taps fit the line */
+                    int pch = (int)a->step[i].pitch + d;
+                    if (pch >= 24 && pch <= 72) a->step[i].pitch = (uint8_t)pch;
+                }
+                a->var_on = 0;
+            }
+            tool(a, room ? (d > 0 ? TOOL_OCTUP : TOOL_OCTDN) : (d > 0 ? TOOL_OCTHI : TOOL_OCTLO), now);
         }
         return;
+    }
     case BTN_ACC: case BTN_SLIDE: {
         int acc = label == BTN_ACC;
         int *held = acc ? &a->acc_down : &a->slide_down, *used = acc ? &a->acc_used : &a->slide_used;

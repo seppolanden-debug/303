@@ -486,6 +486,27 @@ int main(void)
         acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk[BK_UNDO], &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100;
         check(!memcmp(&A.pat[0], &base, sizeof base), "  undone");
 
+        /* --- OCT- / OCT+ on their own in step mode: the whole pattern an octave --- */
+        for (int s = 0; s < SEQ_STEPS; s++) { A.step[s].flags = s == 3 ? 0 : ST_NOTE | (s & 1 ? ST_ACC : 0); A.step[s].pitch = (uint8_t)(s == 3 ? 24 : 40 + s % 9); }
+        pattern_t was = A.pat[0];
+        press(&A, B_OCTUP, &ms); ms += 100;
+        int up = A.tool == TOOL_OCTUP; for (int s = 0; s < SEQ_STEPS; s++) up &= A.step[s].pitch == was.step[s].pitch + 12 && A.step[s].flags == was.step[s].flags;
+        check(up, "OCT+: every note an octave up, accents, slides and rests as they were");
+        press(&A, B_OCTUP, &ms); ms += 100;
+        pattern_t top = A.pat[0]; press(&A, B_OCTUP, &ms); ms += 100;
+        check(A.tool == TOOL_OCTHI && !memcmp(&top, &A.pat[0], sizeof top), "no room above: the pattern stays whole, the screen says so");
+        for (int i = 0; i < 2; i++) { acid1_button(&A, BTN_PAT, 1, ms); tap(&A, bk[BK_UNDO], &ms); acid1_button(&A, BTN_PAT, 0, ms); ms += 100; }
+        check(!memcmp(&was, &A.pat[0], sizeof was), "undo twice: the line as it was, the refused press took no undo");
+        press(&A, B_OCTDN, &ms); ms += 100;
+        int dn = A.tool == TOOL_OCTDN; for (int s = 0; s < SEQ_STEPS; s++) if (A.step[s].flags) dn &= A.step[s].pitch == was.step[s].pitch - 12;
+        check(dn && A.step[3].pitch == 24, "OCT-: an octave down; a rest's note stays where there is no room for it");
+        A.pat[0] = was;
+        acid1_button(&A, B_OCTDN, 1, ms); acid1_button(&A, B_OCTUP, 1, ms + 30); acid1_button(&A, B_OCTDN, 0, ms + 5000); acid1_button(&A, B_OCTUP, 0, ms + 5010); ms += 5200;
+        check(!memcmp(&was, &A.pat[0], sizeof was), "both held, the FM-1's update mode: the pattern unchanged");
+        A.pat[0] = top;
+        acid1_button(&A, B_OCTUP, 1, ms); acid1_button(&A, B_OCTDN, 1, ms + 30); acid1_button(&A, B_OCTDN, 0, ms + 60); acid1_button(&A, B_OCTUP, 0, ms + 90); ms += 300;
+        check(!memcmp(&top, &A.pat[0], sizeof top), "and so at the top, where the first one could not move it");
+
         /* a chain 2, 3, 2 then round: each pattern after the one before's last step */
         acid1_init(&A, SR, &Q); A.no_preview = 1;
         fill(&A, 1, 40); fill(&A, 2, 50); A.pat[1].len = 4; A.pat[2].len = 3;

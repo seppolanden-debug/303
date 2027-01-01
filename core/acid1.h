@@ -196,11 +196,13 @@ typedef struct {
 #endif
     uint8_t face_off;                  /* 1: no acid face behind the roll (a tap on BTN_SLIDE on the settings page), for
                                           whoever a moving, flashing picture bothers; 0: on */
+    int oct_down, oct_moved;           /* OCT- (1) and OCT+ (2) held; the first one moved the pattern */
 } acid1_t;
 
 enum { GEN_MINOR, GEN_PHRYGIAN, GEN_DORIAN, GEN_PENTA, GEN_BLUES, NGEN };
 enum { TOOL_NONE, TOOL_NEW, TOOL_UNDO, TOOL_NOUNDO, TOOL_VARY, TOOL_TRANSPOSE, TOOL_ROTL, TOOL_ROTR, TOOL_CLEAR,
-       TOOL_CHAIN, TOOL_FXPAGE, TOOL_FXALL, TOOL_FXUNDO, TOOL_FXREDO, TOOL_FXNOUNDO };
+       TOOL_CHAIN, TOOL_OCTUP, TOOL_OCTDN, TOOL_OCTHI, TOOL_OCTLO,    /* the whole pattern an octave; HI, LO: no room */
+       TOOL_FXPAGE, TOOL_FXALL, TOOL_FXUNDO, TOOL_FXREDO, TOOL_FXNOUNDO };
 /* BTN_PAT held, the black keys left to right: new line, undo, vary | rotate left, rotate right | clear, chain */
 enum { BK_NEW, BK_UNDO, BK_VARY, BK_ROTL, BK_ROTR, BK_CLEAR, BK_CHAIN, NBK };
 /* BTN_FX held, the same places: this page back to its start, undo (and again: redo), every effect back to its start */
